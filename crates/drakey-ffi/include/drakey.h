@@ -2,7 +2,8 @@
  *
  * Thread affinity: create, use and free an engine on the same thread.
  * Returned text pointers are owned by the engine and valid until the next call
- * on that handle. All entry points tolerate NULL handles.
+ * on that handle. All entry points tolerate NULL handles. Engine creation
+ * returns NULL for unsupported method or tone-style ids.
  */
 #ifndef DRAKEY_H
 #define DRAKEY_H

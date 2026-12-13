@@ -102,20 +102,21 @@ pub extern "C" fn drakey_abi_version() -> u32 {
     ABI_VERSION
 }
 
-/// Creates an engine. Returns null on allocation failure or panic.
+/// Creates an engine. Returns null for unknown method/style ids, allocation failure, or panic.
 #[no_mangle]
 pub extern "C" fn drakey_engine_new(method: u32, tone_style: u32) -> *mut DrakeyEngine {
     let created = catch_unwind(|| {
         let method = match method {
+            method_id::TELEX => Method::Telex,
             method_id::SIMPLE_TELEX => Method::SimpleTelex,
             method_id::VNI => Method::Vni,
             method_id::VIQR => Method::Viqr,
-            _ => Method::Telex,
+            _ => return ptr::null_mut(),
         };
-        let tone_style = if tone_style == tone_style_id::NEW {
-            ToneStyle::New
-        } else {
-            ToneStyle::Old
+        let tone_style = match tone_style {
+            tone_style_id::OLD => ToneStyle::Old,
+            tone_style_id::NEW => ToneStyle::New,
+            _ => return ptr::null_mut(),
         };
         Box::into_raw(Box::new(DrakeyEngine {
             inner: Engine::new(Options {
@@ -282,6 +283,16 @@ mod tests {
     #[test]
     fn abi_version_is_one() {
         assert_eq!(drakey_abi_version(), 1);
+    }
+
+    #[test]
+    fn unknown_method_is_rejected() {
+        assert!(drakey_engine_new(u32::MAX, tone_style_id::OLD).is_null());
+    }
+
+    #[test]
+    fn unknown_tone_style_is_rejected() {
+        assert!(drakey_engine_new(method_id::TELEX, u32::MAX).is_null());
     }
 
     #[test]

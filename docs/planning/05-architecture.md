@@ -249,7 +249,8 @@ Rules as implemented:
 - **Threading:** an engine is thread-affine (create, use and free on one thread). One engine per focused
   text field.
 - **Null tolerance:** every entry point accepts null and does nothing; this makes adapter bugs
-  non-fatal.
+  non-fatal. Engine creation also rejects unknown method or tone-style selectors with null rather than
+  silently falling back to Telex/old style.
 - **Versioning:** `drakey_abi_version()` is checked at load time; additive fields inside v1 are
   length-prefixed. The richer `DrakeySession`/`DrakeyHost` API with per-app capabilities and JSON
   effects is the planned v1.1, added with the first real adapter (T-109/T-110), not before — it would be
