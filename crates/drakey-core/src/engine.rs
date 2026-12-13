@@ -206,8 +206,10 @@ impl Engine {
                 literal: true,
                 escaped: true,
             };
+            let mut word = self.build();
+            word.push(key.ch);
             self.raw.push(key);
-            return self.emit();
+            return self.emit_word(word);
         }
         if ch.is_ascii_alphabetic() {
             let mut word = self.build();
@@ -218,8 +220,11 @@ impl Engine {
                 literal: !applied,
                 escaped: false,
             };
+            if !applied {
+                word.push(key.ch);
+            }
             self.raw.push(key);
-            return self.emit();
+            return self.emit_word(word);
         }
         // Non-letter keys may still be method modifiers (digits in VNI,
         // punctuation in VIQR).
@@ -231,7 +236,7 @@ impl Engine {
                 literal: false,
                 escaped: false,
             });
-            return self.emit();
+            return self.emit_word(word);
         }
         // Anything else ends the word; the host inserts the character itself.
         self.close();
@@ -326,7 +331,14 @@ impl Engine {
     /// one: keep the common prefix, replace the rest. Fewer edits mean less
     /// redraw and fewer undo entries in the host application.
     fn emit(&mut self) -> Action {
-        let text = self.render();
+        let word = self.build();
+        self.emit_word(word)
+    }
+
+    /// Emit from a word already replayed and updated for the newest key.
+    fn emit_word(&mut self, word: Word) -> Action {
+        let rendered = word.render(self.options.tone_style);
+        let text = apply_case(&self.raw, rendered);
         let prefix = common_prefix_chars(&self.shown, &text);
         let before = self.shown.chars().count().saturating_sub(prefix);
         let insert: String = text.chars().skip(prefix).collect();
@@ -591,6 +603,25 @@ mod tests {
             ..Options::default()
         });
         assert_eq!(type_keys(&mut e, "oanf"), "oàn");
+    }
+
+    #[test]
+    fn incremental_emission_matches_canonical_replay_after_every_key() {
+        for method in [Method::Telex, Method::SimpleTelex, Method::Vni, Method::Viqr] {
+            let mut e = engine(method);
+            let mut host = String::new();
+            for ch in "vieejtdduowngf".chars() {
+                match e.key(ch) {
+                    Action::PassThrough => host.push(ch),
+                    Action::Replace { before, text } => {
+                        let keep = host.chars().count().saturating_sub(before);
+                        host = host.chars().take(keep).collect();
+                        host.push_str(&text);
+                    }
+                }
+                assert_eq!(host, e.text(), "{method:?} after {ch:?}");
+            }
+        }
     }
 
     #[test]

@@ -34,7 +34,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 34 | letter/tone tables, tone placement, methods, engine, casing, VIQR pending escape and disabled-state semantics |
+| Unit tests | 35 | letter/tone tables, tone placement, methods, engine, casing, VIQR pending escape, disabled-state semantics, incremental/replay equivalence |
 | Transcript tests | 4 suites, 108 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
