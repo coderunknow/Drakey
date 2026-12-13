@@ -254,7 +254,11 @@ impl<'a> Parser<'a> {
                 let _ = self.bump();
                 let is_array = self.eat('[');
                 self.skip_spaces();
-                let path = self.key_path()?;
+                let path: Vec<Segment> = self
+                    .key_path()?
+                    .into_iter()
+                    .map(Segment::Key)
+                    .collect();
                 self.skip_spaces();
                 if is_array {
                     if !self.eat(']') || !self.eat(']') {
@@ -712,7 +716,10 @@ mod tests {
             "[[rule]]\nkey = \"s\"\nkind = \"tone\"\n\n[[rule]]\nkey = \"w\"\nkind = \"shape\"\n",
         )
         .expect("document");
-        let rules = document.get("rule").and_then(Value::as_array).expect("rules");
+        let rules = document
+            .get("rule")
+            .and_then(Value::as_array)
+            .expect("rules");
         assert_eq!(rules.len(), 2);
         let first = rules.first().and_then(Value::as_table).expect("first rule");
         assert_eq!(first.get("key"), Some(&Value::String("s".to_string())));

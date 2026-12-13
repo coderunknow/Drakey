@@ -45,15 +45,7 @@ const METHOD_FIELDS: &[&str] = &[
 ];
 
 /// Fields a rule may set.
-const RULE_FIELDS: &[&str] = &[
-    "key",
-    "kind",
-    "tone",
-    "shape",
-    "text",
-    "when",
-    "priority",
-];
+const RULE_FIELDS: &[&str] = &["key", "kind", "tone", "shape", "text", "when", "priority"];
 
 /// A method file that was read, checked and turned into a spec.
 #[derive(Debug, Clone)]
@@ -818,7 +810,7 @@ tone = "acute"
     #[test]
     fn a_loaded_method_keeps_the_engine_options() {
         let file = load(TELEX_LIKE).expect("method");
-        let mut engine = Engine::from_spec(file.spec(), ToneStyle::Old);
+        let engine = Engine::from_spec(file.spec(), ToneStyle::Old);
         assert_eq!(engine.options().tone_style, ToneStyle::Old);
         let builtin = Engine::new(Options::default());
         assert_eq!(builtin.options().tone_style, ToneStyle::Old);
