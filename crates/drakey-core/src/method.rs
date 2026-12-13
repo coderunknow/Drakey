@@ -60,12 +60,21 @@ pub enum Outcome {
     /// The key is not a modifier in this context; the caller decides whether
     /// it is a literal letter or ends the word.
     Literal,
+    /// The key cancelled a modifier that was already applied.
+    ///
+    /// The modifier's effect is undone and the key is *also* emitted literally,
+    /// which is the repeat-to-cancel rule of `docs/planning/07-spec-engine.md`
+    /// §7.2: `as` `s` gives `as`, `aw` `w` gives `aw`, `dd` `d` gives `dd`.
+    Cancelled,
 }
 
 /// Apply `ch` to `word` using `method`.
 ///
 /// Every method is a rule list (see [`crate::spec`]); this is the single
 /// interpreter, so a method cannot behave differently from its data.
+///
+/// `ch` is the character as the user typed it. Matching is case-insensitive,
+/// but the stroke rule needs the case: `d` `D` is `Đ`.
 pub fn apply(word: &mut Word, ch: char, method: Method) -> Outcome {
     crate::spec::interpret(word, ch, method.spec())
 }
@@ -74,14 +83,15 @@ pub(crate) fn set_tone(word: &mut Word, tone: Tone) -> Outcome {
     if !word.has_vowel() {
         return Outcome::Literal;
     }
-    // Repeating the same tone removes it (provisional policy, see
-    // docs/planning/08-spec-methods.md §5).
+    // Repeating the same tone removes it (repeat-to-cancel, see
+    // docs/planning/07-spec-engine.md §7.2).
     if word.tone() == tone {
         word.set_tone(Tone::None);
+        Outcome::Cancelled
     } else {
         word.set_tone(tone);
+        Outcome::Applied
     }
-    Outcome::Applied
 }
 
 pub(crate) fn set_shape_at(word: &mut Word, index: usize, shape: Shape) -> Outcome {
@@ -97,7 +107,11 @@ pub(crate) fn set_shape_at(word: &mut Word, index: usize, shape: Shape) -> Outco
     match word.letter_mut(index) {
         Some(letter) => {
             letter.shape = next;
-            Outcome::Applied
+            if current == shape {
+                Outcome::Cancelled
+            } else {
+                Outcome::Applied
+            }
         }
         None => Outcome::Literal,
     }
@@ -131,25 +145,41 @@ pub(crate) fn horn_pair(word: &mut Word) -> Option<Outcome> {
     } else {
         Shape::Horn
     };
+    let cancelled = next == Shape::Plain;
     if let Some(letter) = word.letter_mut(len - 1) {
         letter.shape = next;
     }
     if let Some(letter) = word.letter_mut(len - 2) {
         letter.shape = next;
     }
-    Some(Outcome::Applied)
+    Some(if cancelled {
+        Outcome::Cancelled
+    } else {
+        Outcome::Applied
+    })
 }
 
-pub(crate) fn stroke_d(word: &mut Word) -> Outcome {
+/// Turn a final `d` into `đ`.
+///
+/// `upper` is the case of the key that triggered the rule: the stroke creates
+/// a *new* letter, so `d` `D` is `Đ` while `D` `d` is `Đ` too.
+pub(crate) fn stroke_d(word: &mut Word, upper: bool) -> Outcome {
     let len = word.len();
     if len == 0 {
         return Outcome::Literal;
     }
     let index = len - 1;
-    match word.letter(index) {
-        Some(letter) if letter.base == 'd' => set_shape_at(word, index, Shape::Stroke),
-        _ => Outcome::Literal,
+    let is_d = word.letter(index).map(|l| l.base == 'd').unwrap_or(false);
+    if !is_d {
+        return Outcome::Literal;
     }
+    let outcome = set_shape_at(word, index, Shape::Stroke);
+    if outcome == Outcome::Applied && upper {
+        if let Some(letter) = word.letter_mut(index) {
+            letter.upper = true;
+        }
+    }
+    outcome
 }
 
 pub(crate) fn remove_tone(word: &mut Word) -> Outcome {
@@ -195,7 +225,9 @@ mod tests {
     fn feed(keys: &str, method: Method) -> Word {
         let mut word = Word::new();
         for ch in keys.chars() {
-            if apply(&mut word, ch, method) == Outcome::Literal && ch.is_ascii_alphabetic() {
+            // A cancelled modifier is undone *and* emitted literally, so both
+            // `Literal` and `Cancelled` leave the key in the word.
+            if apply(&mut word, ch, method) != Outcome::Applied && ch.is_ascii_alphabetic() {
                 word.push(ch.to_ascii_lowercase());
             }
         }
@@ -266,5 +298,35 @@ mod tests {
     #[test]
     fn modifiers_without_a_vowel_are_literal() {
         assert_eq!(render("bs", Method::Telex), "bs");
+    }
+
+    #[test]
+    fn repeating_a_tone_cancels_it() {
+        let mut word = Word::new();
+        assert_eq!(apply(&mut word, 'a', Method::Telex), Outcome::Literal);
+        assert_eq!(apply(&mut word, 's', Method::Telex), Outcome::Applied);
+        assert_eq!(word.render(ToneStyle::Old), "á");
+        assert_eq!(apply(&mut word, 's', Method::Telex), Outcome::Cancelled);
+        assert_eq!(word.render(ToneStyle::Old), "a");
+    }
+
+    #[test]
+    fn repeating_a_shape_cancels_it() {
+        let mut word = Word::new();
+        assert_eq!(apply(&mut word, 'a', Method::Telex), Outcome::Literal);
+        assert_eq!(apply(&mut word, 'w', Method::Telex), Outcome::Applied);
+        assert_eq!(word.render(ToneStyle::Old), "ă");
+        assert_eq!(apply(&mut word, 'w', Method::Telex), Outcome::Cancelled);
+        assert_eq!(word.render(ToneStyle::Old), "a");
+    }
+
+    #[test]
+    fn repeating_the_stroke_cancels_it() {
+        let mut word = Word::new();
+        assert_eq!(apply(&mut word, 'd', Method::Telex), Outcome::Literal);
+        assert_eq!(apply(&mut word, 'd', Method::Telex), Outcome::Applied);
+        assert_eq!(word.render(ToneStyle::Old), "đ");
+        assert_eq!(apply(&mut word, 'd', Method::Telex), Outcome::Cancelled);
+        assert_eq!(word.render(ToneStyle::Old), "d");
     }
 }

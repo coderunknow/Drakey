@@ -32,6 +32,8 @@ int32_t drakey_engine_key(DrakeyEngine *engine, uint32_t codepoint);
 int32_t drakey_engine_backspace(DrakeyEngine *engine);
 int32_t drakey_engine_escape(DrakeyEngine *engine);
 void drakey_engine_reset(DrakeyEngine *engine);
+/* Switch tone placement (DRAKEY_STYLE_OLD/NEW) and redraw the open word. */
+int32_t drakey_engine_set_tone_style(DrakeyEngine *engine, uint32_t tone_style);
 uint32_t drakey_engine_before(const DrakeyEngine *engine);
 /* Replacement text: insert after deleting `before` code points (a delta). */
 const char *drakey_engine_text(const DrakeyEngine *engine);

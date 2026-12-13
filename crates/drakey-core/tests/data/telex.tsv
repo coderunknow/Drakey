@@ -28,6 +28,15 @@ theer	thể
 ddang	đang
 hocj	học
 cowm	cơm
+# Repeat-to-cancel: the second key undoes the modifier and is typed literally.
+ass	as
+aww	aw
+ddd	dd
+# The stroke creates a new letter, so it follows the case of its key.
+dD	Đ
+Dd	Đ
+# Every letter keeps the case it was typed in.
+tOans	tOán
 vieejtz	viet
 VIEEJT	VIỆT
 anhs	ánh
@@ -38,4 +47,4 @@ hoir	hỏi
 ddungs	đúng
 sinh	sinh
 aS	á
-bS	bs
+bS	bS

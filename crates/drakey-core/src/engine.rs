@@ -1,12 +1,24 @@
 //! The composition engine: raw keystrokes in, deterministic replacement out.
 //!
 //! Design invariant: the rendered text is a pure function of the raw key
-//! history, so [`Engine::backspace`] is exact (pop a key, re-render) and the
+//! history, so [`Engine::backspace`] is exact (pop a key and re-render) and the
 //! engine can never drift from what the user typed.
+//!
+//! The history is the source of truth, but the engine also keeps the composed
+//! word in memory and updates it incrementally, so a keystroke costs one rule
+//! evaluation instead of a full replay. `Engine::rebuild` recomputes the word
+//! from the history after a backspace, and a property test asserts that the
+//! two paths always agree.
 
 use crate::method::{self, Method, Outcome};
 use crate::spec::{self, MethodSpec};
 use crate::syllable::{ToneStyle, Word};
+
+/// Default limit on the number of raw keys in one token.
+///
+/// The limit bounds the work per keystroke and the memory a hostile key
+/// stream can pin (`docs/planning/07-spec-engine.md` §17).
+pub const DEFAULT_MAX_TOKEN_CHARS: usize = 32;
 
 /// Runtime options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +29,11 @@ pub struct Options {
     pub tone_style: ToneStyle,
     /// When false the engine passes every key through untouched.
     pub enabled: bool,
+    /// Maximum number of raw keys in one token.
+    ///
+    /// When the limit is reached the token is committed and the next key
+    /// starts a new one, so no key is ever lost.
+    pub max_token_chars: usize,
 }
 
 impl Default for Options {
@@ -25,6 +42,7 @@ impl Default for Options {
             method: Method::Telex,
             tone_style: ToneStyle::Old,
             enabled: true,
+            max_token_chars: DEFAULT_MAX_TOKEN_CHARS,
         }
     }
 }
@@ -56,17 +74,15 @@ impl Action {
 
 /// One key in the pending word.
 ///
-/// `literal` records whether the key was consumed as a modifier. Modifiers are
-/// stored lowercased and never influence capitalisation; literal letters keep
-/// the case the user typed.
+/// `ch` is the effective character (lowercase for letters) and `typed` is the
+/// character exactly as typed; the case of `typed` decides the case of the
+/// letter the key produces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Key {
-    /// Effective character used when replaying the word (always lowercase for
-    /// letters).
+    /// Effective character used when replaying the word (lowercase letters).
     ch: char,
     /// Character exactly as typed, used to restore the raw keystrokes.
     typed: char,
-    literal: bool,
     /// The key was escaped by the method's escape character (VIQR `\`) and is
     /// inserted without consulting the method.
     escaped: bool,
@@ -80,6 +96,8 @@ struct Key {
 pub struct Engine {
     raw: Vec<Key>,
     shown: String,
+    /// The composed word, kept in sync with `raw`.
+    word: Word,
     options: Options,
     /// When set, rules come from data instead of the compiled-in method.
     spec: Option<&'static MethodSpec>,
@@ -94,6 +112,7 @@ impl Engine {
         Engine {
             raw: Vec::new(),
             shown: String::new(),
+            word: Word::new(),
             options,
             spec: None,
             pending_escape: false,
@@ -109,6 +128,7 @@ impl Engine {
         Engine {
             raw: Vec::new(),
             shown: String::new(),
+            word: Word::new(),
             options: Options {
                 tone_style,
                 ..Options::default()
@@ -125,10 +145,15 @@ impl Engine {
         }
     }
 
-    fn apply_key(&self, word: &mut Word, ch: char) -> Outcome {
+    /// Offers a key to the method.
+    ///
+    /// The word is only modified when the rule applies; `Outcome::Literal`
+    /// means the key is an ordinary letter and the caller decides what to do
+    /// with it.
+    fn offer(&self, word: &mut Word, typed: char) -> Outcome {
         match self.spec {
-            Some(spec) => spec::interpret(word, ch, spec),
-            None => method::apply(word, ch, self.options.method),
+            Some(spec) => spec::interpret(word, typed, spec),
+            None => method::apply(word, typed, self.options.method),
         }
     }
 
@@ -139,9 +164,17 @@ impl Engine {
     }
 
     /// Replace options; the pending word is re-rendered on the next key.
+    ///
+    /// Changing the *method* commits the pending word under the old method and
+    /// starts a new token, so a word is never re-interpreted by two methods
+    /// (`docs/planning/07-spec-engine.md` §17).
     pub fn set_options(&mut self, options: Options) {
+        let method_changed = options.method != self.options.method;
         self.options = options;
         self.pending_escape = false;
+        if method_changed {
+            self.close();
+        }
     }
 
     /// Change the tone-placement style, re-rendering the pending word now.
@@ -173,7 +206,7 @@ impl Engine {
     /// Current rendering of the pending word.
     #[must_use]
     pub fn text(&self) -> String {
-        self.render()
+        self.shown.clone()
     }
 
     /// Offer a printable key to the engine.
@@ -197,42 +230,65 @@ impl Engine {
         }
         if self.pending_escape {
             self.pending_escape = false;
-            let key = Key {
+            let escaped = Key {
                 ch: ch.to_ascii_lowercase(),
                 typed: ch,
-                literal: true,
                 escaped: true,
             };
-            self.raw.push(key);
+            self.raw.push(escaped);
+            self.word.push_case(escaped.ch, ch.is_ascii_uppercase());
             return self.emit();
+        }
+        // A token is bounded: the word is committed and the next key starts a
+        // new token, so a long stream of keys cannot grow the state without
+        // limit and no key is lost.
+        if self.raw.len() >= self.options.max_token_chars {
+            self.close();
         }
         if ch.is_ascii_alphabetic() {
-            let mut word = self.build();
-            let applied = self.apply_key(&mut word, ch) == Outcome::Applied;
-            let key = Key {
+            let outcome = self.offer(&mut self.word, ch);
+            if outcome != Outcome::Applied {
+                // The key is an ordinary letter, or it cancelled a modifier and
+                // is emitted literally as well.
+                self.word.push_case(ch.to_ascii_lowercase(), ch.is_ascii_uppercase());
+            }
+            self.raw.push(Key {
                 ch: ch.to_ascii_lowercase(),
                 typed: ch,
-                literal: !applied,
-                escaped: false,
-            };
-            self.raw.push(key);
-            return self.emit();
-        }
-        // Non-letter keys may still be method modifiers (digits in VNI,
-        // punctuation in VIQR).
-        let mut word = self.build();
-        if self.apply_key(&mut word, ch) == Outcome::Applied {
-            self.raw.push(Key {
-                ch,
-                typed: ch,
-                literal: false,
                 escaped: false,
             });
             return self.emit();
         }
-        // Anything else ends the word; the host inserts the character itself.
-        self.close();
-        Action::PassThrough
+        // Non-letter keys may still be method modifiers (digits in VNI,
+        // punctuation in VIQR).
+        let outcome = self.offer(&mut self.word, ch);
+        match outcome {
+            Outcome::Applied => {
+                self.raw.push(Key {
+                    ch,
+                    typed: ch,
+                    escaped: false,
+                });
+                self.emit()
+            }
+            Outcome::Cancelled => {
+                // The modifier was undone, so the word changed; the key is
+                // emitted literally inside the word.
+                self.word.push_case(ch, ch.is_ascii_uppercase());
+                self.raw.push(Key {
+                    ch,
+                    typed: ch,
+                    escaped: false,
+                });
+                self.emit()
+            }
+            Outcome::Literal => {
+                // Anything else ends the word; the host inserts the character
+                // itself.
+                self.close();
+                Action::PassThrough
+            }
+        }
     }
 
     /// Delete one typed key from the pending word, re-rendering the rest.
@@ -244,11 +300,13 @@ impl Engine {
         if self.raw.is_empty() {
             let before = self.shown.chars().count();
             self.shown.clear();
+            self.word = Word::new();
             return Action::Replace {
                 before,
                 text: String::new(),
             };
         }
+        self.rebuild();
         self.emit()
     }
 
@@ -262,6 +320,7 @@ impl Engine {
         let before = self.shown.chars().count();
         self.raw.clear();
         self.shown.clear();
+        self.word = Word::new();
         Action::Replace {
             before,
             text: literal,
@@ -276,35 +335,35 @@ impl Engine {
     fn close(&mut self) {
         self.raw.clear();
         self.shown.clear();
+        self.word = Word::new();
         self.pending_escape = false;
     }
 
-    /// Replay the raw history into a word. Pure and order-preserving.
-    fn build(&self) -> Word {
+    /// Recomputes the word from the raw history.
+    ///
+    /// Used after a backspace, where the incremental state cannot simply be
+    /// undone. The result must equal the incrementally maintained word; a
+    /// property test asserts that for every key sequence.
+    fn rebuild(&mut self) {
         let mut word = Word::new();
         for key in &self.raw {
             if key.escaped {
-                word.push(key.ch);
+                word.push_case(key.ch, key.typed.is_ascii_uppercase());
                 continue;
             }
-            if self.apply_key(&mut word, key.ch) == Outcome::Literal && key.ch.is_ascii_alphabetic()
-            {
-                word.push(key.ch.to_ascii_lowercase());
+            let outcome = self.offer(&mut word, key.typed);
+            if outcome != Outcome::Applied {
+                word.push_case(key.ch, key.typed.is_ascii_uppercase());
             }
         }
-        word
-    }
-
-    fn render(&self) -> String {
-        let rendered = self.build().render(self.options.tone_style);
-        apply_case(&self.raw, rendered)
+        self.word = word;
     }
 
     /// Emit the smallest edit that turns the previous rendering into the new
     /// one: keep the common prefix, replace the rest. Fewer edits mean less
     /// redraw and fewer undo entries in the host application.
     fn emit(&mut self) -> Action {
-        let text = self.render();
+        let text = self.word.render(self.options.tone_style);
         let prefix = common_prefix_chars(&self.shown, &text);
         let before = self.shown.chars().count().saturating_sub(prefix);
         let insert: String = text.chars().skip(prefix).collect();
@@ -319,43 +378,6 @@ impl Engine {
 /// Number of leading characters two strings share.
 fn common_prefix_chars(a: &str, b: &str) -> usize {
     a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count()
-}
-
-/// Copy the user's capitalisation onto the rendered word.
-///
-/// Rules: no capitals → lowercase; all capitals (2+ letters) → uppercase;
-/// first letter capitalised → capitalise the first rendered character;
-/// otherwise leave it alone. Vietnamese uppercase is character-wise, so this is
-/// safe across the repertoire.
-fn apply_case(raw: &[Key], text: String) -> String {
-    let letters: Vec<char> = raw
-        .iter()
-        .filter(|key| key.literal && key.typed.is_ascii_alphabetic())
-        .map(|key| key.typed)
-        .collect();
-    let upper = letters.iter().filter(|c| c.is_ascii_uppercase()).count();
-    if upper == 0 {
-        return text;
-    }
-    if upper == letters.len() && letters.len() > 1 {
-        return text.to_uppercase();
-    }
-    if !letters
-        .first()
-        .map(|c| c.is_ascii_uppercase())
-        .unwrap_or(false)
-    {
-        return text;
-    }
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => {
-            let mut out: String = first.to_uppercase().collect();
-            out.push_str(chars.as_str());
-            out
-        }
-        None => text,
-    }
 }
 
 #[cfg(test)]
@@ -480,9 +502,21 @@ mod tests {
         let mut e = engine(Method::Telex);
         assert_eq!(type_keys(&mut e, "aS"), "á");
         let mut e = engine(Method::Telex);
-        assert_eq!(type_keys(&mut e, "bS"), "bs");
+        assert_eq!(type_keys(&mut e, "bS"), "bS");
         let mut e = engine(Method::Telex);
         assert_eq!(type_keys(&mut e, "Ban"), "Ban");
+    }
+
+    #[test]
+    fn every_letter_keeps_the_case_it_was_typed_in() {
+        // The case belongs to the letter: a modifier never changes it and a
+        // capital letter is never silently lowered.
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "tOans"), "tOán");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "Toans"), "Toán");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "TOANS"), "TOÁN");
     }
 
     #[test]
@@ -491,6 +525,17 @@ mod tests {
         assert_eq!(type_keys(&mut e, "Vieejt"), "Việt");
         let mut e = engine(Method::Telex);
         assert_eq!(type_keys(&mut e, "VIEEJT"), "VIỆT");
+    }
+
+    #[test]
+    fn the_stroke_follows_the_case_of_the_key_that_created_it() {
+        // `d` `D` and `D` `d` both produce `Đ`.
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "dD"), "Đ");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "Dd"), "Đ");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "dd"), "đ");
     }
 
     #[test]
@@ -534,5 +579,121 @@ mod tests {
         let mut second = engine(Method::Telex);
         let text = type_keys(&mut first, "nghieengs");
         assert_eq!(text, type_keys(&mut second, "nghieengs"));
+    }
+
+    #[test]
+    fn repeating_a_modifier_emits_the_key_literally() {
+        // `docs/planning/07-spec-engine.md` §7.2: the second key cancels the
+        // modifier *and* is typed literally.
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "ass"), "as");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "aww"), "aw");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "ddd"), "dd");
+    }
+
+    #[test]
+    fn a_token_is_bounded_by_the_limit() {
+        let mut e = Engine::new(Options {
+            max_token_chars: 4,
+            ..Options::default()
+        });
+        // `bceh` has no modifier keys, so the letters stay literal. Four keys
+        // fit in the token; the fifth commits it and starts a new one.
+        assert_eq!(type_keys(&mut e, "bceh"), "bceh");
+        assert_eq!(e.text(), "bceh");
+        assert_eq!(type_keys(&mut e, "i"), "i");
+        assert_eq!(e.text(), "i");
+    }
+
+    #[test]
+    fn changing_the_method_commits_the_pending_word() {
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "vieejt"), "việt");
+        e.set_options(Options {
+            method: Method::Vni,
+            ..Options::default()
+        });
+        assert!(!e.is_composing());
+        assert_eq!(e.text(), "");
+    }
+
+    /// Deterministic xorshift generator, so a failure is reproducible.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            self.0 = x;
+            x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn pick(&mut self, alphabet: &[char]) -> char {
+            let index = (self.next() % alphabet.len() as u64) as usize;
+            alphabet.get(index).copied().unwrap_or('a')
+        }
+    }
+
+    const KEYS: &[char] = &[
+        'a', 'b', 'c', 'd', 'e', 'g', 'h', 'i', 'k', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
+        'x', 'y', 'w', 'z', 'f', 'j', '1', '2', '5', '7', '9', '^', '\'', '`', '[', ']', '\\',
+    ];
+
+    #[test]
+    fn the_incremental_state_always_equals_a_full_replay() {
+        // The engine keeps the composed word in memory and updates it key by
+        // key. The history stays the source of truth, so recomputing the word
+        // from it must give exactly the same result — after every key, for
+        // every method.
+        let mut rng = Rng(0x5EED_1234_ABCD_00A1);
+        for method in [
+            Method::Telex,
+            Method::SimpleTelex,
+            Method::Vni,
+            Method::Viqr,
+        ] {
+            for _case in 0..200 {
+                let len = 1 + (rng.next() % 24) as usize;
+                let keys: String = (0..len).map(|_| rng.pick(KEYS)).collect();
+                let mut e = engine(method);
+                for ch in keys.chars() {
+                    e.key(ch);
+                    let incremental = e.word.render(e.options.tone_style);
+                    e.rebuild();
+                    assert_eq!(
+                        e.word.render(e.options.tone_style),
+                        incremental,
+                        "replay differs for {keys:?} ({method:?})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn backspace_restores_the_same_word_as_a_replay() {
+        let mut rng = Rng(0x0BAD_F00D_1234_5678);
+        for method in [Method::Telex, Method::Vni, Method::Viqr] {
+            for _case in 0..200 {
+                let len = 1 + (rng.next() % 16) as usize;
+                let keys: String = (0..len).map(|_| rng.pick(KEYS)).collect();
+                let mut e = engine(method);
+                for ch in keys.chars() {
+                    e.key(ch);
+                }
+                e.backspace();
+                let after_backspace = e.word.render(e.options.tone_style);
+                e.rebuild();
+                assert_eq!(
+                    e.word.render(e.options.tone_style),
+                    after_backspace,
+                    "backspace differs from the replay for {keys:?} ({method:?})"
+                );
+            }
+        }
     }
 }

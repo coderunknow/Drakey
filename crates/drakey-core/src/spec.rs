@@ -97,16 +97,21 @@ impl Rule {
     }
 
     /// Try the rule; `None` means "not applicable, try the next one".
-    fn fire(&self, word: &mut Word) -> Option<Outcome> {
+    ///
+    /// `typed` is the key as the user typed it. Rule matching is
+    /// case-insensitive, but the stroke rule needs the case: it creates a new
+    /// letter, so `d` `D` is `Đ`.
+    fn fire(&self, word: &mut Word, typed: char) -> Option<Outcome> {
         let applied = |outcome: Outcome| match outcome {
             Outcome::Applied => Some(Outcome::Applied),
+            Outcome::Cancelled => Some(Outcome::Cancelled),
             Outcome::Literal => None,
         };
         match self {
             Rule::Tone { tone, .. } => applied(method::set_tone(word, *tone)),
             Rule::Shape { shape, bases, .. } => applied(method::shape_last(word, bases, *shape)),
             Rule::HornPair { .. } => method::horn_pair(word),
-            Rule::Stroke { .. } => applied(method::stroke_d(word)),
+            Rule::Stroke { .. } => applied(method::stroke_d(word, typed.is_ascii_uppercase())),
             Rule::Double { .. } => {
                 // The key doubles its own letter: `a` only doubles an `a`.
                 applied(method::double_vowel(word, self.key()))
@@ -340,13 +345,17 @@ impl Method {
 }
 
 /// Apply `ch` to `word` by interpreting `spec`.
+///
+/// `ch` is the character as the user typed it: rule keys are matched
+/// case-insensitively, but the stroke rule follows the case of the key that
+/// created the letter.
 pub fn interpret(word: &mut Word, ch: char, spec: &MethodSpec) -> Outcome {
     let c = ch.to_ascii_lowercase();
     for rule in spec.rules {
         if rule.key() != c {
             continue;
         }
-        if let Some(outcome) = rule.fire(word) {
+        if let Some(outcome) = rule.fire(word, ch) {
             return outcome;
         }
     }

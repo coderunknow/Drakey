@@ -121,7 +121,7 @@ pub extern "C" fn drakey_engine_new(method: u32, tone_style: u32) -> *mut Drakey
             inner: Engine::new(Options {
                 method,
                 tone_style,
-                enabled: true,
+                ..Options::default()
             }),
             kind: action_kind::PASS_THROUGH,
             before: 0,
@@ -215,6 +215,34 @@ pub unsafe extern "C" fn drakey_engine_reset(engine: *mut DrakeyEngine) {
     handle.before = 0;
     handle.replacement = CString::default();
     handle.preview = CString::default();
+}
+
+/// Changes the tone-placement style and re-renders the pending word.
+///
+/// Returns the action kind: `DRAKEY_REPLACE` when the open word changed
+/// (`hòa` → `hoà`), `DRAKEY_PASS_THROUGH` when there is nothing to redraw.
+///
+/// # Safety
+/// `engine` must be null or a live pointer from [`drakey_engine_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_engine_set_tone_style(
+    engine: *mut DrakeyEngine,
+    tone_style: u32,
+) -> i32 {
+    if engine.is_null() {
+        return action_kind::PASS_THROUGH;
+    }
+    // SAFETY: non-null and, by contract, a live engine handle.
+    let handle = unsafe { &mut *engine };
+    let style = if tone_style == tone_style_id::NEW {
+        ToneStyle::New
+    } else {
+        ToneStyle::Old
+    };
+    match catch_unwind(AssertUnwindSafe(|| handle.inner.set_tone_style(style))) {
+        Ok(action) => handle.record(action),
+        Err(_) => handle.fail_closed(),
+    }
 }
 
 /// Number of characters to delete before the caret (0 when pass-through).
@@ -334,6 +362,7 @@ mod header_tests {
         "drakey_engine_backspace",
         "drakey_engine_escape",
         "drakey_engine_reset",
+        "drakey_engine_set_tone_style",
         "drakey_engine_before",
         "drakey_engine_text",
         "drakey_engine_preview",

@@ -19,6 +19,9 @@ pub enum ToneStyle {
 }
 
 /// A word being composed: ordered letters plus at most one tone.
+///
+/// Every letter carries the case the user typed it in, so the rendering never
+/// invents capitals: `V` + `iệt` is `Việt`, not `VIỆT`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Word {
     letters: Vec<Letter>,
@@ -64,20 +67,38 @@ impl Word {
         self.tone = tone;
     }
 
-    /// Append a plain letter.
+    /// Append a plain lowercase letter.
     pub fn push(&mut self, base: char) {
         self.letters.push(Letter::plain(base));
+    }
+
+    /// Append a plain letter with an explicit case.
+    pub fn push_case(&mut self, base: char, upper: bool) {
+        self.letters.push(Letter {
+            base,
+            shape: Shape::Plain,
+            upper,
+        });
     }
 
     /// Append a letter with a shape, if the combination exists.
     ///
     /// A plain shape is always accepted (it is how consonants are pushed).
     pub fn push_shaped(&mut self, base: char, shape: Shape) -> bool {
+        self.push_shaped_case(base, shape, false)
+    }
+
+    /// Append a letter with a shape and an explicit case.
+    pub fn push_shaped_case(&mut self, base: char, shape: Shape, upper: bool) -> bool {
         if shape == Shape::Plain {
-            self.letters.push(Letter::plain(base));
+            self.letters.push(Letter {
+                base,
+                shape: Shape::Plain,
+                upper,
+            });
             return true;
         }
-        match Letter::shaped(base, shape) {
+        match Letter::with_case(base, shape, upper) {
             Some(letter) => {
                 self.letters.push(letter);
                 true
@@ -130,30 +151,34 @@ impl Word {
         self.tone != Tone::None || self.letters.iter().any(|l| l.shape.is_modified())
     }
 
-    /// Positions of the vowels that carry the tone, honouring the `qu`/`gi`
-    /// onset rule (`qu` and `gi` are onsets, so their `u`/`i` are skipped when
-    /// another vowel follows).
-    fn tone_cluster(&self) -> Vec<usize> {
-        let mut cluster: Vec<usize> = self
-            .letters
+    /// True when the word starts with `qu` or `gi`, which are onsets.
+    ///
+    /// The `u`/`i` of an onset never carries the tone (`quà`, `già`).
+    fn has_onset_vowel(&self) -> bool {
+        let Some(first) = self.letters.first() else {
+            return false;
+        };
+        let Some(second) = self.letters.get(1) else {
+            return false;
+        };
+        matches!(
+            (first.base, second.base, second.shape),
+            ('q', 'u', Shape::Plain) | ('g', 'i', Shape::Plain)
+        )
+    }
+
+    /// The positions of the vowels that can carry the tone.
+    ///
+    /// The `u`/`i` of a `qu`/`gi` onset is skipped, but only when another vowel
+    /// follows it: on its own (`qu`) it is the only vowel and keeps the tone.
+    fn tone_vowels(&self) -> impl Iterator<Item = usize> + '_ {
+        let total = self.letters.iter().filter(|l| l.is_vowel()).count();
+        let skip_onset = total > 1 && self.has_onset_vowel();
+        self.letters
             .iter()
             .enumerate()
-            .filter(|(_, l)| l.is_vowel())
-            .map(|(i, _)| i)
-            .collect();
-        if cluster.len() <= 1 {
-            return cluster;
-        }
-        let first_base = self.letters.first().map(|l| l.base);
-        let second = self.letters.get(1).map(|l| (l.base, l.shape));
-        let skip_second = matches!(
-            (first_base, second),
-            (Some('q'), Some(('u', Shape::Plain))) | (Some('g'), Some(('i', Shape::Plain)))
-        );
-        if skip_second {
-            cluster.retain(|index| *index != 1);
-        }
-        cluster
+            .filter(move |(index, letter)| letter.is_vowel() && !(skip_onset && *index == 1))
+            .map(|(index, _)| index)
     }
 
     /// Index of the letter that receives the tone, or `None` when the word has
@@ -167,19 +192,42 @@ impl Word {
     ///    `oa`/`oe`/`uy` in new style, which take it on the second.
     #[must_use]
     pub fn tone_target(&self, style: ToneStyle) -> Option<usize> {
-        let cluster = self.tone_cluster();
-        if cluster.is_empty() {
-            return None;
-        }
-        if let Some(index) = cluster.iter().rev().find(|&&i| {
-            self.letters
-                .get(i)
+        // The vowel positions are kept inline: a syllable has at most three
+        // vowels, and the fallback keeps the exact "middle" rule for the
+        // pathological case of a word with more than eight vowels.
+        let mut slots = [0usize; 8];
+        let mut count = 0usize;
+        let mut first = None;
+        let mut second = None;
+        let mut last = None;
+        let mut last_shaped = None;
+        for index in self.tone_vowels() {
+            if let Some(slot) = slots.get_mut(count) {
+                *slot = index;
+            }
+            match count {
+                0 => first = Some(index),
+                1 => second = Some(index),
+                _ => {}
+            }
+            last = Some(index);
+            if self
+                .letters
+                .get(index)
                 .map(|l| l.shape.is_modified())
                 .unwrap_or(false)
-        }) {
-            return Some(*index);
+            {
+                last_shaped = Some(index);
+            }
+            count += 1;
         }
-        let last = *cluster.last()?;
+        if count == 0 {
+            return None;
+        }
+        if let Some(index) = last_shaped {
+            return Some(index);
+        }
+        let last = last?;
         if self
             .letters
             .iter()
@@ -188,11 +236,11 @@ impl Word {
         {
             return Some(last);
         }
-        match cluster.len() {
-            1 => cluster.first().copied(),
+        match count {
+            1 => first,
             2 => {
-                let first_index = *cluster.first()?;
-                let second_index = *cluster.get(1)?;
+                let first_index = first?;
+                let second_index = second?;
                 let pair = (
                     self.letters.get(first_index)?.base,
                     self.letters.get(second_index)?.base,
@@ -205,11 +253,20 @@ impl Word {
                     Some(first_index)
                 }
             }
-            _ => cluster.get(cluster.len() / 2).copied(),
+            _ => {
+                let middle = count / 2;
+                match slots.get(middle) {
+                    Some(index) => Some(*index),
+                    None => self.tone_vowels().nth(middle),
+                }
+            }
         }
     }
 
     /// Render the word as text, placing the tone according to `style`.
+    ///
+    /// Each letter keeps the case it was typed in; the tone mark carries no
+    /// case of its own.
     #[must_use]
     pub fn render(&self, style: ToneStyle) -> String {
         let target = if self.tone == Tone::None {
@@ -224,11 +281,13 @@ impl Word {
             } else {
                 Tone::None
             };
-            match compose(*letter, tone) {
-                Some(c) => out.push(c),
-                // Unrenderable combination: fall back to the bare base so the
-                // engine can never emit a wrong character.
-                None => out.push(letter.base),
+            // Unrenderable combination: fall back to the bare base so the
+            // engine can never emit a wrong character.
+            let composed = compose(*letter, tone).unwrap_or(letter.base);
+            if letter.upper {
+                out.extend(composed.to_uppercase());
+            } else {
+                out.push(composed);
             }
         }
         out
@@ -239,19 +298,21 @@ impl Word {
     /// Unknown characters are appended as plain lowercase letters, so the
     /// result always renders back to something close to the input. At most one
     /// tone is kept (the last one seen), which matches how syllables work.
+    /// The case of every character is preserved.
     #[must_use]
     pub fn parse(text: &str) -> Word {
         let mut word = Word::new();
         let mut tone = Tone::None;
         for ch in text.chars() {
-            match decompose(ch) {
+            let lower = ch.to_lowercase().next().unwrap_or(ch);
+            match decompose(lower) {
                 Some((base, shape, t)) => {
                     if t != Tone::None {
                         tone = t;
                     }
-                    word.push_shaped(base, shape);
+                    word.push_shaped_case(base, shape, ch.is_uppercase());
                 }
-                None => word.push(ch.to_ascii_lowercase()),
+                None => word.push_case(ch.to_ascii_lowercase(), ch.is_uppercase()),
             }
         }
         word.set_tone(tone);
@@ -424,9 +485,27 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_onset_vowel_keeps_the_tone() {
+        // `qu` alone has one vowel: the `u` is not an onset yet.
+        let letters = [('q', P), ('u', P)];
+        assert_eq!(render(&letters, Tone::Acute, ToneStyle::Old), "qú");
+    }
+
+    #[test]
     fn triphthong_takes_middle_vowel() {
         let letters = [('o', P), ('a', P), ('i', P)];
         assert_eq!(render(&letters, Tone::Acute, ToneStyle::Old), "oái");
+    }
+
+    #[test]
+    fn the_case_of_each_letter_is_kept() {
+        let mut w = Word::new();
+        w.push_case('v', true);
+        w.push_case('i', false);
+        w.push_shaped_case('e', Shape::Circumflex, false);
+        w.push_case('t', false);
+        w.set_tone(Tone::Dot);
+        assert_eq!(w.render(ToneStyle::Old), "Việt");
     }
 
     #[test]

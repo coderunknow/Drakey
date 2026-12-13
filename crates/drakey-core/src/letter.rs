@@ -1,8 +1,14 @@
-//! Letter model: a base letter plus one diacritic shape, composed with a tone.
+//! Letter model: a base letter plus one diacritic shape and its case.
 //!
 //! Vietnamese needs at most one shape per letter (ă â ê ô ơ ư đ) and one tone
-//! per syllable, so a letter is `(base, shape)` and the tone lives on the
+//! per syllable, so a letter is `(base, shape, case)` and the tone lives on the
 //! [`crate::syllable::Word`].
+//!
+//! The case lives on the letter, not on the word: the user typed `V` and `iệt`
+//! separately, so the word must render `Việt`. Modifiers never change the case
+//! of the letter they modify — with one exception, the stroke rule, which
+//! *creates* a new letter (`d` → `đ`) and therefore follows the case of the key
+//! that created it.
 
 use crate::tone::Tone;
 
@@ -29,13 +35,16 @@ impl Shape {
     }
 }
 
-/// A base letter with an optional shape.
+/// A base letter with an optional shape and the case it was typed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Letter {
-    /// Lowercase ASCII base letter (`a`..`z`).
+    /// Lowercase base letter (`a`..`z`); consonants outside the Vietnamese
+    /// repertoire may hold any ASCII lowercase character.
     pub base: char,
     /// Diacritic shape.
     pub shape: Shape,
+    /// True when the user typed this letter in uppercase.
+    pub upper: bool,
 }
 
 impl Letter {
@@ -45,13 +54,24 @@ impl Letter {
         Letter {
             base,
             shape: Shape::Plain,
+            upper: false,
         }
     }
 
     /// A shaped letter, if the combination exists in Vietnamese.
     #[must_use]
     pub fn shaped(base: char, shape: Shape) -> Option<Self> {
-        let letter = Letter { base, shape };
+        Letter::with_case(base, shape, false)
+    }
+
+    /// A shaped letter with an explicit case, if the combination exists.
+    #[must_use]
+    pub fn with_case(base: char, shape: Shape, upper: bool) -> Option<Self> {
+        let letter = Letter {
+            base,
+            shape,
+            upper,
+        };
         compose(letter, Tone::None).map(|_| letter)
     }
 
@@ -78,7 +98,7 @@ pub const fn is_letter(c: char) -> bool {
 ///
 /// This table is the single source of truth for vowel composition; every
 /// Vietnamese vowel character appears exactly once.
-const VOWEL_ROWS: [(char, Shape, [char; Tone::COUNT]); 12] = [
+static VOWEL_ROWS: [(char, Shape, [char; Tone::COUNT]); 12] = [
     ('a', Shape::Plain, ['a', 'á', 'à', 'ả', 'ã', 'ạ']),
     ('a', Shape::Breve, ['ă', 'ắ', 'ằ', 'ẳ', 'ẵ', 'ặ']),
     ('a', Shape::Circumflex, ['â', 'ấ', 'ầ', 'ẩ', 'ẫ', 'ậ']),
@@ -93,6 +113,28 @@ const VOWEL_ROWS: [(char, Shape, [char; Tone::COUNT]); 12] = [
     ('y', Shape::Plain, ['y', 'ý', 'ỳ', 'ỷ', 'ỹ', 'ỵ']),
 ];
 
+/// The composition row of a `(base, shape)` pair, if Vietnamese has that vowel.
+fn vowel_row(base: char, shape: Shape) -> Option<&'static [char; Tone::COUNT]> {
+    // A direct lookup instead of a scan: `compose` runs once per letter per
+    // render, so it sits on the hot path of every keystroke.
+    let row = match (base, shape) {
+        ('a', Shape::Plain) => &VOWEL_ROWS[0],
+        ('a', Shape::Breve) => &VOWEL_ROWS[1],
+        ('a', Shape::Circumflex) => &VOWEL_ROWS[2],
+        ('e', Shape::Plain) => &VOWEL_ROWS[3],
+        ('e', Shape::Circumflex) => &VOWEL_ROWS[4],
+        ('i', Shape::Plain) => &VOWEL_ROWS[5],
+        ('o', Shape::Plain) => &VOWEL_ROWS[6],
+        ('o', Shape::Circumflex) => &VOWEL_ROWS[7],
+        ('o', Shape::Horn) => &VOWEL_ROWS[8],
+        ('u', Shape::Plain) => &VOWEL_ROWS[9],
+        ('u', Shape::Horn) => &VOWEL_ROWS[10],
+        ('y', Shape::Plain) => &VOWEL_ROWS[11],
+        _ => return None,
+    };
+    Some(row)
+}
+
 /// Compose a letter and a tone into a single precomposed character.
 ///
 /// Returns `None` for combinations Vietnamese does not use, e.g. `đ` with a
@@ -105,11 +147,7 @@ pub fn compose(letter: Letter, tone: Tone) -> Option<char> {
             _ => None,
         };
     }
-    VOWEL_ROWS
-        .iter()
-        .find(|(base, shape, _)| *base == letter.base && *shape == letter.shape)
-        .and_then(|(_, _, row)| row.get(tone.index()))
-        .copied()
+    vowel_row(letter.base, letter.shape).and_then(|row| row.get(tone.index())).copied()
 }
 
 /// Split a precomposed Vietnamese character back into `(base, shape, tone)`.
@@ -160,7 +198,7 @@ mod tests {
             ('y', Shape::Plain, 'y'),
         ];
         for (base, shape, expected) in rows {
-            let letter = Letter { base, shape };
+            let letter = Letter::plain(base);
             assert_eq!(compose(letter, Tone::None), Some(expected));
         }
     }
@@ -182,6 +220,7 @@ mod tests {
                 let letter = Letter {
                     base: *base,
                     shape: *shape,
+                    upper: false,
                 };
                 assert_eq!(compose(letter, tone), Some(*ch));
                 seen += 1;
@@ -202,5 +241,12 @@ mod tests {
                 "char {c}"
             );
         }
+    }
+
+    #[test]
+    fn the_case_does_not_change_the_composed_character() {
+        let lower = Letter::plain('a');
+        let upper = Letter::with_case('a', Shape::Plain, true).expect("a is valid");
+        assert_eq!(compose(lower, Tone::Acute), compose(upper, Tone::Acute));
     }
 }

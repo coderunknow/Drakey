@@ -24,3 +24,5 @@ vie^.t0	viêt
 VIE^.T0	VIÊT
 d\d	dd
 a\s	as
+# Repeat-to-cancel: the second tone key undoes the tone and is typed literally.
+a''	a'

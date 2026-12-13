@@ -17,7 +17,7 @@ pub mod spec;
 pub mod syllable;
 pub mod tone;
 
-pub use engine::{Action, Engine, Options};
+pub use engine::{Action, Engine, Options, DEFAULT_MAX_TOKEN_CHARS};
 pub use letter::{compose, decompose, is_vowel_base, Letter, Shape};
 pub use method::Method;
 pub use spec::{MethodSpec, Rule};
