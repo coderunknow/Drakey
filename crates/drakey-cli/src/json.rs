@@ -220,7 +220,9 @@ impl Parser {
                                 if !(0xDC00..=0xDFFF).contains(&second) {
                                     return Err("invalid low surrogate".to_string());
                                 }
-                                0x10000 + (((first as u32 - 0xD800) << 10) | (second as u32 - 0xDC00))
+                                0x10000
+                                    + (((first as u32 - 0xD800) << 10)
+                                        | (second as u32 - 0xDC00))
                             }
                             0xDC00..=0xDFFF => return Err("unexpected low surrogate".to_string()),
                             _ => first as u32,
@@ -362,7 +364,10 @@ mod tests {
 
     #[test]
     fn accepts_surrogate_pairs_and_rejects_unpaired_surrogates() {
-        assert_eq!(parse(r#""\uD83D\uDE00""#), Ok(Json::String("😀".to_string())));
+        assert_eq!(
+            parse(r#""\uD83D\uDE00""#),
+            Ok(Json::String("😀".to_string()))
+        );
         assert!(parse(r#""\uD800""#).is_err());
         assert!(parse(r#""\uDC00""#).is_err());
         assert!(parse(r#""\uD800\u0041""#).is_err());

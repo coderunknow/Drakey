@@ -240,6 +240,10 @@ impl Engine {
 
     /// Delete one typed key from the pending word, re-rendering the rest.
     pub fn backspace(&mut self) -> Action {
+        if !self.options.enabled {
+            self.close();
+            return Action::PassThrough;
+        }
         if self.pending_escape {
             // The escape key is buffered until its literal partner arrives; it
             // must not make backspace eat the preceding visible character.
@@ -265,6 +269,10 @@ impl Engine {
 
     /// Abandon composition and restore the literal keystrokes.
     pub fn escape(&mut self) -> Action {
+        if !self.options.enabled {
+            self.close();
+            return Action::PassThrough;
+        }
         if self.raw.is_empty() && !self.pending_escape {
             return Action::PassThrough;
         }
@@ -457,9 +465,30 @@ mod tests {
         let mut e = engine(Method::Viqr);
         assert_eq!(type_keys(&mut e, "d"), "d");
         let _ = e.key('\\');
-        assert_eq!(e.backspace(), Action::Replace { before: 0, text: String::new() });
+        assert_eq!(
+            e.backspace(),
+            Action::Replace {
+                before: 0,
+                text: String::new()
+            }
+        );
         assert_eq!(e.raw_keys(), "d");
         assert_eq!(e.text(), "d");
+    }
+
+    #[test]
+    fn disabled_engine_passes_pending_viqr_escape_control_keys_through() {
+        let mut backspace_engine = engine(Method::Viqr);
+        let _ = backspace_engine.key('\\');
+        backspace_engine.set_enabled(false);
+        assert_eq!(backspace_engine.backspace(), Action::PassThrough);
+        assert!(!backspace_engine.is_composing());
+
+        let mut escape_engine = engine(Method::Viqr);
+        let _ = escape_engine.key('\\');
+        escape_engine.set_enabled(false);
+        assert_eq!(escape_engine.escape(), Action::PassThrough);
+        assert!(!escape_engine.is_composing());
     }
 
     #[test]

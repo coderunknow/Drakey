@@ -19,12 +19,13 @@ one concern, tests included, docs updated.
 | T-002 workspace + lints (partial: 3 of 9 crates) | ✅ | `Cargo.toml`, `clippy.toml`, `crates/*` |
 | T-003 CI matrix (Ubuntu/Windows/macOS; fmt, clippy, test, doc, MSRV, CLI) | ✅ (cargo-deny/audit deferred until a dependency exists) | `.github/workflows/ci.yml` |
 | T-004 CLI replay tool | ✅ | `drakey-cli type/check/bench/validate` |
-| T-005 golden transcripts (47 rows across 4 methods) | ✅ (below the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
+| T-005 golden transcripts (108 rows across 4 methods) | ✅ (below the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
+| T-007 benchmark harness + baseline procedure | ⚠️ frozen A/B job added; workflow validation and evidence capture pending | `.github/workflows/ci.yml`, `docs/planning/15-test-benchmark.md` |
 | T-009 evidence convention | ✅ (folder + template) | `docs/planning/evidence/README.md` |
 | T-101 core types | ✅ | `crates/drakey-core/src/{letter,tone,syllable}.rs` |
 | T-102 validation + property tests | ✅ (approx.) | `syllable.rs`, `tests/properties.rs` |
 | T-103 tone placement old/new + `gi`/`qu` | ✅ | `syllable.rs` tests |
-| T-105 Telex | ✅ (24 rows) | `tests/data/telex.tsv` |
+| T-105 Telex | ✅ (40 rows) | `tests/data/telex.tsv` |
 | T-106 Simple Telex / VNI / VIQR | ✅ | `tests/data/*.tsv` |
 | T-107 composition state machine (inline only) | ✅ | `engine.rs` |
 | T-108 backspace/escape/repeat (provisional policies) | ✅ | `engine.rs` tests |

@@ -1,6 +1,6 @@
 # 22 — Implementation status
 
-**Status:** Living document · **Updated:** 2026-12-13 · **Branch:** `arena/e386448e-drakey`
+**Status:** Living document · **Updated:** 2026-12-13 · **Branch:** `arena/e70ad434-drakey`
 
 This is the honest delta between the plan (docs 00–21) and the code that exists today. It is updated at
 every phase exit; if it disagrees with the code, the code wins and this file is a bug.
@@ -24,7 +24,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 - `Engine::new(Options { method, tone_style, enabled })`
 - `key(char) -> Action::{PassThrough, Replace { before, text }}` with **minimal-diff** edits (common
   prefix is kept; a keystroke that only appends a letter deletes nothing)
-- `backspace()`, `escape()`, `reset()`, `text()`, `is_composing()`, `raw_keys()`, `set_tone_style()` (re-renders the open word)
+- `backspace()`, `escape()`, `reset()`, `text()`, `is_composing()`, `raw_keys()`, `set_tone_style()` (re-renders the open word). A buffered VIQR escape is retained in `raw_keys()` and safely handled by backspace/Escape.
 - `Word::is_valid_syllable()` (onset/nucleus/coda + `c/k`, `g/gh`, `ng/ngh`, `qu` constraints)
 - Methods: Telex, Simple Telex, VNI, VIQR — each a `MethodSpec` rule list (`Method::spec()`), executed by
   `spec::interpret`; `Engine::from_spec(spec, style)` runs a spec directly. Tone styles: old (`hòa`) and
@@ -34,19 +34,31 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 31 | letter/tone tables, tone placement, methods, engine, casing |
+| Unit tests | 34 | letter/tone tables, tone placement, methods, engine, casing, VIQR pending escape and disabled-state semantics |
 | Transcript tests | 4 suites, 108 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 4 | ABI version, end-to-end typing over the ABI, null-pointer safety |
-| CLI unit tests | 8 | JSON reader, effect normalisation, percentiles |
-| CLI integration (CI) | 8 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `--version` |
+| CLI unit tests | 16 | strict JSON grammar/Unicode, replay expectation validation, JSON summaries, option and benchmark bounds |
+| CLI integration (CI) | 15 invocations | `check` ×4 methods, replay, p99-gated bench, type/method/check/bench JSON, invalid-option rejection, literal dash input, invalid-iteration rejection, version |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
 is no platform adapter yet.
+
+### Phase audit (roadmap 0–6)
+
+| Phase | Audited state | Exit blockers / evidence boundary |
+|---|---|---|
+| 0 — Foundations | Partial; workspace, CLI, CI and evidence conventions exist | T-006 corpus generator, full architecture matrix, dependency gates when dependencies exist, open decisions and documentation review remain; no phase-exit claim |
+| 1 — Core + walking skeletons | Engine implementation only | 108 transcript rows are below 600; no UniKey/bamboo differential evidence, 24-hour fuzz soak, session layer, or native Windows/macOS/Linux skeletons. This PR only fixes engine/CLI correctness and regression evidence. |
+| 2 — Windows alpha/beta | Not started | Depends on T-109/T-111 and Windows host/device tests; no TSF integration or installer exists. |
+| 3 — Linux productisation | Not started | Depends on Fcitx/IBus skeletons and GNOME/KDE/Wayland/X11 host validation. |
+| 4 — macOS productisation | Not started | Depends on the IMK skeleton, Apple hardware, signing/notarisation and secure-field tests. |
+| 5 — 1.0 hardening/release | Not started | Requires shippable platform adapters, real-device soak/security/accessibility evidence and release automation. |
+| 6 — Post-1.0 | Deferred by plan | Feature work is gated on 1.0 and its specified licence/privacy/performance decisions. |
 
 ---
 
@@ -96,16 +108,16 @@ transcripts.
 ```bash
 cargo test --workspace            # unit + transcripts + properties + FFI
 cargo run -p drakey-cli -- type --method telex vieejt     # → việt
-cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
+cargo run -p drakey-cli -- check --json crates/drakey-core/tests/data/telex.tsv
+cargo run -p drakey-cli -- methods --json
 cargo run -p drakey-cli -- bench
 cargo run -p drakey-cli -- validate việt                  # → valid
 ```
 
 CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
-CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`, `--version`) and an MSRV check on
-Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run recorded in
-[`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md).
+CLI (`check` per method, JSON summaries, strict invalid-option/iteration tests, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`, `--version`) and an MSRV check on
+Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Existing three-OS green evidence is in [`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md). A separate Ubuntu job compares against the latest successful prior run (fallback: frozen SHA `20676f9c334090794876e6dd30a4caa4b7bbdaf4`) using five interleaved release-mode Telex trials; its results are regression evidence, not reference-hardware claims.
 
 ---
 
@@ -118,11 +130,8 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   but there is no UniKey transcript comparison yet (T-116/T-117).
 - **Nucleus inventory is curated, not exhaustive.** Rare clusters can be rejected by
   `is_valid_syllable`; the list is in one place and easy to extend.
-- **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
-  reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
-- **CI is the only compiler in the authoring environment.** The sandbox had no Rust toolchain and no
-  crates.io access, so every build result here comes from GitHub Actions; local developer experience is
-  unverified.
+- **No reference-hardware benchmark claim.** CI now runs a five-repeat A/B comparison of the CLI hot path against the frozen pre-change commit; these shared-runner numbers are regression evidence only, not reference-device results ([20 §5](20-criteria.md)).
+- **No local Rust build in this environment.** A toolchain was absent; installation through Debian apt was attempted but blocked because package hosts are outside the sandbox's allowed network. Rust formatting, tests, clippy, docs and MSRV are therefore verified by GitHub Actions rather than locally.
 
 ---
 

@@ -75,33 +75,73 @@ fn set_style(options: &mut Options, value: &str) -> Result<(), String> {
 fn parse_options(args: &[String]) -> Result<(Options, Vec<String>), String> {
     let mut options = Options::default();
     let mut positional = Vec::new();
+    let mut method_seen = false;
+    let mut style_seen = false;
     let mut index = 0;
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
-        if let Some(value) = arg.strip_prefix("--method=") {
+        if arg == "--" {
+            positional.extend(args.iter().skip(index + 1).cloned());
+            break;
+        } else if let Some(value) = arg.strip_prefix("--method=") {
+            if method_seen {
+                return Err("duplicate option --method".to_string());
+            }
             set_method(&mut options, value)?;
+            method_seen = true;
             index += 1;
         } else if arg == "--method" {
+            if method_seen {
+                return Err("duplicate option --method".to_string());
+            }
             let value = args
                 .get(index + 1)
                 .ok_or_else(|| "missing value for --method".to_string())?;
             set_method(&mut options, value)?;
+            method_seen = true;
             index += 2;
         } else if let Some(value) = arg.strip_prefix("--tone-style=") {
+            if style_seen {
+                return Err("duplicate option --tone-style".to_string());
+            }
             set_style(&mut options, value)?;
+            style_seen = true;
             index += 1;
         } else if arg == "--tone-style" {
+            if style_seen {
+                return Err("duplicate option --tone-style".to_string());
+            }
             let value = args
                 .get(index + 1)
                 .ok_or_else(|| "missing value for --tone-style".to_string())?;
             set_style(&mut options, value)?;
+            style_seen = true;
             index += 2;
+        } else if arg.starts_with('-') {
+            return Err(format!("unknown option {arg:?}; use `--` before literal arguments"));
         } else {
             positional.push(arg.to_string());
             index += 1;
         }
     }
     Ok((options, positional))
+}
+
+fn extract_flag(args: &[String], flag: &str) -> (bool, Vec<String>) {
+    let mut found = false;
+    let mut after_separator = false;
+    let mut remaining = Vec::new();
+    for arg in args {
+        if arg == "--" {
+            after_separator = true;
+            remaining.push(arg.clone());
+        } else if !after_separator && arg == flag {
+            found = true;
+        } else {
+            remaining.push(arg.clone());
+        }
+    }
+    (found, remaining)
 }
 
 fn methods_json() -> String {
@@ -168,12 +208,7 @@ fn type_into(engine: &mut Engine, keys: &str) -> String {
 }
 
 fn cmd_type(args: &[String]) -> ExitCode {
-    let wants_json = args.iter().any(|arg| arg == "--json");
-    let filtered: Vec<String> = args
-        .iter()
-        .filter(|arg| arg.as_str() != "--json")
-        .cloned()
-        .collect();
+    let (wants_json, filtered) = extract_flag(args, "--json");
     let (options, positional) = match parse_options(&filtered) {
         Ok(parsed) => parsed,
         Err(error) => {
@@ -209,12 +244,7 @@ fn check_json(checked: usize, failures: usize) -> String {
 }
 
 fn cmd_check(args: &[String]) -> ExitCode {
-    let wants_json = args.iter().any(|arg| arg == "--json");
-    let filtered: Vec<String> = args
-        .iter()
-        .filter(|arg| arg.as_str() != "--json")
-        .cloned()
-        .collect();
+    let (wants_json, filtered) = extract_flag(args, "--json");
     let (options, positional) = match parse_options(&filtered) {
         Ok(parsed) => parsed,
         Err(error) => {
@@ -238,8 +268,8 @@ fn cmd_check(args: &[String]) -> ExitCode {
             }
         };
         for (line_no, raw) in data.lines().enumerate() {
-            let line = raw.trim_end();
-            if line.is_empty() || line.starts_with('#') {
+            let line = raw.strip_suffix('\r').unwrap_or(raw);
+            if line.trim().is_empty() || line.trim_start().starts_with('#') {
                 continue;
             }
             let mut fields = line.split('\t');
@@ -458,7 +488,9 @@ fn cmd_replay(args: &[String]) -> ExitCode {
         }
         if let Some(expected) = expected {
             if expected != actual {
-                eprintln!("{path}:{position}: key {ch:?} effects {actual:?}, expected {expected:?}");
+                eprintln!(
+                    "{path}:{position}: key {ch:?} effects {actual:?}, expected {expected:?}"
+                );
                 failures += 1;
             }
         }
@@ -600,7 +632,9 @@ fn cmd_bench(args: &[String]) -> ExitCode {
         eprintln!("error: specify benchmark iterations only once");
         return ExitCode::FAILURE;
     }
-    let iters = requested_iters.or(positional_iters).unwrap_or(DEFAULT_ITERS);
+    let iters = requested_iters
+        .or(positional_iters)
+        .unwrap_or(DEFAULT_ITERS);
     let corpus = "vieejt nam hoaf khoer thuyr nguowif dduwowngf truwowngf";
     let mut samples: Vec<f64> = Vec::with_capacity(iters * corpus.chars().count());
     let start = Instant::now();
@@ -678,8 +712,8 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_json, describe, expected_effects, methods_json, parse_options, percentile,
-        type_into,
+        bench_json, check_json, cmd_bench, cmd_check, describe, expected_effects, methods_json,
+        parse_options, percentile, type_into,
     };
     use drakey_core::{Action, Engine, Options};
 
@@ -727,6 +761,21 @@ mod tests {
         assert!(parse_options(&["--method".to_string()]).is_err());
         assert!(parse_options(&["--method".to_string(), "nope".to_string()]).is_err());
         assert!(parse_options(&["--tone-style=legacy".to_string()]).is_err());
+        assert!(parse_options(&["--bogus".to_string()]).is_err());
+        assert!(parse_options(&[
+            "--method=telex".to_string(),
+            "--method=vni".to_string(),
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn separator_allows_literal_dash_prefixed_input() {
+        let parsed = parse_options(&["--".to_string(), "--not-an-option".to_string()]);
+        assert_eq!(
+            parsed.map(|(_, positional)| positional),
+            Ok(vec!["--not-an-option".to_string()])
+        );
     }
 
     #[test]
@@ -735,6 +784,28 @@ mod tests {
         assert_eq!(expected_effects(&empty), Ok(Some(Vec::new())));
         let malformed = super::json::parse("{\"effects\":false}").expect("valid JSON");
         assert!(expected_effects(&malformed).is_err());
+    }
+
+    #[test]
+    fn checker_rejects_empty_and_whitespace_extra_tsv_columns() {
+        let filename = format!("drakey-extra-column-{}.tsv", std::process::id());
+        let path = std::env::temp_dir().join(filename);
+        std::fs::write(&path, "a\ta\t\nb\tb\t \n").expect("write temporary transcript");
+        let args = vec![path.to_string_lossy().into_owned()];
+        assert_eq!(cmd_check(&args), std::process::ExitCode::FAILURE);
+        std::fs::remove_file(path).expect("remove temporary transcript");
+    }
+
+    #[test]
+    fn bench_rejects_unsafe_iteration_counts() {
+        assert_eq!(
+            cmd_bench(&["--iters".to_string(), "0".to_string()]),
+            std::process::ExitCode::FAILURE
+        );
+        assert_eq!(
+            cmd_bench(&["--iters=100001".to_string()]),
+            std::process::ExitCode::FAILURE
+        );
     }
 
     #[test]
