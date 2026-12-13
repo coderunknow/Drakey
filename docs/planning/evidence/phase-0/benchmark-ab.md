@@ -131,3 +131,32 @@ The candidate adds the Linux C-ABI smoke test but does not alter the CLI benchma
 | PR / previous | max_us | 38.392 | 44.312 | 1.1542 |
 
 Against the immediately preceding implementation, the independent push is essentially neutral and PR is modestly faster overall, with unchanged p50/p90; max values are inconsistent and noisy. This is inconclusive, no new gain claim. Against frozen, whole-run and p50/p90/p99 remain lower across both events, with max regressions—again shared-runner evidence only. Artifacts: [push run `49120267624`](https://github.com/coderunknow/Drakey/actions/runs/49120267624), [PR run `49120275725`](https://github.com/coderunknow/Drakey/actions/runs/49120275725).
+
+## Latest head — runtime FFI enable control and invalid scalar test (`ed387d0`)
+
+This candidate changes only FFI behavior/tests and documentation; it does not change the CLI benchmark implementation. Candidate `ed387d0b59e8ef09e0c241f9e2fa70ca683444ed` compared with frozen `20676f9c` and immediately preceding `77b0f8823362fe238f0f5955fe7d019e137dedaf`.
+
+| Event / comparison | Metric | Baseline | Candidate | Candidate / baseline |
+|---|---|---:|---:|---:|
+| Push / frozen | total_ms | 295.129 | 227.556 | 0.7710 |
+| Push / frozen | p50_us | 0.190 | 0.140 | 0.7368 |
+| Push / frozen | p90_us | 0.411 | 0.290 | 0.7056 |
+| Push / frozen | p99_us | 0.531 | 0.360 | 0.6780 |
+| Push / frozen | max_us | 37.016 | 37.015 | 1.0000 |
+| Push / previous | total_ms | 226.288 | 226.236 | 0.9998 |
+| Push / previous | p50_us | 0.140 | 0.140 | 1.0000 |
+| Push / previous | p90_us | 0.290 | 0.290 | 1.0000 |
+| Push / previous | p99_us | 0.351 | 0.351 | 1.0000 |
+| Push / previous | max_us | 37.716 | 35.175 | 0.9326 |
+| PR / frozen | total_ms | 350.721 | 276.421 | 0.7882 |
+| PR / frozen | p50_us | 0.233 | 0.175 | 0.7511 |
+| PR / frozen | p90_us | 0.503 | 0.366 | 0.7276 |
+| PR / frozen | p99_us | 0.669 | 0.477 | 0.7130 |
+| PR / frozen | max_us | 36.139 | 40.247 | 1.1137 |
+| PR / previous | total_ms | 276.533 | 275.715 | 0.9970 |
+| PR / previous | p50_us | 0.175 | 0.175 | 1.0000 |
+| PR / previous | p90_us | 0.365 | 0.364 | 0.9973 |
+| PR / previous | p99_us | 0.478 | 0.477 | 0.9979 |
+| PR / previous | max_us | 40.321 | 40.905 | 1.0145 |
+
+Both immediate comparisons are effectively neutral; frozen comparisons retain lower total and percentile values, while maximums do not consistently improve. No new gain is attributed to this FFI-only change. Artifacts: [push run `49121035738`](https://github.com/coderunknow/Drakey/actions/runs/49121035738), [PR run `49121039840`](https://github.com/coderunknow/Drakey/actions/runs/49121039840).
