@@ -14,7 +14,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-core` | Letter/tone model, syllable model, tone placement, methods as rule data (`spec`), one rule interpreter, composition engine, validation | Implemented, tested |
 | `crates/drakey-cli` | `drakey type [--json] / check / replay / bench [--json] / validate / methods` + JSON reader | Implemented, exercised by CI |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`), panic-safe, null-tolerant | Implemented, tested |
-| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc on Ubuntu/Windows/macOS | Implemented |
+| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and an MSRV gate on Ubuntu/Windows/macOS | Implemented |
 
 Dependency count: **zero** external crates. The core is `std`-only and `#![forbid(unsafe_code)]`; the FFI
 crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` comment.
