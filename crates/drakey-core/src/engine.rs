@@ -152,11 +152,7 @@ impl Engine {
         if self.raw.is_empty() {
             return Action::PassThrough;
         }
-        let literal: String = self
-            .raw
-            .iter()
-            .map(|c| c.to_ascii_lowercase())
-            .collect();
+        let literal: String = self.raw.iter().map(|c| c.to_ascii_lowercase()).collect();
         let before = self.shown;
         self.raw.clear();
         self.shown = 0;
@@ -208,7 +204,11 @@ impl Engine {
 /// otherwise the first character is capitalised. Vietnamese uppercase is
 /// character-wise, so this is safe across the repertoire.
 fn apply_case(raw: &[char], text: String) -> String {
-    let letters: Vec<char> = raw.iter().copied().filter(|c| c.is_ascii_alphabetic()).collect();
+    let letters: Vec<char> = raw
+        .iter()
+        .copied()
+        .filter(|c| c.is_ascii_alphabetic())
+        .collect();
     let upper = letters.iter().filter(|c| c.is_ascii_uppercase()).count();
     if upper == 0 {
         return text;

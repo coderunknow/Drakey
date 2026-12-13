@@ -172,8 +172,7 @@ fn double_vowel(word: &mut Word, base: char) -> Outcome {
     let index = len - 1;
     match word.letter(index) {
         Some(letter)
-            if letter.base == base
-                && matches!(letter.shape, Shape::Plain | Shape::Circumflex) =>
+            if letter.base == base && matches!(letter.shape, Shape::Plain | Shape::Circumflex) =>
         {
             set_shape_at(word, index, Shape::Circumflex)
         }
@@ -213,7 +212,11 @@ fn telex_w(word: &mut Word, simple: bool) -> Outcome {
             return outcome;
         }
     }
-    let bases: &[char] = if simple { &['o', 'u'] } else { &['a', 'o', 'u'] };
+    let bases: &[char] = if simple {
+        &['o', 'u']
+    } else {
+        &['a', 'o', 'u']
+    };
     match word.last_vowel_of(bases) {
         Some(index) => {
             let base = word.letter(index).map(|l| l.base).unwrap_or('a');

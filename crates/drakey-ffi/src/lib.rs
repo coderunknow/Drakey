@@ -245,7 +245,9 @@ mod tests {
         let raw = unsafe { drakey_engine_text(engine) };
         assert!(!raw.is_null());
         // SAFETY: the pointer is a NUL-terminated string owned by the engine.
-        unsafe { CStr::from_ptr(raw) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(raw) }
+            .to_string_lossy()
+            .into_owned()
     }
 
     #[test]

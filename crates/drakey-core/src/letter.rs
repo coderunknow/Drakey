@@ -57,7 +57,7 @@ impl Letter {
 
     /// True when this letter is a vowel.
     #[must_use]
-    pub fn is_vowel(self) -> bool {
+    pub fn is_vowel(&self) -> bool {
         is_vowel_base(self.base)
     }
 }
@@ -108,7 +108,8 @@ pub fn compose(letter: Letter, tone: Tone) -> Option<char> {
     VOWEL_ROWS
         .iter()
         .find(|(base, shape, _)| *base == letter.base && *shape == letter.shape)
-        .and_then(|(_, _, row)| row.get(tone.index())).copied()
+        .and_then(|(_, _, row)| row.get(tone.index()))
+        .copied()
 }
 
 /// Split a precomposed Vietnamese character back into `(base, shape, tone)`.
@@ -178,7 +179,11 @@ mod tests {
                     _ => Tone::Dot,
                 };
                 assert_eq!(decompose(*ch), Some((*base, *shape, tone)), "char {ch}");
-                assert_eq!(compose(Letter { base: *base, shape: *shape }, tone), Some(*ch));
+                let letter = Letter {
+                    base: *base,
+                    shape: *shape,
+                };
+                assert_eq!(compose(letter, tone), Some(*ch));
                 seen += 1;
             }
         }

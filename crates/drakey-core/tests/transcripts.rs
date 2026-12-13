@@ -25,12 +25,7 @@ fn run(name: &str, data: &str, method: Method) {
             ..Options::default()
         });
         host.keys(keys);
-        assert_eq!(
-            host.buffer,
-            expected,
-            "{name}:{}: keys={keys:?}",
-            index + 1
-        );
+        assert_eq!(host.buffer, expected, "{name}:{}: keys={keys:?}", index + 1);
         checked += 1;
     }
     assert!(checked >= 10, "{name}: too few transcript rows ({checked})");

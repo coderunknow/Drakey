@@ -191,8 +191,8 @@ impl Word {
                     self.letters.get(first_index)?.base,
                     self.letters.get(second_index)?.base,
                 );
-                let second_in_new_style = style == ToneStyle::New
-                    && matches!(pair, ('o', 'a') | ('o', 'e') | ('u', 'y'));
+                let second_in_new_style =
+                    style == ToneStyle::New && matches!(pair, ('o', 'a') | ('o', 'e') | ('u', 'y'));
                 if second_in_new_style {
                     Some(second_index)
                 } else {
@@ -245,16 +245,8 @@ impl Word {
         if !self.has_vowel() {
             return false;
         }
-        let first_vowel = self
-            .letters
-            .iter()
-            .position(Letter::is_vowel)
-            .unwrap_or(0);
-        let last_vowel = self
-            .letters
-            .iter()
-            .rposition(Letter::is_vowel)
-            .unwrap_or(0);
+        let first_vowel = self.letters.iter().position(Letter::is_vowel).unwrap_or(0);
+        let last_vowel = self.letters.iter().rposition(Letter::is_vowel).unwrap_or(0);
 
         // `qu` and `gi` are onsets when a further vowel follows.
         let mut onset_end = first_vowel;
@@ -300,10 +292,7 @@ impl Word {
             None => return false,
         };
         let front = matches!(first_nucleus, 'e' | 'ê' | 'i' | 'y');
-        let back = matches!(
-            first_nucleus,
-            'a' | 'ă' | 'â' | 'o' | 'ô' | 'ơ' | 'u' | 'ư'
-        );
+        let back = matches!(first_nucleus, 'a' | 'ă' | 'â' | 'o' | 'ô' | 'ơ' | 'u' | 'ư');
         match onset.as_str() {
             "q" => false,
             "c" => back,
@@ -413,7 +402,16 @@ mod tests {
     #[test]
     fn validates_common_syllables() {
         let good = [
-            "việt", "nam", "hòa", "khỏe", "thủy", "nghiêng", "quyển", "giường", "chuyện", "oái",
+            "việt",
+            "nam",
+            "hòa",
+            "khỏe",
+            "thủy",
+            "nghiêng",
+            "quyển",
+            "giường",
+            "chuyện",
+            "oái",
         ];
         for s in good {
             let mut w = Word::new();
