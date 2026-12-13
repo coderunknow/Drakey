@@ -73,3 +73,32 @@ After the measured optimization, commit `0126dec544972899897c7c1616d970bbeaa9adb
 | PR / previous | max_us | 14.863 | 32.904 | 2.2138 |
 
 The same-code immediate comparisons are effectively neutral for total and percentile timings; maxima are highly noisy. These latest results validate no further performance change from the test-only commit. They do not replace the source-level comparison (`4d4eb6a` vs `c9a9a1c`) above, and no additional performance improvement is claimed. Artifacts: [push run `49119383249`](https://github.com/coderunknow/Drakey/actions/runs/49119383249), [PR run `49119389252`](https://github.com/coderunknow/Drakey/actions/runs/49119389252).
+
+## Current-head check — `95d0159`
+
+The current head additionally contains the deterministic wrong-expectation CLI negative test and rejects invalid C ABI method/tone-style selectors. Its A/B runs used candidate `95d0159edd5844bec3af98a9a014b76f28bb2f6e`, frozen `20676f9c`, and immediate previous `112151bafaf46f2c9294698f2980943927a35f63` (which had the same CLI benchmark implementation).
+
+| Event / comparison | Metric | Baseline | Candidate | Candidate / baseline |
+|---|---|---:|---:|---:|
+| Push / frozen | total_ms | 293.008 | 230.111 | 0.7853 |
+| Push / frozen | p50_us | 0.194 | 0.146 | 0.7526 |
+| Push / frozen | p90_us | 0.420 | 0.303 | 0.7214 |
+| Push / frozen | p99_us | 0.560 | 0.399 | 0.7125 |
+| Push / frozen | max_us | 28.095 | 30.961 | 1.1020 |
+| Push / previous | total_ms | 229.627 | 229.651 | 1.0001 |
+| Push / previous | p50_us | 0.146 | 0.146 | 1.0000 |
+| Push / previous | p90_us | 0.302 | 0.303 | 1.0033 |
+| Push / previous | p99_us | 0.398 | 0.396 | 0.9950 |
+| Push / previous | max_us | 28.261 | 27.907 | 0.9875 |
+| PR / frozen | total_ms | 276.092 | 218.633 | 0.7919 |
+| PR / frozen | p50_us | 0.177 | 0.134 | 0.7571 |
+| PR / frozen | p90_us | 0.386 | 0.282 | 0.7306 |
+| PR / frozen | p99_us | 0.514 | 0.366 | 0.7121 |
+| PR / frozen | max_us | 34.438 | 35.431 | 1.0288 |
+| PR / previous | total_ms | 177.273 | 180.517 | 1.0183 |
+| PR / previous | p50_us | 0.110 | 0.110 | 1.0000 |
+| PR / previous | p90_us | 0.210 | 0.211 | 1.0048 |
+| PR / previous | p99_us | 0.260 | 0.270 | 1.0385 |
+| PR / previous | max_us | 42.584 | 44.848 | 1.0532 |
+
+The PR-event run has higher total and p99 versus its immediate prior, while the independent push run is effectively unchanged. Since the compared CLI implementation is the same, this divergence is a noisy runner signal, not a demonstrated regression or improvement; it is retained rather than cherry-picked. Both show the source-level gains relative to the frozen baseline. Artifacts: [push run `49119931188`](https://github.com/coderunknow/Drakey/actions/runs/49119931188), [PR run `49119936278`](https://github.com/coderunknow/Drakey/actions/runs/49119936278).
