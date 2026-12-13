@@ -1,0 +1,8 @@
+# Recorder-free transcript: state after each key, Telex.
+{"seq":1,"key":{"ch":"v"},"expect":{"consumed":true,"text":"v"}}
+{"seq":2,"key":{"ch":"i"},"expect":{"consumed":true,"text":"vi"}}
+{"seq":3,"key":{"ch":"e"},"expect":{"consumed":true,"text":"vie"}}
+{"seq":4,"key":{"ch":"e"},"expect":{"consumed":true,"text":"viê"}}
+{"seq":5,"key":{"ch":"j"},"expect":{"consumed":true,"text":"việ"}}
+{"seq":6,"key":{"ch":"t"},"expect":{"consumed":true,"text":"việt"}}
+{"seq":7,"key":{"ch":" "},"expect":{"consumed":false}}

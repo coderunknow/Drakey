@@ -66,6 +66,17 @@ jobs:
           run_check test cargo test --workspace --all-targets
           run_check doc cargo doc --workspace --no-deps
           exit "$fail"
+      - name: cli
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          cargo run --quiet -p drakey-cli -- check \
+            crates/drakey-core/tests/data/telex.tsv \
+            crates/drakey-core/tests/data/simple-telex.tsv \
+            crates/drakey-core/tests/data/vni.tsv \
+            crates/drakey-core/tests/data/viqr.tsv
+          cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+          cargo run --quiet -p drakey-cli -- bench --iters 2000
       - name: publish failure details
         if: failure() && github.event_name == 'pull_request'
         shell: bash

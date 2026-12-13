@@ -60,7 +60,7 @@ impl Action {
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
     raw: Vec<char>,
-    shown: usize,
+    shown: String,
     options: Options,
 }
 
@@ -70,7 +70,7 @@ impl Engine {
     pub fn new(options: Options) -> Self {
         Engine {
             raw: Vec::new(),
-            shown: 0,
+            shown: String::new(),
             options,
         }
     }
@@ -137,8 +137,8 @@ impl Engine {
             return Action::PassThrough;
         }
         if self.raw.is_empty() {
-            let before = self.shown;
-            self.shown = 0;
+            let before = self.shown.chars().count();
+            self.shown.clear();
             return Action::Replace {
                 before,
                 text: String::new(),
@@ -153,9 +153,9 @@ impl Engine {
             return Action::PassThrough;
         }
         let literal: String = self.raw.iter().map(|c| c.to_ascii_lowercase()).collect();
-        let before = self.shown;
+        let before = self.shown.chars().count();
         self.raw.clear();
-        self.shown = 0;
+        self.shown.clear();
         Action::Replace {
             before,
             text: literal,
@@ -169,7 +169,7 @@ impl Engine {
 
     fn close(&mut self) {
         self.raw.clear();
-        self.shown = 0;
+        self.shown.clear();
     }
 
     /// Replay the raw history into a word. Pure and order-preserving.
@@ -190,12 +190,25 @@ impl Engine {
         apply_case(&self.raw, rendered)
     }
 
+    /// Emit the smallest edit that turns the previous rendering into the new
+    /// one: keep the common prefix, replace the rest. Fewer edits mean less
+    /// redraw and fewer undo entries in the host application.
     fn emit(&mut self) -> Action {
         let text = self.render();
-        let before = self.shown;
-        self.shown = text.chars().count();
-        Action::Replace { before, text }
+        let prefix = common_prefix_chars(&self.shown, &text);
+        let before = self.shown.chars().count().saturating_sub(prefix);
+        let insert: String = text.chars().skip(prefix).collect();
+        self.shown = text;
+        Action::Replace {
+            before,
+            text: insert,
+        }
     }
+}
+
+/// Number of leading characters two strings share.
+fn common_prefix_chars(a: &str, b: &str) -> usize {
+    a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count()
 }
 
 /// Copy the user's capitalisation onto the rendered word.
