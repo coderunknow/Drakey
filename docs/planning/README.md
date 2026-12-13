@@ -1,12 +1,14 @@
 # Drakey — Planning Documentation
 
-**Status:** Draft for human review · **Date:** 2026-12-13 · **Branch:** `arena/e386448e-drakey` · **Repo state:** empty except `LICENSE` (MIT)
+**Status:** Draft for human review · **Date:** 2026-12-13 · **Branch:** `arena/e386448e-drakey` · **Repo state:** planning docs + first Rust implementation (see [22](22-implementation-status.md))
 
 This directory is the implementation contract for Drakey: a Vietnamese-only, extensible input method
 engine (IME) for Windows, Linux and macOS, written Rust-first, offline-only, MIT-licensed.
 
-Nothing here is code. The goal is that a competent AI agent (or a new human maintainer) can start work
-without re-discovering scope, architecture, constraints, dependencies, or sequencing.
+These documents are the contract; the code that now implements part of it lives in `crates/` and is
+tracked against it in [22-implementation-status.md](22-implementation-status.md). The goal remains that a
+competent AI agent (or a new human maintainer) can continue without re-discovering scope, architecture,
+constraints, dependencies, or sequencing.
 
 ---
 
@@ -36,6 +38,7 @@ without re-discovering scope, architecture, constraints, dependencies, or sequen
 | 19 | [Maintenance and extensibility](19-maintenance.md) | How this stays alive for 10 years |
 | 20 | [Quality gates and criteria](20-criteria.md) | MVP, production-ready and long-term acceptance criteria |
 | 21 | [Open decisions](21-open-decisions.md) | What humans must decide, and by when |
+| 22 | [Implementation status](22-implementation-status.md) | What is actually built, tested, deviating, and next |
 | — | [References](references.md) | Every source, with date accessed |
 
 Reading order for an implementer: **05 → 07 → 08 → 09 → 14 → 15**. Reading order for a reviewer:
@@ -98,16 +101,22 @@ Full rationale: [12-adrs.md](12-adrs.md).
 
 ---
 
-## Current repository status (fact)
+## Current repository status (fact, 2026-12-13)
 
-- One commit (`45a0262`), one file (`LICENSE`, MIT, "Copyright (c) 2026 Benchs"). **[F]**
-- No source, tests, CI, issues, or pull requests. 0 stars, public, default branch `main`. **[F]**
-- Repo description: "A blazingly fast, lightweight Vietnamese Input Method Engine (IME) written in
-  Rust." **[F]**
-- Consequences and gaps: [01-repo-audit.md](01-repo-audit.md).
+- Originally one commit with only `LICENSE` (MIT, "Copyright (c) 2026 Benchs"); the repository had no
+  source, tests, CI, issues or pull requests. **[F]**
+- This branch now adds `docs/planning/` (these documents) **and** a first Rust implementation:
+  `drakey-core` (engine), `drakey-cli` (type/check/bench/validate), `drakey-ffi` (C ABI v1), and a
+  three-OS CI workflow (fmt, clippy, test, doc).
+- No platform adapter exists yet (no TSF, IMK, IBus or Fcitx 5 code), so nothing has been tested inside a
+  real OS text field. See [22](22-implementation-status.md) §2 and §5.
+- External dependencies: none. The core is `std`-only and `unsafe`-free.
 
 ## What this PR is, and is not
 
-This is a **docs-only** pull request. It does not add code, CI, or packaging. It must not be merged
-until the human owner has reviewed [21-open-decisions.md](21-open-decisions.md); the decisions listed
-there change the contents of Phase 1.
+It is a **docs + first-implementation** pull request: it adds the planning set and the portable engine
+core with tests and CI. It is not a shippable IME: there is no installer, no OS integration, and the
+orthography has not yet been compared against recorded UniKey behaviour.
+
+It must not be merged until the owner has reviewed [21-open-decisions.md](21-open-decisions.md); those
+decisions still change Phase 1's remaining work.

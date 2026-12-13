@@ -143,3 +143,20 @@ Before any public statement (README, website, release notes) containing a number
    or "targets", never "is".
 
 Violations are treated as bugs and reverted.
+
+---
+
+## 6. Current status against these criteria (2026-12-13)
+
+| Area | State |
+|---|---|
+| Engine correctness (M1, M2) | Partially met: transcripts pass, but only 47 rows and no oracle comparison — **not** a pass |
+| Latency (M14) | Not measured on reference hardware; `drakey bench` exists |
+| Memory/CPU/startup (M15–M17) | Not measurable yet: no adapter, no resident process |
+| App compatibility (M5–M9) | Not started: no TSF adapter |
+| Privacy (M24) | Met by construction: no I/O, no network, no logging in the core; must be re-verified per adapter |
+| CI (M21) | Met: three OSes, fmt/clippy/test/doc |
+| Licence (M22) | Met trivially: zero dependencies; `cargo-deny` still to be wired |
+
+Conclusion: **no MVP criterion is satisfied end-to-end**, and none can be until a platform adapter
+exists. What exists is the portable half of Phase 1.

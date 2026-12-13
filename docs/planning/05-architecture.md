@@ -61,18 +61,17 @@ never call the settings app synchronously.
 
 ```
 drakey/
-├─ Cargo.toml                     # workspace, resolver = "3", edition 2024
-├─ rust-toolchain.toml            # pinned stable + targets
+├─ Cargo.toml                     # workspace, resolver = "2", edition 2021, MSRV 1.75
 ├─ crates/
-│  ├─ drakey-core/                # no_std-compatible* pure engine
-│  ├─ drakey-methods/             # method definitions + rule interpreter
-│  ├─ drakey-charset/             # internal model <-> output encodings
-│  ├─ drakey-dict/                # mmap dictionary format, journal (feature-gated)
-│  ├─ drakey-suggest/             # later: completion/prediction/correction
-│  ├─ drakey-config/              # schema, defaults, migration
-│  ├─ drakey-session/             # adapter-facing orchestration
-│  ├─ drakey-ffi/                 # C ABI v1 (cdylib + staticlib)
-│  ├─ drakey-cli/                 # replay, golden-test, bench, corpus tools
+│  ├─ drakey-core/                # ✅ implemented: letter/tone/syllable model, methods, engine
+│  ├─ drakey-methods/             # planned: TOML loader for method files (rules live in core today)
+│  ├─ drakey-charset/             # planned: internal model <-> output encodings
+│  ├─ drakey-dict/                # planned: mmap dictionary format, journal (feature-gated)
+│  ├─ drakey-suggest/             # planned: completion/prediction/correction
+│  ├─ drakey-config/              # planned: schema, defaults, migration
+│  ├─ drakey-session/             # planned: adapter-facing orchestration
+│  ├─ drakey-ffi/                 # ✅ implemented: C ABI v1 (cdylib + rlib)
+│  ├─ drakey-cli/                 # ✅ implemented: type/check/bench/validate
 │  └─ drakey-plugin-{api,host}/   # later (WASM)
 ├─ adapters/
 │  ├─ drakey-windows-tsf/         # cdylib, COM, Rust
@@ -80,14 +79,9 @@ drakey/
 │  └─ drakey-linux-ibus/          # binary, zbus
 ├─ platform/macos/                # Xcode/Swift package for Drakey.app
 ├─ apps/drakey-settings/          # egui + tray
-├─ data/
-│  ├─ methods/*.toml              # Telex, Simple Telex, VNI, VIQR, custom samples
-│  ├─ charsets/*.toml             # tables (generated + reviewed)
-│  └─ dict/                       # built dictionary artifacts (not committed if large)
-├─ tests/
-│  ├─ corpora/                    # syllables, words, English, edge cases
-│  ├─ transcripts/                # golden key→effect streams
-│  └─ oracles/                    # recorded UniKey/bamboo behaviour (data only)
+├─ data/                          # planned: method/charset files (methods are code-shaped today)
+├─ tests/                         # planned: shared corpora, transcripts, oracle recordings.
+│                                 # Today: crates/drakey-core/tests/{data,common,*.rs}
 ├─ docs/ (this directory + user + dev)
 └─ .github/workflows/
 ```
@@ -95,6 +89,10 @@ drakey/
 \* `drakey-core` should compile for `no_std` targets if it costs nothing (it makes portability and
 determinism obvious), but this is not a hard requirement; `alloc` is allowed with a fixed-capacity
 fast path for the token buffer.
+
+**Implementation status (2026-12-13):** only `drakey-core`, `drakey-cli` and `drakey-ffi` exist; the
+other crates in the tree are targets, not placeholders. Details, test counts and deviations are in
+[22-implementation-status.md](22-implementation-status.md).
 
 **Language budget:** Rust everywhere except (a) the fcitx5 facade (~300–600 lines C++), (b) the macOS
 app shell (Swift/ObjC, IMK is Objective-C), (c) packaging scripts. No C++/Swift business logic.
@@ -223,40 +221,39 @@ preedit or pass-through. Losing a word is bad; deleting a user's paragraph is un
 Purpose: let Swift/ObjC (macOS) and C++ (fcitx5 facade) call the engine without exposing Rust types.
 
 ```c
-// Opaque handles, created per input context.
-typedef struct DrakeySession DrakeySession;
-typedef struct DrakeyHost DrakeyHost;
+/* C ABI v1 — implemented in crates/drakey-ffi (include/drakey.h). */
+typedef struct DrakeyEngine DrakeyEngine;   /* opaque, thread-affine */
 
-uint32_t drakey_abi_version(void);            // == 1 for this spec
-DrakeyHost* drakey_host_new(const char* config_dir_utf8,
-                            const DrakeyCallbacks* cb, void* user);
-void drakey_host_free(DrakeyHost*);
-DrakeySession* drakey_session_new(DrakeyHost*, uint64_t caps_bits,
-                                  const char* app_id_utf8);
-void drakey_session_free(DrakeySession*);
+uint32_t drakey_abi_version(void);                      /* == 1 */
+DrakeyEngine *drakey_engine_new(uint32_t method, uint32_t tone_style);
+void drakey_engine_free(DrakeyEngine *engine);
 
-// Returns 0 on success, negative on error. Effects are written to out_buf
-// (UTF-8 JSON, stable schema) and the length is returned in out_len.
-int32_t drakey_session_key(DrakeySession*, const DrakeyKey* in,
-                           uint8_t* out_buf, size_t out_cap, size_t* out_len);
-int32_t drakey_session_event(DrakeySession*, uint32_t event, // focus, blur, reset...
-                             uint8_t* out_buf, size_t out_cap, size_t* out_len);
+int32_t drakey_engine_key(DrakeyEngine *engine, uint32_t codepoint);
+int32_t drakey_engine_backspace(DrakeyEngine *engine);
+int32_t drakey_engine_escape(DrakeyEngine *engine);
+void    drakey_engine_reset(DrakeyEngine *engine);
+
+uint32_t    drakey_engine_before(const DrakeyEngine *engine);
+const char *drakey_engine_text(const DrakeyEngine *engine);  /* UTF-8, NUL-terminated */
 ```
 
-Rules:
+`drakey_engine_key` and friends return `DRAKEY_PASS_THROUGH` (host handles the key) or
+`DRAKEY_REPLACE` (host deletes `drakey_engine_before` code points and inserts `drakey_engine_text`).
 
-- **No unwinding across FFI.** Every entry point wraps its body in `catch_unwind`; a panic returns
-  `DRAKEY_ERR_PANIC` and marks the session failed (fail-open afterwards).
-- **No allocation ownership across the boundary.** Rust writes into a caller buffer; if too small, it
-  returns `DRAKEY_ERR_BUFFER_TOO_SMALL` with the required length. Adapters own their memory.
-- **Threading:** a `DrakeySession` is thread-affine (created and used on the same thread). `DrakeyHost`
-  is `Send + Sync`. Documented in the header.
-- **ABI version bump policy:** additive fields allowed within v1 via a length-prefixed struct; any
-  layout change bumps `drakey_abi_version` and adapters refuse to run on mismatch.
-- **No callbacks into the adapter while holding a lock**, and none from inside the engine's hot path.
+Rules as implemented:
 
-The richer "effects as JSON" is deliberate: it keeps the ABI tiny and lets the two native shells share
-one parser (generated from the Rust types with `serde` + a checked-in schema).
+- **No unwinding across FFI.** Every entry point wraps its body in `catch_unwind`; a panic resets the
+  engine and returns pass-through (fail-open, never fail-closed on the key path).
+- **No ownership transfer.** Returned text belongs to the engine and stays valid until the next call on
+  that handle; adapters copy it immediately. This removes the buffer-sizing negotiation from v1.
+- **Threading:** an engine is thread-affine (create, use and free on one thread). One engine per focused
+  text field.
+- **Null tolerance:** every entry point accepts null and does nothing; this makes adapter bugs
+  non-fatal.
+- **Versioning:** `drakey_abi_version()` is checked at load time; additive fields inside v1 are
+  length-prefixed. The richer `DrakeySession`/`DrakeyHost` API with per-app capabilities and JSON
+  effects is the planned v1.1, added with the first real adapter (T-109/T-110), not before — it would be
+  an untested abstraction today.
 
 ### 7.2 Windows boundary
 
