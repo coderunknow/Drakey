@@ -50,8 +50,7 @@ fn spec_engines_match_builtin_engines() {
                 let from_code = builtin.key(ch);
                 let from_data = data.key(ch);
                 assert_eq!(
-                    from_code,
-                    from_data,
+                    from_code, from_data,
                     "{path} `{keys}` differs at `{ch}` (code vs data)"
                 );
                 apply(&mut builtin_text, &from_code);
