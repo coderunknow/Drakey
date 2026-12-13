@@ -362,23 +362,30 @@ fn common_prefix_chars(a: &str, b: &str) -> usize {
 /// otherwise leave it alone. Vietnamese uppercase is character-wise, so this is
 /// safe across the repertoire.
 fn apply_case(raw: &[Key], text: String) -> String {
-    let letters: Vec<char> = raw
+    let mut letters = raw
         .iter()
         .filter(|key| key.literal && key.typed.is_ascii_alphabetic())
-        .map(|key| key.typed)
-        .collect();
-    let upper = letters.iter().filter(|c| c.is_ascii_uppercase()).count();
-    if upper == 0 {
+        .map(|key| key.typed);
+    let first_is_upper = match letters.next() {
+        Some(first) => first.is_ascii_uppercase(),
+        None => return text,
+    };
+    let mut count = 1;
+    let mut has_upper = first_is_upper;
+    let mut all_upper = first_is_upper;
+    for letter in letters {
+        count += 1;
+        let is_upper = letter.is_ascii_uppercase();
+        has_upper |= is_upper;
+        all_upper &= is_upper;
+    }
+    if !has_upper {
         return text;
     }
-    if upper == letters.len() && letters.len() > 1 {
+    if all_upper && count > 1 {
         return text.to_uppercase();
     }
-    if !letters
-        .first()
-        .map(|c| c.is_ascii_uppercase())
-        .unwrap_or(false)
-    {
+    if !first_is_upper {
         return text;
     }
     let mut chars = text.chars();
@@ -568,6 +575,8 @@ mod tests {
         assert_eq!(type_keys(&mut e, "Vieejt"), "Việt");
         let mut e = engine(Method::Telex);
         assert_eq!(type_keys(&mut e, "VIEEJT"), "VIỆT");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "vIeEjT"), "việt");
     }
 
     #[test]
