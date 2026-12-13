@@ -374,7 +374,9 @@ mod tests {
         let mut e = engine(Method::Viqr);
         // Without the escape, `d` after `d` would become `đ`.
         assert_eq!(type_keys(&mut e, "d\\d"), "dd");
-        assert_eq!(e.raw_keys(), "d\\d");
+        // The escape char is a control key, not a literal: the restored
+        // keystrokes are the literal text itself.
+        assert_eq!(e.raw_keys(), "dd");
         assert!(e.is_composing());
         let mut e = engine(Method::Viqr);
         assert_eq!(type_keys(&mut e, "a\\s"), "as");
