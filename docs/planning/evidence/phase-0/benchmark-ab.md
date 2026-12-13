@@ -44,3 +44,32 @@
 ## Interpretation and limits
 
 Both independent CI events show similar reductions against the immediately preceding implementation: roughly 21–22% lower whole-run time, 25–29% lower p50/p90, and 28–32% lower p99. This supports the narrow claim that reusing the already replayed `Word` during key emission improves this CLI workload on these runners. Max-sample results vary and do not consistently improve. These shared-runner results are not reference-hardware measurements and do not establish a native-adapter or user-perceived latency gain. Rust/Cargo versions and `uname` are retained in artifacts; exact CPU model, runner image and load were not available in the sandbox because artifact downloads redirect to a blocked host.
+
+## Final-head check — test-only continuation `0126dec`
+
+After the measured optimization, commit `0126dec544972899897c7c1616d970bbeaa9adb8` only extends the fuzz-smoke regression tests and updates test inventory documentation; it does not change engine/CLI implementation. Push run `49119383249` and PR run `49119389252` repeated A/B against frozen `20676f9c` and immediately preceding `d5251258e966f0db2f959a05946328492fc8366e`.
+
+| Event / comparison | Metric | Baseline | Candidate | Candidate / baseline |
+|---|---|---:|---:|---:|
+| Push / frozen | total_ms | 293.450 | 226.274 | 0.7711 |
+| Push / frozen | p50_us | 0.190 | 0.140 | 0.7368 |
+| Push / frozen | p90_us | 0.410 | 0.290 | 0.7073 |
+| Push / frozen | p99_us | 0.530 | 0.360 | 0.6792 |
+| Push / frozen | max_us | 38.527 | 36.444 | 0.9459 |
+| Push / previous | total_ms | 226.314 | 225.769 | 0.9976 |
+| Push / previous | p50_us | 0.140 | 0.140 | 1.0000 |
+| Push / previous | p90_us | 0.290 | 0.290 | 1.0000 |
+| Push / previous | p99_us | 0.351 | 0.351 | 1.0000 |
+| Push / previous | max_us | 39.188 | 31.818 | 0.8119 |
+| PR / frozen | total_ms | 276.092 | 218.633 | 0.7919 |
+| PR / frozen | p50_us | 0.177 | 0.134 | 0.7571 |
+| PR / frozen | p90_us | 0.386 | 0.282 | 0.7306 |
+| PR / frozen | p99_us | 0.514 | 0.366 | 0.7121 |
+| PR / frozen | max_us | 34.438 | 35.431 | 1.0288 |
+| PR / previous | total_ms | 218.525 | 218.897 | 1.0017 |
+| PR / previous | p50_us | 0.134 | 0.135 | 1.0075 |
+| PR / previous | p90_us | 0.280 | 0.280 | 1.0000 |
+| PR / previous | p99_us | 0.366 | 0.365 | 0.9973 |
+| PR / previous | max_us | 14.863 | 32.904 | 2.2138 |
+
+The same-code immediate comparisons are effectively neutral for total and percentile timings; maxima are highly noisy. These latest results validate no further performance change from the test-only commit. They do not replace the source-level comparison (`4d4eb6a` vs `c9a9a1c`) above, and no additional performance improvement is claimed. Artifacts: [push run `49119383249`](https://github.com/coderunknow/Drakey/actions/runs/49119383249), [PR run `49119389252`](https://github.com/coderunknow/Drakey/actions/runs/49119389252).
