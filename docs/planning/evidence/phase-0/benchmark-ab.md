@@ -163,14 +163,29 @@ Both immediate comparisons are effectively neutral; frozen comparisons retain lo
 
 ## Pre-optimization freeze — avoid `apply_case` temporary vector
 
-Before the subsequent `apply_case` allocation-removal change, freeze candidate/source `b88f3c12f29720a29ae20e031fcace082dceef5a` (current engine and CLI behavior; this commit itself is docs-only relative to `ed387d0`). The comparison config is unchanged: Ubuntu hosted runner, stable Rust, release CLI, Telex, 20,000 iterations, five paired alternating-order trials per frozen/immediate baseline, checksum guard. The two valid measurements of the frozen implementation in those runs were:
+Before the subsequent `apply_case` allocation-removal change, freeze candidate/source `b88f3c12f29720a29ae20e031fcace082dceef5a` (current engine and CLI behavior; this commit itself is docs-only relative to `ed387d0`). The comparison config is unchanged: Ubuntu hosted runner, stable Rust, release CLI, Telex, 20,000 iterations, five paired alternating-order trials per frozen/immediate baseline, checksum guard. The paired candidate medians are kept in separate tables so no candidate result from an immediate-baseline pair is labeled as frozen-baseline evidence.
 
-| Run / source | total_ms | p50_us | p90_us | p99_us | max_us |
-|---|---:|---:|---:|---:|---:|
-| Push `49121237397`, candidate `b88f3c1` | 302.284 | 0.191 | 0.381 | 0.471 | 50.855 |
-| PR `49121242255`, candidate `b88f3c1` | 300.088 | 0.191 | 0.381 | 0.471 | 44.524 |
+| Event / comparison | Metric | Baseline | Candidate `b88f3c1` | Candidate / baseline |
+|---|---|---:|---:|---:|
+| Push `49121237397` / frozen `20676f9c` | total_ms | 388.856 | 302.284 | 0.7774 |
+| Push / frozen | p50_us | 0.261 | 0.191 | 0.7318 |
+| Push / frozen | p90_us | 0.531 | 0.381 | 0.7175 |
+| Push / frozen | p99_us | 0.701 | 0.471 | 0.6719 |
+| Push / frozen | max_us | 38.021 | 38.392 | 1.0098 |
+| PR `49121242255` / frozen `20676f9c` | total_ms | 383.552 | 301.228 | 0.7854 |
+| PR / frozen | p50_us | 0.260 | 0.191 | 0.7346 |
+| PR / frozen | p90_us | 0.521 | 0.381 | 0.7313 |
+| PR / frozen | p99_us | 0.691 | 0.471 | 0.6816 |
+| PR / frozen | max_us | 42.089 | 35.187 | 0.8360 |
 
-These paired observations form the explicit pre-change checkpoint; they are retained separately rather than mixing minima across runs. Both runs' frozen pre-change comparison and configuration are tabulated above. Raw artifacts are attached to the cited workflow runs.
+For completeness, the distinct immediate-baseline pairs used `ed387d0` and produced these candidate observations; they are not mixed into the frozen table above:
+
+| Event / comparison | Baseline total_ms | Candidate total_ms | Baseline p50/p90/p99_us | Candidate p50/p90/p99_us | Baseline / candidate max_us |
+|---|---:|---:|---|---|---|
+| Push `49121237397` / previous | 303.000 | 301.749 | 0.191/0.381/0.471 | 0.191/0.381/0.471 | 39.976/50.855 |
+| PR `49121242255` / previous | 303.075 | 300.088 | 0.191/0.381/0.480 | 0.191/0.381/0.471 | 44.524/44.524 |
+
+These paired observations form the explicit pre-change checkpoint. The frozen-baseline results and immediate-baseline results remain separately identified and are retained as observed. Raw artifacts are attached to the cited workflow runs.
 
 ## Allocation-free case classification candidate — `ee7191b`
 
