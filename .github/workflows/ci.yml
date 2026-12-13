@@ -11,6 +11,7 @@ permissions:
   contents: read
   checks: write
   pull-requests: write
+  issues: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -44,10 +45,13 @@ jobs:
           report="$RUNNER_TEMP/ci-report.md"
           : > "$report"
           fail=0
+          all="$RUNNER_TEMP/all.log"
+          : > "$all"
           run_check() {
             name="$1"; shift
             out=$("$@" 2>&1)
             rc=$?
+            { echo "== $name (exit $rc)"; printf '%s\n' "$out"; } >> "$all"
             if [ "$rc" -ne 0 ]; then
               fail=1
               echo "FAILED: $name (exit $rc)"
@@ -94,7 +98,10 @@ jobs:
             if [ -s "$report" ]; then
               cat "$report"
             else
-              echo "(no report file: the checks step failed before writing details; bytes=$(wc -c < "$report" 2>/dev/null || echo missing))"
+              echo "(no report written; tail of the raw log follows)"
+              echo '```'
+              tail -80 "$RUNNER_TEMP/all.log" 2>/dev/null || echo "no log"
+              echo '```'
             fi
           } > "$RUNNER_TEMP/comment.md"
           jq -Rs '{body: .}' "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.json"
