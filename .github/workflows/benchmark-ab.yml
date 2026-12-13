@@ -1,6 +1,8 @@
 name: benchmark-ab
 
 on:
+  push:
+    branches: ["arena/e70ad434-drakey"]
   workflow_dispatch:
     inputs:
       baseline_sha:
@@ -21,23 +23,23 @@ env:
 jobs:
   compare:
     runs-on: ubuntu-latest
+    env:
+      BASELINE_SHA: ${{ inputs.baseline_sha || '20676f9c334090794876e6dd30a4caa4b7bbdaf4' }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
     steps:
       - name: Check out frozen baseline
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.baseline_sha }}
+          ref: ${{ env.BASELINE_SHA }}
           path: baseline
       - name: Check out candidate
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.candidate_sha }}
+          ref: ${{ env.CANDIDATE_SHA }}
           path: candidate
       - uses: dtolnay/rust-toolchain@stable
       - name: Record toolchain and run interleaved benchmarks
         shell: bash
-        env:
-          BASELINE_SHA: ${{ inputs.baseline_sha }}
-          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bench-results"
