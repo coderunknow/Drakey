@@ -77,7 +77,12 @@ fn random_keys_keep_the_host_and_engine_in_sync() {
                 );
             }
             // Invariant: re-rendering from the raw history equals the current text.
-            assert_eq!(engine.text(), pending, "{} step {step}: unstable render", method.id());
+            assert_eq!(
+                engine.text(),
+                pending,
+                "{} step {step}: unstable render",
+                method.id()
+            );
         }
     }
 }
