@@ -25,6 +25,7 @@ cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
 cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
 cargo run -p drakey-cli -- bench --iters 20000
 cargo run -p drakey-cli -- validate nghiêng                 # valid
+cargo run -p drakey-cli -- --version
 ```
 
 ## Design in one paragraph
