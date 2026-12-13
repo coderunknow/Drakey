@@ -3,6 +3,8 @@ id = "viqr"
 name = "VIQR"
 language = "vi"
 description = "VIQR: the punctuation marks are the tones and the shapes"
+# This file is the data form of the built-in method, so it may replace it.
+override = true
 escape_char = "\\"
 
 [[rule]]

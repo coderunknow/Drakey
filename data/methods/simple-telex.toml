@@ -3,6 +3,8 @@ id = "simple-telex"
 name = "Simple Telex"
 language = "vi"
 description = "UniKey 4.6 RC2 behaviour: a leading w stays w and the brackets are literal"
+# This file is the data form of the built-in method, so it may replace it.
+override = true
 
 [[rule]]
 key = "s"

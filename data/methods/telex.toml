@@ -3,6 +3,8 @@ id = "telex"
 name = "Telex"
 language = "vi"
 description = "Vietnamese Telex (UniKey-compatible)"
+# This file is the data form of the built-in method, so it may replace it.
+override = true
 
 # The order of the rules is the order they are evaluated in: a key is tried
 # against every rule that claims it, and the first rule that applies wins.

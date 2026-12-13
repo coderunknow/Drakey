@@ -151,7 +151,8 @@ struct SourceRule {
 /// unknown condition or two rules that tie are errors, so a method file is
 /// never half-understood.
 pub fn load(text: &str) -> Result<MethodFile, Error> {
-    let document = toml::parse(text).map_err(|error| Error::new(format!("invalid TOML: {error}")))?;
+    let document =
+        toml::parse(text).map_err(|error| Error::new(format!("invalid TOML: {error}")))?;
     from_document(&document)
 }
 
@@ -245,7 +246,7 @@ fn from_document(document: &BTreeMap<String, Value>) -> Result<MethodFile, Error
 
     // Higher priority first; the file order breaks a tie that the schema
     // already rejected.
-    sources.sort_by(|a, b| b.priority.cmp(&a.priority));
+    sources.sort_by_key(|rule| std::cmp::Reverse(rule.priority));
 
     let mut warnings: Vec<String> = Vec::new();
     let mut rules: Vec<Rule> = Vec::new();
@@ -275,7 +276,9 @@ impl SourceRule {
 
         let key_text = required_string(table, "key")?;
         let key = single_character(&key_text).ok_or_else(|| {
-            Error::new(format!("rule {position}: 'key' must be exactly one character"))
+            Error::new(format!(
+                "rule {position}: 'key' must be exactly one character"
+            ))
         })?;
 
         let priority = match table.get("priority") {
@@ -476,7 +479,9 @@ fn conditions(
                 let mut list: Vec<char> = Vec::new();
                 for item in items {
                     let text = item.as_str().ok_or_else(|| {
-                        Error::new(format!("rule {position}: 'last_vowel_in' must hold strings"))
+                        Error::new(format!(
+                            "rule {position}: 'last_vowel_in' must hold strings"
+                        ))
                     })?;
                     let ch = single_character(text).ok_or_else(|| {
                         Error::new(format!(
@@ -510,11 +515,7 @@ fn require_true(value: &Value, position: usize, name: &str) -> Result<(), Error>
 }
 
 /// Reject fields the schema does not define.
-fn check_keys(
-    table: &BTreeMap<String, Value>,
-    allowed: &[&str],
-    what: &str,
-) -> Result<(), Error> {
+fn check_keys(table: &BTreeMap<String, Value>, allowed: &[&str], what: &str) -> Result<(), Error> {
     for name in table.keys() {
         if !allowed.contains(&name.as_str()) {
             return Err(Error::new(format!("unknown {what} field {name:?}")));
@@ -664,7 +665,7 @@ priority = 10
 
     #[test]
     fn a_loaded_method_types_like_a_built_in_one() {
-        assert_eq!(type_with(TELEX_LIKE, "vieejt"), "viêt");
+        assert_eq!(type_with(TELEX_LIKE, "vieejt"), "việt");
         assert_eq!(type_with(TELEX_LIKE, "as"), "á");
         assert_eq!(type_with(TELEX_LIKE, "aw"), "ă");
         assert_eq!(type_with(TELEX_LIKE, "w"), "ư");

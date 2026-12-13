@@ -3,6 +3,8 @@ id = "vni"
 name = "VNI"
 language = "vi"
 description = "VNI: the digits 1..5 are tones and 6..9 are shapes"
+# This file is the data form of the built-in method, so it may replace it.
+override = true
 
 [[rule]]
 key = "1"
