@@ -196,7 +196,7 @@ mod tests {
             ('y', Shape::Plain, 'y'),
         ];
         for (base, shape, expected) in rows {
-            let letter = Letter::plain(base);
+            let letter = Letter::with_case(base, shape, false).expect("valid Vietnamese vowel");
             assert_eq!(compose(letter, Tone::None), Some(expected));
         }
     }
