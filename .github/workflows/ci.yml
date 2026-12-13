@@ -86,13 +86,16 @@ jobs:
         run: |
           set +e
           report="$RUNNER_TEMP/ci-report.md"
-          [ -s "$report" ] || exit 0
           {
             echo "### CI failure: ${{ matrix.os }}"
             echo
             echo "Commit: $GITHUB_SHA"
             echo
-            cat "$report"
+            if [ -s "$report" ]; then
+              cat "$report"
+            else
+              echo "(no report file: the checks step failed before writing details; bytes=$(wc -c < "$report" 2>/dev/null || echo missing))"
+            fi
           } > "$RUNNER_TEMP/comment.md"
           jq -Rs '{body: .}' "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.json"
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"
