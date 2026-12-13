@@ -12,7 +12,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | Crate | Purpose | State |
 |---|---|---|
 | `crates/drakey-core` | Letter/tone model, syllable model, tone placement, four input methods, composition engine, validation | Implemented, tested |
-| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / methods` + JSON reader | Implemented, exercised by CI |
+| `crates/drakey-cli` | `drakey type [--json] / check / replay / bench [--json] / validate / methods` + JSON reader | Implemented, exercised by CI |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`), panic-safe, null-tolerant | Implemented, tested |
 | `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc on Ubuntu/Windows/macOS | Implemented |
 
@@ -96,7 +96,7 @@ cargo run -p drakey-cli -- validate việt                  # → valid
 
 CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
-CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`) and an MSRV check on
+CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`) and an MSRV check on
 Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run recorded in
 [`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md).
 

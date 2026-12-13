@@ -76,6 +76,7 @@ jobs:
           run_check cli-replay cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
           run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
+          run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q "\"p99_us\":"'
           if [ "$RUNNER_OS" = "Linux" ]; then
             # Enforce the declared MSRV on one runner.
             run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'

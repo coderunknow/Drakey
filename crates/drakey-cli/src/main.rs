@@ -17,7 +17,7 @@ USAGE:
   drakey type [--method M] [--tone-style S] [--json] <keys>
   drakey check <transcript.tsv>...
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
-  drakey bench [--method M] [--iters N] [--max-p99-us US]
+  drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
   drakey methods
 
@@ -336,6 +336,15 @@ fn cmd_replay(args: &[String]) -> ExitCode {
     }
 }
 
+/// Machine-readable benchmark summary: one line, stable field names.
+fn bench_json(method: &str, keys: usize, total_ms: f64, pct: [f64; 4], checksum: usize) -> String {
+    let [p50, p90, p99, max] = pct;
+    format!(
+        "{{\"method\":\"{}\",\"keys\":{keys},\"total_ms\":{total_ms:.3},\"p50_us\":{p50:.3},\"p90_us\":{p90:.3},\"p99_us\":{p99:.3},\"max_us\":{max:.3},\"checksum\":{checksum}}}",
+        json::escape(method)
+    )
+}
+
 fn percentile(sorted: &[f64], fraction: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
@@ -347,6 +356,7 @@ fn percentile(sorted: &[f64], fraction: f64) -> f64 {
 fn cmd_bench(args: &[String]) -> ExitCode {
     // `--max-p99-us` is a regression gate: fail if the p99 exceeds it.
     let mut limit: Option<f64> = None;
+    let mut as_json = false;
     let mut filtered: Vec<String> = Vec::new();
     let mut index = 0;
     while index < args.len() {
@@ -358,6 +368,9 @@ fn cmd_bench(args: &[String]) -> ExitCode {
             index += 2;
         } else if let Some(value) = arg.strip_prefix("--max-p99-us=") {
             limit = value.parse::<f64>().ok();
+            index += 1;
+        } else if arg == "--json" {
+            as_json = true;
             index += 1;
         } else {
             filtered.push(arg.to_string());
@@ -387,14 +400,25 @@ fn cmd_bench(args: &[String]) -> ExitCode {
     let elapsed = start.elapsed();
     samples.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let keys = samples.len().max(1);
-    println!("keys: {keys}");
-    println!("total: {:.3} ms", elapsed.as_secs_f64() * 1000.0);
-    println!("p50: {:.3} us", percentile(&samples, 0.50) * 1e6);
-    println!("p90: {:.3} us", percentile(&samples, 0.90) * 1e6);
+    let p50 = percentile(&samples, 0.50) * 1e6;
+    let p90 = percentile(&samples, 0.90) * 1e6;
     let p99 = percentile(&samples, 0.99) * 1e6;
-    println!("p99: {p99:.3} us");
-    println!("max: {:.3} us", percentile(&samples, 1.0) * 1e6);
-    println!("checksum: {checksum}");
+    let max = percentile(&samples, 1.0) * 1e6;
+    let total_ms = elapsed.as_secs_f64() * 1000.0;
+    if as_json {
+        println!(
+            "{}",
+            bench_json(options.method.id(), keys, total_ms, [p50, p90, p99, max], checksum)
+        );
+    } else {
+        println!("keys: {keys}");
+        println!("total: {total_ms:.3} ms");
+        println!("p50: {p50:.3} us");
+        println!("p90: {p90:.3} us");
+        println!("p99: {p99:.3} us");
+        println!("max: {max:.3} us");
+        println!("checksum: {checksum}");
+    }
     match limit {
         Some(limit) if p99 > limit => {
             eprintln!("p99 {p99:.3} us exceeds the {limit:.3} us budget");
@@ -446,6 +470,15 @@ mod tests {
             text: "ệt".to_string(),
         });
         assert_eq!(replace.first().map(|e| e.0.as_str()), Some("replace"));
+    }
+
+    #[test]
+    fn bench_json_is_one_stable_line() {
+        let line = bench_json("telex", 100, 1.5, [1.0, 2.0, 3.0, 4.0], 42);
+        assert!(line.starts_with("{\"method\":\"telex\""));
+        assert!(line.contains("\"p99_us\":3.000"));
+        assert!(line.contains("\"checksum\":42"));
+        assert!(!line.contains('\n'));
     }
 
     #[test]
