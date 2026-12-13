@@ -250,7 +250,8 @@ impl Engine {
             if outcome != Outcome::Applied {
                 // The key is an ordinary letter, or it cancelled a modifier and
                 // is emitted literally as well.
-                self.word.push_case(ch.to_ascii_lowercase(), ch.is_ascii_uppercase());
+                self.word
+                    .push_case(ch.to_ascii_lowercase(), ch.is_ascii_uppercase());
             }
             self.raw.push(Key {
                 ch: ch.to_ascii_lowercase(),
@@ -639,8 +640,8 @@ mod tests {
     }
 
     const KEYS: &[char] = &[
-        'a', 'b', 'c', 'd', 'e', 'g', 'h', 'i', 'k', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
-        'x', 'y', 'w', 'z', 'f', 'j', '1', '2', '5', '7', '9', '^', '\'', '`', '[', ']', '\\',
+        'a', 'b', 'c', 'd', 'e', 'g', 'h', 'i', 'k', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u',
+        'v', 'x', 'y', 'w', 'z', 'f', 'j', '1', '2', '5', '7', '9', '^', '\'', '`', '[', ']', '\\',
     ];
 
     #[test]

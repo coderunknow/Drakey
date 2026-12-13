@@ -1,0 +1,54 @@
+name: fmt
+
+# `cargo fmt --all` is the formatting gate in `ci.yml`. When the gate fails,
+# this workflow posts the exact patch that fixes it, so the branch can be
+# formatted without a local toolchain.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  patch:
+    name: rustfmt patch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: format
+        id: fmt
+        run: |
+          cargo fmt --all
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff > fmt.patch
+          fi
+      - name: publish patch
+        if: steps.fmt.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          body="$(printf '<!-- drakey-fmt -->\n`cargo fmt --all` would change this branch. Apply the patch below and push the result.\n\n```diff\n%s\n```\n' "$(cat fmt.patch)")"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '[.[] | select(.body | contains("<!-- drakey-fmt -->"))] | .[0].id // empty')"
+          if [ -n "$existing" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --method PATCH \
+              -f body="$body" > /dev/null
+            echo "updated comment $existing"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --method POST \
+              -f body="$body" > /dev/null
+            echo "created comment on PR $PR"
+          fi

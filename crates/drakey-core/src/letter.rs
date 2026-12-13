@@ -67,11 +67,7 @@ impl Letter {
     /// A shaped letter with an explicit case, if the combination exists.
     #[must_use]
     pub fn with_case(base: char, shape: Shape, upper: bool) -> Option<Self> {
-        let letter = Letter {
-            base,
-            shape,
-            upper,
-        };
+        let letter = Letter { base, shape, upper };
         compose(letter, Tone::None).map(|_| letter)
     }
 
@@ -118,18 +114,18 @@ fn vowel_row(base: char, shape: Shape) -> Option<&'static [char; Tone::COUNT]> {
     // A direct lookup instead of a scan: `compose` runs once per letter per
     // render, so it sits on the hot path of every keystroke.
     let row = match (base, shape) {
-        ('a', Shape::Plain) => &VOWEL_ROWS[0],
-        ('a', Shape::Breve) => &VOWEL_ROWS[1],
-        ('a', Shape::Circumflex) => &VOWEL_ROWS[2],
-        ('e', Shape::Plain) => &VOWEL_ROWS[3],
-        ('e', Shape::Circumflex) => &VOWEL_ROWS[4],
-        ('i', Shape::Plain) => &VOWEL_ROWS[5],
-        ('o', Shape::Plain) => &VOWEL_ROWS[6],
-        ('o', Shape::Circumflex) => &VOWEL_ROWS[7],
-        ('o', Shape::Horn) => &VOWEL_ROWS[8],
-        ('u', Shape::Plain) => &VOWEL_ROWS[9],
-        ('u', Shape::Horn) => &VOWEL_ROWS[10],
-        ('y', Shape::Plain) => &VOWEL_ROWS[11],
+        ('a', Shape::Plain) => &VOWEL_ROWS[0].2,
+        ('a', Shape::Breve) => &VOWEL_ROWS[1].2,
+        ('a', Shape::Circumflex) => &VOWEL_ROWS[2].2,
+        ('e', Shape::Plain) => &VOWEL_ROWS[3].2,
+        ('e', Shape::Circumflex) => &VOWEL_ROWS[4].2,
+        ('i', Shape::Plain) => &VOWEL_ROWS[5].2,
+        ('o', Shape::Plain) => &VOWEL_ROWS[6].2,
+        ('o', Shape::Circumflex) => &VOWEL_ROWS[7].2,
+        ('o', Shape::Horn) => &VOWEL_ROWS[8].2,
+        ('u', Shape::Plain) => &VOWEL_ROWS[9].2,
+        ('u', Shape::Horn) => &VOWEL_ROWS[10].2,
+        ('y', Shape::Plain) => &VOWEL_ROWS[11].2,
         _ => return None,
     };
     Some(row)
@@ -147,7 +143,9 @@ pub fn compose(letter: Letter, tone: Tone) -> Option<char> {
             _ => None,
         };
     }
-    vowel_row(letter.base, letter.shape).and_then(|row| row.get(tone.index())).copied()
+    vowel_row(letter.base, letter.shape)
+        .and_then(|row| row.get(tone.index()))
+        .copied()
 }
 
 /// Split a precomposed Vietnamese character back into `(base, shape, tone)`.
