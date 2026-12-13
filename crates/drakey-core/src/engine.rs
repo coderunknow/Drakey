@@ -145,7 +145,11 @@ impl Engine {
         // punctuation in VIQR).
         let mut word = self.build();
         if method::apply(&mut word, ch, self.options.method) == Outcome::Applied {
-            self.raw.push(Key { ch, typed: ch, literal: false });
+            self.raw.push(Key {
+                ch,
+                typed: ch,
+                literal: false,
+            });
             return self.emit();
         }
         // Anything else ends the word; the host inserts the character itself.
