@@ -34,15 +34,17 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 30 | letter/tone tables, tone placement, methods, engine, casing |
+| Unit tests | 31 | letter/tone tables, tone placement, methods, engine, casing |
 | Transcript tests | 4 suites, 108 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
+| Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
-| FFI tests | 3 | ABI version, end-to-end typing over the ABI, null-pointer safety |
+| FFI tests | 4 | ABI version, end-to-end typing over the ABI, null-pointer safety |
 | CLI unit tests | 8 | JSON reader, effect normalisation, percentiles |
 | CLI integration (CI) | 3 commands | `check` over all transcripts, `replay` of the JSONL file, `bench` |
 
-All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
+Behaviour evidence, with the exact inputs and limits, is in
+[`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
 is no platform adapter yet.
 
 ---
