@@ -77,7 +77,7 @@ fn spec_rules_declare_unique_ordered_keys() {
         assert!(!spec.rules.is_empty());
         // A rule list may repeat a key (fallbacks), but never the same rule.
         for (index, rule) in spec.rules.iter().enumerate() {
-            for earlier in &spec.rules[..index] {
+            for earlier in spec.rules.iter().take(index) {
                 assert_ne!(earlier, rule, "duplicate rule in {}", spec.id);
             }
         }

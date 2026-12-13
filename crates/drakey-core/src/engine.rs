@@ -287,8 +287,7 @@ impl Engine {
                 word.push(key.ch);
                 continue;
             }
-            if self.apply_key(&mut word, key.ch) == Outcome::Literal
-                && key.ch.is_ascii_alphabetic()
+            if self.apply_key(&mut word, key.ch) == Outcome::Literal && key.ch.is_ascii_alphabetic()
             {
                 word.push(key.ch.to_ascii_lowercase());
             }
