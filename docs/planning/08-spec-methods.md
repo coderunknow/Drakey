@@ -42,6 +42,12 @@ method ([07 §9.1](07-spec-engine.md)).
 
 ## 3. Method file format (schema v1)
 
+**Implementation note (2026-12-13).** The rule kinds below are implemented as `drakey_core::spec::Rule`
+(`Tone`, `Shape`, `HornPair`, `Stroke`, `Double`, `Clear`, `Untone`, `Insert`, `Append`) and the four
+built-in methods are `MethodSpec` constants interpreted by `spec::interpret`. Evaluation is ordered —
+first applicable rule wins — which is how Telex `w` falls back from `ươ` to `ă`/`ơ`/`ư` to a literal.
+The TOML reader maps this schema onto those variants; the engine needs no further change.
+
 ```toml
 schema = 1
 id = "telex"

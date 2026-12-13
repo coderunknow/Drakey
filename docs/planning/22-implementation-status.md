@@ -11,7 +11,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 
 | Crate | Purpose | State |
 |---|---|---|
-| `crates/drakey-core` | Letter/tone model, syllable model, tone placement, four input methods, composition engine, validation | Implemented, tested |
+| `crates/drakey-core` | Letter/tone model, syllable model, tone placement, methods as rule data (`spec`), one rule interpreter, composition engine, validation | Implemented, tested |
 | `crates/drakey-cli` | `drakey type [--json] / check / replay / bench [--json] / validate / methods` + JSON reader | Implemented, exercised by CI |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`), panic-safe, null-tolerant | Implemented, tested |
 | `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc on Ubuntu/Windows/macOS | Implemented |
@@ -26,7 +26,9 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   prefix is kept; a keystroke that only appends a letter deletes nothing)
 - `backspace()`, `escape()`, `reset()`, `text()`, `is_composing()`, `raw_keys()`, `set_tone_style()` (re-renders the open word)
 - `Word::is_valid_syllable()` (onset/nucleus/coda + `c/k`, `g/gh`, `ng/ngh`, `qu` constraints)
-- Methods: Telex, Simple Telex, VNI, VIQR. Tone styles: old (`hòa`) and new (`hoà`).
+- Methods: Telex, Simple Telex, VNI, VIQR — each a `MethodSpec` rule list (`Method::spec()`), executed by
+  `spec::interpret`; `Engine::from_spec(spec, style)` runs a spec directly. Tone styles: old (`hòa`) and
+  new (`hoà`).
 
 ### Test inventory
 
@@ -66,7 +68,7 @@ is no platform adapter yet.
 | Plan said | Reality | Reason |
 |---|---|---|
 | Edition 2024, resolver 3 | Edition 2021, resolver 2, MSRV 1.75 | Wider toolchain compatibility for contributors and CI images; nothing in the design needs 2024 |
-| Methods are TOML data from day one (ADR-0006) | Rules live in `drakey-core` as data-shaped code (`Method` + tables); TOML loader is the next task | Keeps Phase 1 dependency-free; the rule interpreter is already data-driven, so the loader is a serialization task, not an architecture change |
+| Methods are TOML data from day one (ADR-0006) | Methods **are** rule lists (`spec::Rule`) interpreted by one engine; the lists are Rust constants today, the TOML reader is the next task | Keeps Phase 1 dependency-free. `Method::spec()` and `Engine::from_spec()` are the seam: the loader only has to build a `MethodSpec`, not change the engine |
 | `serde`/`toml`/`unicode-normalization` in v1 | Not needed yet | Zero-copy composition table makes normalization unnecessary for NFC output; revisit when the config/method loaders land |
 | C ABI with `DrakeySession`/`DrakeyHost` and JSON effects | Simpler engine-scoped ABI returning engine-owned UTF-8 | No adapter exists yet; the session layer arrives with the first adapter (T-109/T-110). The header is versioned, so this is an additive change |
 | Slack/UniKey behavioural oracle before committing semantics | Not yet recorded | Requires a Windows/macOS machine and native input capture; the engine documents provisional repeat/backspace policies instead |

@@ -31,9 +31,10 @@ cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
 
 ## 2. Add or change a method rule
 
-Current location: `crates/drakey-core/src/method.rs` (compiled-in tables; the TOML loader is T-104a).
+Current location: `crates/drakey-core/src/spec.rs` — a method is an ordered `Rule` list (`TELEX`,
+`SIMPLE_TELEX`, `VNI`, `VIQR`). Primitives live in `method.rs`.
 
-1. Add the key to the method's `match` (e.g. `telex`).
+1. Add a `Rule` to the method's `rules` list, in the right order (first applicable wins).
 2. Reuse the primitives: `set_tone`, `shape_last`, `horn_pair`, `stroke_d`, `double_vowel`, `remove_all`.
 3. Add at least three transcript rows: one success, one "not applicable → literal", one repeat/toggle.
 4. Update the conformance table in [08 §4](08-spec-methods.md).
