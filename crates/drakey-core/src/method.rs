@@ -63,13 +63,11 @@ pub enum Outcome {
 }
 
 /// Apply `ch` to `word` using `method`.
+///
+/// Every method is a rule list (see [`crate::spec`]); this is the single
+/// interpreter, so a method cannot behave differently from its data.
 pub fn apply(word: &mut Word, ch: char, method: Method) -> Outcome {
-    match method {
-        Method::Telex => telex(word, ch, false),
-        Method::SimpleTelex => telex(word, ch, true),
-        Method::Vni => vni(word, ch),
-        Method::Viqr => viqr(word, ch),
-    }
+    crate::spec::interpret(word, ch, method.spec())
 }
 
 pub(crate) fn set_tone(word: &mut Word, tone: Tone) -> Outcome {
@@ -185,102 +183,6 @@ pub(crate) fn double_vowel(word: &mut Word, base: char) -> Outcome {
         {
             set_shape_at(word, index, Shape::Circumflex)
         }
-        _ => Outcome::Literal,
-    }
-}
-
-fn telex(word: &mut Word, ch: char, simple: bool) -> Outcome {
-    let c = ch.to_ascii_lowercase();
-    match c {
-        's' => set_tone(word, Tone::Acute),
-        'f' => set_tone(word, Tone::Grave),
-        'r' => set_tone(word, Tone::Hook),
-        'x' => set_tone(word, Tone::Tilde),
-        'j' => set_tone(word, Tone::Dot),
-        'z' => remove_all(word),
-        'w' => telex_w(word, simple),
-        'a' | 'e' | 'o' => double_vowel(word, c),
-        'd' => stroke_d(word),
-        '[' if !simple => push_pair(word, 'o', Shape::Horn),
-        ']' if !simple => push_pair(word, 'u', Shape::Horn),
-        _ => Outcome::Literal,
-    }
-}
-
-pub(crate) fn push_pair(word: &mut Word, base: char, shape: Shape) -> Outcome {
-    if word.push_shaped(base, shape) {
-        Outcome::Applied
-    } else {
-        Outcome::Literal
-    }
-}
-
-fn telex_w(word: &mut Word, simple: bool) -> Outcome {
-    // `uo` + w is `ươ` in both Telex variants; Simple Telex only differs in
-    // that it does not shape `a` and has no `[`/`]` shortcuts.
-    if let Some(outcome) = horn_pair(word) {
-        return outcome;
-    }
-    let bases: &[char] = if simple {
-        &['o', 'u']
-    } else {
-        &['a', 'o', 'u']
-    };
-    match word.last_vowel_of(bases) {
-        Some(index) => {
-            let base = word.letter(index).map(|l| l.base).unwrap_or('a');
-            let shape = if base == 'a' {
-                Shape::Breve
-            } else {
-                Shape::Horn
-            };
-            set_shape_at(word, index, shape)
-        }
-        None => {
-            // A leading `w` is ư in Telex but stays literal in Simple Telex.
-            if !simple && word.is_empty() && word.push_shaped('u', Shape::Horn) {
-                Outcome::Applied
-            } else {
-                Outcome::Literal
-            }
-        }
-    }
-}
-
-fn vni(word: &mut Word, ch: char) -> Outcome {
-    match ch {
-        '1' => set_tone(word, Tone::Acute),
-        '2' => set_tone(word, Tone::Grave),
-        '3' => set_tone(word, Tone::Hook),
-        '4' => set_tone(word, Tone::Tilde),
-        '5' => set_tone(word, Tone::Dot),
-        '6' => shape_last(word, &['a', 'e', 'o'], Shape::Circumflex),
-        '7' => match horn_pair(word) {
-            Some(outcome) => outcome,
-            None => shape_last(word, &['o', 'u'], Shape::Horn),
-        },
-        '8' => shape_last(word, &['a'], Shape::Breve),
-        '9' => stroke_d(word),
-        '0' => remove_tone(word),
-        _ => Outcome::Literal,
-    }
-}
-
-fn viqr(word: &mut Word, ch: char) -> Outcome {
-    match ch {
-        '\'' => set_tone(word, Tone::Acute),
-        '`' => set_tone(word, Tone::Grave),
-        '?' => set_tone(word, Tone::Hook),
-        '~' => set_tone(word, Tone::Tilde),
-        '.' => set_tone(word, Tone::Dot),
-        '^' => shape_last(word, &['a', 'e', 'o'], Shape::Circumflex),
-        '+' => match horn_pair(word) {
-            Some(outcome) => outcome,
-            None => shape_last(word, &['o', 'u'], Shape::Horn),
-        },
-        '(' => shape_last(word, &['a'], Shape::Breve),
-        '0' => remove_tone(word),
-        'd' => stroke_d(word),
         _ => Outcome::Literal,
     }
 }

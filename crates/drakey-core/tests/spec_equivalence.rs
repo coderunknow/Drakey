@@ -1,6 +1,7 @@
-//! The rule lists in `drakey_core::spec` must reproduce the compiled-in
-//! behaviour exactly. This is the guard that lets the TOML loader (T-104a)
-//! replace those tables later without changing what users type.
+//! The built-in methods are rule lists interpreted by `drakey_core::spec`.
+//! These tests prove that the data path reproduces every transcript row, so the
+//! TOML loader (T-104a) can feed the same interpreter without changing what
+//! users type.
 
 use drakey_core::{Action, Engine, Method, Options, ToneStyle};
 
@@ -61,6 +62,26 @@ fn spec_engines_match_builtin_engines() {
             assert_eq!(builtin.text(), data.text(), "{path} `{keys}` final text");
         }
     }
+}
+
+#[test]
+fn every_rule_kind_is_used_by_a_builtin() {
+    let mut seen = Vec::new();
+    for method in [
+        Method::Telex,
+        Method::SimpleTelex,
+        Method::Vni,
+        Method::Viqr,
+    ] {
+        for rule in method.spec().rules {
+            let kind = std::mem::discriminant(rule);
+            if !seen.iter().any(|existing| *existing == kind) {
+                seen.push(kind);
+            }
+        }
+    }
+    // Tone, Shape, HornPair, Stroke, Double, Clear, Untone, Insert, Append.
+    assert_eq!(seen.len(), 9, "a rule kind is unused: dead branch or gap");
 }
 
 #[test]
