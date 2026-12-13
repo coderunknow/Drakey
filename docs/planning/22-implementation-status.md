@@ -24,7 +24,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 - `Engine::new(Options { method, tone_style, enabled })`
 - `key(char) -> Action::{PassThrough, Replace { before, text }}` with **minimal-diff** edits (common
   prefix is kept; a keystroke that only appends a letter deletes nothing)
-- `backspace()`, `escape()`, `reset()`, `text()`, `is_composing()`, `raw_keys()`
+- `backspace()`, `escape()`, `reset()`, `text()`, `is_composing()`, `raw_keys()`, `set_tone_style()` (re-renders the open word)
 - `Word::is_valid_syllable()` (onset/nucleus/coda + `c/k`, `g/gh`, `ng/ngh`, `qu` constraints)
 - Methods: Telex, Simple Telex, VNI, VIQR. Tone styles: old (`hòa`) and new (`hoà`).
 

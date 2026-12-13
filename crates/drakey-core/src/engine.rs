@@ -108,6 +108,15 @@ impl Engine {
         self.pending_escape = false;
     }
 
+    /// Change the tone-placement style, re-rendering the pending word now.
+    ///
+    /// Adapters call this when the user edits settings while a word is open;
+    /// with no pending word the returned action is an empty edit.
+    pub fn set_tone_style(&mut self, style: ToneStyle) -> Action {
+        self.options.tone_style = style;
+        self.emit()
+    }
+
     /// Enable or disable transformation without losing configuration.
     pub fn set_enabled(&mut self, enabled: bool) {
         self.options.enabled = enabled;
@@ -447,6 +456,27 @@ mod tests {
         assert_eq!(type_keys(&mut e, "Vieejt"), "Việt");
         let mut e = engine(Method::Telex);
         assert_eq!(type_keys(&mut e, "VIEEJT"), "VIỆT");
+    }
+
+    #[test]
+    fn tone_style_can_change_mid_word() {
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "hoaf"), "hòa");
+        assert_eq!(
+            e.set_tone_style(ToneStyle::New),
+            Action::Replace {
+                before: 1,
+                text: "à".to_string(),
+            }
+        );
+        assert_eq!(e.text(), "hoà");
+        assert_eq!(
+            e.set_tone_style(ToneStyle::Old),
+            Action::Replace {
+                before: 1,
+                text: "à".to_string(),
+            }
+        );
     }
 
     #[test]
