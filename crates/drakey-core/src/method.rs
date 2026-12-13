@@ -300,33 +300,45 @@ mod tests {
         assert_eq!(render("bs", Method::Telex), "bs");
     }
 
+    /// Offer one key the way the engine does: a key that is not consumed as a
+    /// modifier becomes part of the word, whether it was literal or cancelled
+    /// a modifier.
+    fn feed_one(word: &mut Word, ch: char, method: Method) -> Outcome {
+        let outcome = apply(word, ch, method);
+        if outcome != Outcome::Applied {
+            word.push(ch.to_ascii_lowercase());
+        }
+        outcome
+    }
+
     #[test]
     fn repeating_a_tone_cancels_it() {
         let mut word = Word::new();
-        assert_eq!(apply(&mut word, 'a', Method::Telex), Outcome::Literal);
-        assert_eq!(apply(&mut word, 's', Method::Telex), Outcome::Applied);
+        assert_eq!(feed_one(&mut word, 'a', Method::Telex), Outcome::Literal);
+        assert_eq!(feed_one(&mut word, 's', Method::Telex), Outcome::Applied);
         assert_eq!(word.render(ToneStyle::Old), "á");
-        assert_eq!(apply(&mut word, 's', Method::Telex), Outcome::Cancelled);
-        assert_eq!(word.render(ToneStyle::Old), "a");
+        // The second `s` undoes the tone *and* is emitted literally.
+        assert_eq!(feed_one(&mut word, 's', Method::Telex), Outcome::Cancelled);
+        assert_eq!(word.render(ToneStyle::Old), "as");
     }
 
     #[test]
     fn repeating_a_shape_cancels_it() {
         let mut word = Word::new();
-        assert_eq!(apply(&mut word, 'a', Method::Telex), Outcome::Literal);
-        assert_eq!(apply(&mut word, 'w', Method::Telex), Outcome::Applied);
+        assert_eq!(feed_one(&mut word, 'a', Method::Telex), Outcome::Literal);
+        assert_eq!(feed_one(&mut word, 'w', Method::Telex), Outcome::Applied);
         assert_eq!(word.render(ToneStyle::Old), "ă");
-        assert_eq!(apply(&mut word, 'w', Method::Telex), Outcome::Cancelled);
-        assert_eq!(word.render(ToneStyle::Old), "a");
+        assert_eq!(feed_one(&mut word, 'w', Method::Telex), Outcome::Cancelled);
+        assert_eq!(word.render(ToneStyle::Old), "aw");
     }
 
     #[test]
     fn repeating_the_stroke_cancels_it() {
         let mut word = Word::new();
-        assert_eq!(apply(&mut word, 'd', Method::Telex), Outcome::Literal);
-        assert_eq!(apply(&mut word, 'd', Method::Telex), Outcome::Applied);
+        assert_eq!(feed_one(&mut word, 'd', Method::Telex), Outcome::Literal);
+        assert_eq!(feed_one(&mut word, 'd', Method::Telex), Outcome::Applied);
         assert_eq!(word.render(ToneStyle::Old), "đ");
-        assert_eq!(apply(&mut word, 'd', Method::Telex), Outcome::Cancelled);
-        assert_eq!(word.render(ToneStyle::Old), "d");
+        assert_eq!(feed_one(&mut word, 'd', Method::Telex), Outcome::Cancelled);
+        assert_eq!(word.render(ToneStyle::Old), "dd");
     }
 }
