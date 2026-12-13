@@ -70,7 +70,13 @@ impl Word {
     }
 
     /// Append a letter with a shape, if the combination exists.
+    ///
+    /// A plain shape is always accepted (it is how consonants are pushed).
     pub fn push_shaped(&mut self, base: char, shape: Shape) -> bool {
+        if shape == Shape::Plain {
+            self.letters.push(Letter::plain(base));
+            return true;
+        }
         match Letter::shaped(base, shape) {
             Some(letter) => {
                 self.letters.push(letter);
@@ -320,7 +326,7 @@ const CODAS: &[&str] = &["", "c", "ch", "m", "n", "ng", "nh", "p", "t"];
 const NUCLEI: &[&str] = &[
     "a", "ă", "â", "e", "ê", "i", "o", "ô", "ơ", "u", "ư", "y", "ai", "ao", "au", "ay", "âu", "ây",
     "eo", "êu", "ia", "iê", "iu", "oa", "oă", "oe", "oi", "ôi", "ơi", "oo", "ua", "uâ", "uê", "ui",
-    "uô", "uơ", "uy", "ưa", "ưi", "ưu", "yê", "iêu", "oai", "oay", "oeo", "uây", "uôi", "uya",
+    "uô", "uơ", "uy", "ưa", "ưi", "ưu", "ươ", "yê", "iêu", "oai", "oay", "oeo", "uây", "uôi", "uya",
     "uyê", "uyu", "ươi", "ươu", "yêu", "uynh", "uych", "oang", "oăng", "oanh", "uênh", "uyn",
     "uyt", "oach", "oam", "oap", "oong", "ooc",
 ];
