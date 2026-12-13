@@ -160,3 +160,14 @@ This candidate changes only FFI behavior/tests and documentation; it does not ch
 | PR / previous | max_us | 40.321 | 40.905 | 1.0145 |
 
 Both immediate comparisons are effectively neutral; frozen comparisons retain lower total and percentile values, while maximums do not consistently improve. No new gain is attributed to this FFI-only change. Artifacts: [push run `49121035738`](https://github.com/coderunknow/Drakey/actions/runs/49121035738), [PR run `49121039840`](https://github.com/coderunknow/Drakey/actions/runs/49121039840).
+
+## Pre-optimization freeze — avoid `apply_case` temporary vector
+
+Before the subsequent `apply_case` allocation-removal change, freeze candidate/source `b88f3c12f29720a29ae20e031fcace082dceef5a` (current engine and CLI behavior; this commit itself is docs-only relative to `ed387d0`). The comparison config is unchanged: Ubuntu hosted runner, stable Rust, release CLI, Telex, 20,000 iterations, five paired alternating-order trials per frozen/immediate baseline, checksum guard. The two valid measurements of the frozen implementation in those runs were:
+
+| Run / source | total_ms | p50_us | p90_us | p99_us | max_us |
+|---|---:|---:|---:|---:|---:|
+| Push `49121237397`, candidate `b88f3c1` | 302.284 | 0.191 | 0.381 | 0.471 | 50.855 |
+| PR `49121242255`, candidate `b88f3c1` | 300.088 | 0.191 | 0.381 | 0.471 | 44.524 |
+
+These paired observations form the explicit pre-change checkpoint; they are retained separately rather than mixing minima across runs. Both runs' frozen pre-change comparison and configuration are tabulated above. Raw artifacts are attached to the cited workflow runs.
