@@ -1,0 +1,786 @@
+//! A dependency-free reader for the subset of TOML that method files use.
+//!
+//! The workspace has no external crates (see
+//! `docs/planning/06-rust-stack-and-licenses.md` §4), so method files are
+//! read by a small parser that covers exactly what the schema needs:
+//!
+//! * comments, blank lines and CRLF line endings,
+//! * bare, quoted and dotted keys,
+//! * basic strings (with escapes), literal strings, integers, floats,
+//!   booleans, arrays and inline tables,
+//! * tables (`[a.b]`) and arrays of tables (`[[a.b]]`).
+//!
+//! Anything outside that subset is a parse error with a line and a column, so
+//! a broken file is rejected instead of being half-understood. Dates and
+//! times are not supported: a method file has no use for them.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// A TOML value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    /// A string.
+    String(String),
+    /// An integer.
+    Integer(i64),
+    /// A floating point number.
+    Float(f64),
+    /// A boolean.
+    Boolean(bool),
+    /// An array of values.
+    Array(Vec<Value>),
+    /// A table of key/value pairs.
+    Table(BTreeMap<String, Value>),
+}
+
+impl Value {
+    /// The name of the type, for error messages.
+    #[must_use]
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::String(_) => "string",
+            Value::Integer(_) => "integer",
+            Value::Float(_) => "float",
+            Value::Boolean(_) => "boolean",
+            Value::Array(_) => "array",
+            Value::Table(_) => "table",
+        }
+    }
+
+    /// The value as a string, if it is one.
+    #[must_use]
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::String(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The value as an integer, if it is one.
+    #[must_use]
+    pub fn as_integer(&self) -> Option<i64> {
+        match self {
+            Value::Integer(number) => Some(*number),
+            _ => None,
+        }
+    }
+
+    /// The value as a boolean, if it is one.
+    #[must_use]
+    pub fn as_boolean(&self) -> Option<bool> {
+        match self {
+            Value::Boolean(flag) => Some(*flag),
+            _ => None,
+        }
+    }
+
+    /// The value as an array, if it is one.
+    #[must_use]
+    pub fn as_array(&self) -> Option<&[Value]> {
+        match self {
+            Value::Array(items) => Some(items),
+            _ => None,
+        }
+    }
+
+    /// The value as a table, if it is one.
+    #[must_use]
+    pub fn as_table(&self) -> Option<&BTreeMap<String, Value>> {
+        match self {
+            Value::Table(table) => Some(table),
+            _ => None,
+        }
+    }
+}
+
+/// A parse error, with the position where it was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    /// 1-based line number.
+    pub line: usize,
+    /// 1-based column number.
+    pub column: usize,
+    /// What went wrong.
+    pub message: String,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}, column {}: {}", self.line, self.column, self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// A parsed document: the root table.
+pub type Document = BTreeMap<String, Value>;
+
+/// Parse a TOML document.
+pub fn parse(input: &str) -> Result<Document, Error> {
+    Parser::new(input).document()
+}
+
+/// One step of a key path: a table key or an array element.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Segment {
+    /// A table key.
+    Key(String),
+    /// The index of an element of an array of tables.
+    Index(usize),
+}
+
+/// One key/value pair, with its fully qualified path.
+#[derive(Debug, Clone)]
+struct Entry {
+    path: Vec<Segment>,
+    value: Value,
+}
+
+struct Parser<'a> {
+    input: &'a str,
+    pos: usize,
+    line: usize,
+    column: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn new(input: &'a str) -> Self {
+        Parser {
+            input,
+            pos: 0,
+            line: 1,
+            column: 1,
+        }
+    }
+
+    fn error(&self, message: impl Into<String>) -> Error {
+        Error {
+            line: self.line,
+            column: self.column,
+            message: message.into(),
+        }
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.input.get(self.pos..)?.chars().next()
+    }
+
+    fn bump(&mut self) -> Option<char> {
+        let ch = self.peek()?;
+        self.pos += ch.len_utf8();
+        if ch == '\n' {
+            self.line += 1;
+            self.column = 1;
+        } else {
+            self.column += 1;
+        }
+        Some(ch)
+    }
+
+    fn starts_with(&self, prefix: &str) -> bool {
+        self.input
+            .get(self.pos..)
+            .is_some_and(|rest| rest.starts_with(prefix))
+    }
+
+    fn eat(&mut self, expected: char) -> bool {
+        if self.peek() == Some(expected) {
+            let _ = self.bump();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn skip_spaces(&mut self) {
+        while matches!(self.peek(), Some(' ') | Some('\t')) {
+            let _ = self.bump();
+        }
+    }
+
+    fn skip_comment(&mut self) {
+        if self.peek() == Some('#') {
+            while let Some(ch) = self.peek() {
+                if ch == '\n' {
+                    break;
+                }
+                let _ = self.bump();
+            }
+        }
+    }
+
+    /// Skips spaces, comments and line breaks.
+    fn skip_blanks(&mut self) {
+        loop {
+            self.skip_spaces();
+            match self.peek() {
+                Some('#') => self.skip_comment(),
+                Some('\n') | Some('\r') => {
+                    let _ = self.bump();
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// Consumes the end of a line: only a comment may follow a value.
+    fn finish_line(&mut self) -> Result<(), Error> {
+        self.skip_spaces();
+        self.skip_comment();
+        match self.peek() {
+            None => Ok(()),
+            Some('\n') | Some('\r') => {
+                let _ = self.bump();
+                Ok(())
+            }
+            Some(_) => Err(self.error("unexpected characters after the value")),
+        }
+    }
+
+    /// Parses the whole document.
+    fn document(mut self) -> Result<Document, Error> {
+        let mut entries: Vec<Entry> = Vec::new();
+        let mut current: Vec<Segment> = Vec::new();
+        let mut tables: Vec<Vec<Segment>> = Vec::new();
+        let mut arrays: BTreeMap<Vec<Segment>, usize> = BTreeMap::new();
+
+        loop {
+            self.skip_blanks();
+            if self.peek().is_none() {
+                break;
+            }
+            if self.peek() == Some('[') {
+                let _ = self.bump();
+                let is_array = self.eat('[');
+                self.skip_spaces();
+                let path = self.key_path()?;
+                self.skip_spaces();
+                if is_array {
+                    if !self.eat(']') || !self.eat(']') {
+                        return Err(self.error("expected ']]' to close the array of tables"));
+                    }
+                } else if !self.eat(']') {
+                    return Err(self.error("expected ']' to close the table header"));
+                }
+                self.finish_line()?;
+                if is_array {
+                    let count = arrays.entry(path.clone()).or_insert(0);
+                    let index = *count;
+                    *count += 1;
+                    let mut element = path;
+                    element.push(Segment::Index(index));
+                    current = element;
+                } else {
+                    if tables.contains(&path) {
+                        return Err(self.error(format!("table '{}' is defined twice", render(&path))));
+                    }
+                    tables.push(path.clone());
+                    current = path;
+                }
+                continue;
+            }
+
+            let path = self.key_path()?;
+            self.skip_spaces();
+            if !self.eat('=') {
+                return Err(self.error("expected '=' after the key"));
+            }
+            let value = self.value()?;
+            self.finish_line()?;
+            let mut full = current.clone();
+            full.extend(path.into_iter().map(Segment::Key));
+            if entries.iter().any(|entry| entry.path == full) {
+                return Err(self.error(format!("duplicate key '{}'", render(&full))));
+            }
+            entries.push(Entry { path: full, value });
+        }
+        Ok(build_table(&entries))
+    }
+
+    /// Parses a dotted key path.
+    fn key_path(&mut self) -> Result<Vec<String>, Error> {
+        let mut path = Vec::new();
+        loop {
+            self.skip_spaces();
+            path.push(self.key_part()?);
+            self.skip_spaces();
+            if self.eat('.') {
+                continue;
+            }
+            return Ok(path);
+        }
+    }
+
+    /// Parses one key, bare or quoted.
+    fn key_part(&mut self) -> Result<String, Error> {
+        match self.peek() {
+            Some('"') => {
+                let _ = self.bump();
+                self.basic_string()
+            }
+            Some('\'') => {
+                let _ = self.bump();
+                self.literal_string()
+            }
+            Some(ch) if is_bare_key_char(ch) => {
+                let mut out = String::new();
+                while let Some(ch) = self.peek() {
+                    if !is_bare_key_char(ch) {
+                        break;
+                    }
+                    out.push(ch);
+                    let _ = self.bump();
+                }
+                Ok(out)
+            }
+            _ => Err(self.error("expected a key")),
+        }
+    }
+
+    /// Parses a value.
+    fn value(&mut self) -> Result<Value, Error> {
+        self.skip_spaces();
+        match self.peek() {
+            Some('"') => {
+                let _ = self.bump();
+                Ok(Value::String(self.basic_string()?))
+            }
+            Some('\'') => {
+                let _ = self.bump();
+                Ok(Value::String(self.literal_string()?))
+            }
+            Some('[') => {
+                let _ = self.bump();
+                Ok(Value::Array(self.array()?))
+            }
+            Some('{') => {
+                let _ = self.bump();
+                Ok(Value::Table(self.inline_table()?))
+            }
+            Some(ch) if ch == 't' || ch == 'f' => self.boolean(),
+            Some(ch) if ch == '+' || ch == '-' || ch.is_ascii_digit() => self.number(),
+            _ => Err(self.error("expected a value")),
+        }
+    }
+
+    fn boolean(&mut self) -> Result<Value, Error> {
+        if self.keyword("true") {
+            Ok(Value::Boolean(true))
+        } else if self.keyword("false") {
+            Ok(Value::Boolean(false))
+        } else {
+            Err(self.error("expected 'true' or 'false'"))
+        }
+    }
+
+    fn keyword(&mut self, word: &str) -> bool {
+        if !self.starts_with(word) {
+            return false;
+        }
+        for _ in 0..word.chars().count() {
+            let _ = self.bump();
+        }
+        true
+    }
+
+    fn number(&mut self) -> Result<Value, Error> {
+        let mut text = String::new();
+        if matches!(self.peek(), Some('+') | Some('-')) {
+            if let Some(sign) = self.bump() {
+                text.push(sign);
+            }
+        }
+        if self.starts_with("0x") || self.starts_with("0o") || self.starts_with("0b") {
+            let radix = match self.peek_at(1) {
+                Some('x') => 16,
+                Some('o') => 8,
+                _ => 2,
+            };
+            let _ = self.bump();
+            let _ = self.bump();
+            let mut digits = String::new();
+            while let Some(ch) = self.peek() {
+                if ch == '_' {
+                    let _ = self.bump();
+                    continue;
+                }
+                if ch.is_ascii_alphanumeric() {
+                    digits.push(ch);
+                    let _ = self.bump();
+                } else {
+                    break;
+                }
+            }
+            let cleaned: String = digits.chars().filter(|c| *c != '_').collect();
+            return i64::from_str_radix(&cleaned, radix)
+                .map(Value::Integer)
+                .map_err(|_| self.error("invalid integer"));
+        }
+        let mut is_float = false;
+        while let Some(ch) = self.peek() {
+            if ch.is_ascii_digit() || ch == '_' {
+                text.push(ch);
+                let _ = self.bump();
+            } else if ch == '.' || ch == 'e' || ch == 'E' {
+                is_float = true;
+                text.push(ch);
+                let _ = self.bump();
+            } else if (ch == '+' || ch == '-') && (text.ends_with('e') || text.ends_with('E')) {
+                text.push(ch);
+                let _ = self.bump();
+            } else {
+                break;
+            }
+        }
+        let cleaned: String = text.chars().filter(|c| *c != '_').collect();
+        if cleaned.is_empty() {
+            return Err(self.error("invalid number"));
+        }
+        if is_float {
+            cleaned
+                .parse::<f64>()
+                .map(Value::Float)
+                .map_err(|_| self.error("invalid number"))
+        } else {
+            cleaned
+                .parse::<i64>()
+                .map(Value::Integer)
+                .map_err(|_| self.error("invalid integer"))
+        }
+    }
+
+    fn peek_at(&self, offset: usize) -> Option<char> {
+        self.input.get(self.pos..)?.chars().nth(offset)
+    }
+
+    fn array(&mut self) -> Result<Vec<Value>, Error> {
+        let mut items = Vec::new();
+        loop {
+            self.skip_blanks();
+            if self.eat(']') {
+                return Ok(items);
+            }
+            if self.peek().is_none() {
+                return Err(self.error("unterminated array"));
+            }
+            items.push(self.value()?);
+            self.skip_blanks();
+            if self.eat(',') {
+                continue;
+            }
+            if self.eat(']') {
+                return Ok(items);
+            }
+            return Err(self.error("expected ',' or ']' in the array"));
+        }
+    }
+
+    fn inline_table(&mut self) -> Result<BTreeMap<String, Value>, Error> {
+        let mut entries: Vec<Entry> = Vec::new();
+        self.skip_spaces();
+        if self.eat('}') {
+            return Ok(BTreeMap::new());
+        }
+        loop {
+            self.skip_spaces();
+            let path = self.key_path()?;
+            self.skip_spaces();
+            if !self.eat('=') {
+                return Err(self.error("expected '=' in the inline table"));
+            }
+            let value = self.value()?;
+            entries.push(Entry {
+                path: path.into_iter().map(Segment::Key).collect(),
+                value,
+            });
+            self.skip_spaces();
+            if self.eat(',') {
+                continue;
+            }
+            if self.eat('}') {
+                return Ok(build_table(&entries));
+            }
+            return Err(self.error("expected ',' or '}' in the inline table"));
+        }
+    }
+
+    /// Parses the body of a basic string; the opening quote is consumed.
+    fn basic_string(&mut self) -> Result<String, Error> {
+        let mut out = String::new();
+        loop {
+            let Some(ch) = self.peek() else {
+                return Err(self.error("unterminated string"));
+            };
+            if ch == '\n' {
+                return Err(self.error("unterminated string"));
+            }
+            let _ = self.bump();
+            match ch {
+                '"' => return Ok(out),
+                '\\' => {
+                    let Some(escape) = self.bump() else {
+                        return Err(self.error("unterminated escape sequence"));
+                    };
+                    match escape {
+                        'b' => out.push('\u{0008}'),
+                        't' => out.push('\t'),
+                        'n' => out.push('\n'),
+                        'f' => out.push('\u{000C}'),
+                        'r' => out.push('\r'),
+                        '"' => out.push('"'),
+                        '\\' => out.push('\\'),
+                        'u' | 'U' => {
+                            let width = if escape == 'u' { 4 } else { 8 };
+                            let code = self.hex(width)?;
+                            let Some(character) = char::from_u32(code) else {
+                                return Err(self.error("invalid unicode escape"));
+                            };
+                            out.push(character);
+                        }
+                        other => {
+                            return Err(self.error(format!("unknown escape sequence '\\{other}'")));
+                        }
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+    }
+
+    /// Parses the body of a literal string; the opening quote is consumed.
+    fn literal_string(&mut self) -> Result<String, Error> {
+        let mut out = String::new();
+        loop {
+            let Some(ch) = self.peek() else {
+                return Err(self.error("unterminated string"));
+            };
+            if ch == '\n' {
+                return Err(self.error("unterminated string"));
+            }
+            let _ = self.bump();
+            match ch {
+                '\'' => return Ok(out),
+                other => out.push(other),
+            }
+        }
+    }
+
+    fn hex(&mut self, width: usize) -> Result<u32, Error> {
+        let mut value = 0u32;
+        for _ in 0..width {
+            let Some(ch) = self.bump() else {
+                return Err(self.error("truncated unicode escape"));
+            };
+            let Some(digit) = ch.to_digit(16) else {
+                return Err(self.error("invalid hexadecimal digit"));
+            };
+            value = value * 16 + digit;
+        }
+        Ok(value)
+    }
+}
+
+fn is_bare_key_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'
+}
+
+/// Renders a path for an error message.
+fn render(path: &[Segment]) -> String {
+    let mut out = String::new();
+    for (index, segment) in path.iter().enumerate() {
+        match segment {
+            Segment::Key(name) => {
+                if index > 0 {
+                    out.push('.');
+                }
+                out.push_str(name);
+            }
+            Segment::Index(position) => {
+                out.push_str(&format!("[{position}]"));
+            }
+        }
+    }
+    out
+}
+
+/// Builds the nested value of a group of entries.
+fn build_value(entries: &[Entry]) -> Value {
+    match entries.first().and_then(|entry| entry.path.first()) {
+        Some(Segment::Index(_)) => Value::Array(build_array(entries)),
+        _ => Value::Table(build_table(entries)),
+    }
+}
+
+/// Builds a table from entries that share a prefix.
+fn build_table(entries: &[Entry]) -> BTreeMap<String, Value> {
+    let mut table = BTreeMap::new();
+    let mut rest = entries.iter().peekable();
+    while let Some(entry) = rest.next() {
+        let Some(Segment::Key(name)) = entry.path.first() else {
+            continue;
+        };
+        let name = name.clone();
+        let mut group: Vec<&Entry> = vec![entry];
+        while let Some(next) = rest.peek() {
+            let same = matches!(next.path.first(), Some(Segment::Key(other)) if *other == name);
+            if !same {
+                break;
+            }
+            match rest.next() {
+                Some(next) => group.push(next),
+                None => break,
+            }
+        }
+        let value = match (group.len(), group.first()) {
+            (1, Some(single)) if single.path.len() == 1 => single.value.clone(),
+            _ => {
+                let sub: Vec<Entry> = group
+                    .iter()
+                    .filter_map(|item| {
+                        let rest = item.path.get(1..)?;
+                        Some(Entry {
+                            path: rest.to_vec(),
+                            value: item.value.clone(),
+                        })
+                    })
+                    .collect();
+                build_value(&sub)
+            }
+        };
+        table.insert(name, value);
+    }
+    table
+}
+
+/// Builds an array of tables from entries that share a prefix.
+fn build_array(entries: &[Entry]) -> Vec<Value> {
+    let mut items = Vec::new();
+    let mut rest = entries.iter().peekable();
+    while let Some(entry) = rest.next() {
+        let Some(Segment::Index(position)) = entry.path.first() else {
+            continue;
+        };
+        let position = *position;
+        let mut group: Vec<&Entry> = vec![entry];
+        while let Some(next) = rest.peek() {
+            let same = matches!(next.path.first(), Some(Segment::Index(other)) if *other == position);
+            if !same {
+                break;
+            }
+            match rest.next() {
+                Some(next) => group.push(next),
+                None => break,
+            }
+        }
+        let sub: Vec<Entry> = group
+            .iter()
+            .filter_map(|item| {
+                let rest = item.path.get(1..)?;
+                Some(Entry {
+                    path: rest.to_vec(),
+                    value: item.value.clone(),
+                })
+            })
+            .collect();
+        items.push(Value::Table(build_table(&sub)));
+    }
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse, Value};
+
+    #[test]
+    fn reads_a_table_of_scalars() {
+        let document = parse("schema = 1\nid = \"telex\"\nrepeat = true\n").expect("document");
+        assert_eq!(document.get("schema"), Some(&Value::Integer(1)));
+        assert_eq!(document.get("id"), Some(&Value::String("telex".to_string())));
+        assert_eq!(document.get("repeat"), Some(&Value::Boolean(true)));
+    }
+
+    #[test]
+    fn reads_comments_and_blank_lines() {
+        let document = parse("# a comment\n\nid = \"x\" # trailing\n").expect("document");
+        assert_eq!(document.get("id"), Some(&Value::String("x".to_string())));
+    }
+
+    #[test]
+    fn reads_an_array_of_tables() {
+        let document = parse(
+            "[[rule]]\nkey = \"s\"\nkind = \"tone\"\n\n[[rule]]\nkey = \"w\"\nkind = \"shape\"\n",
+        )
+        .expect("document");
+        let rules = document.get("rule").and_then(Value::as_array).expect("rules");
+        assert_eq!(rules.len(), 2);
+        let first = rules.first().and_then(Value::as_table).expect("first rule");
+        assert_eq!(first.get("key"), Some(&Value::String("s".to_string())));
+        let second = rules.get(1).and_then(Value::as_table).expect("second rule");
+        assert_eq!(second.get("kind"), Some(&Value::String("shape".to_string())));
+    }
+
+    #[test]
+    fn reads_an_inline_table_and_an_array() {
+        let document = parse("when = { has_vowel = true, bases = [\"a\", \"o\"] }\n").expect("doc");
+        let when = document.get("when").and_then(Value::as_table).expect("when");
+        assert_eq!(when.get("has_vowel"), Some(&Value::Boolean(true)));
+        let bases = when.get("bases").and_then(Value::as_array).expect("bases");
+        assert_eq!(bases.len(), 2);
+    }
+
+    #[test]
+    fn reads_nested_tables_and_dotted_keys() {
+        let document = parse("[a.b]\nc = 1\n\n[d]\ne.f = \"x\"\n").expect("document");
+        let a = document.get("a").and_then(Value::as_table).expect("a");
+        let b = a.get("b").and_then(Value::as_table).expect("b");
+        assert_eq!(b.get("c"), Some(&Value::Integer(1)));
+        let d = document.get("d").and_then(Value::as_table).expect("d");
+        let e = d.get("e").and_then(Value::as_table).expect("e");
+        assert_eq!(e.get("f"), Some(&Value::String("x".to_string())));
+    }
+
+    #[test]
+    fn reads_escapes() {
+        let document = parse("escape = \"\\\\\"\ntext = \"a\\tb\"\n").expect("document");
+        assert_eq!(
+            document.get("escape"),
+            Some(&Value::String("\\".to_string()))
+        );
+        assert_eq!(document.get("text"), Some(&Value::String("a\tb".to_string())));
+    }
+
+    #[test]
+    fn rejects_a_missing_value() {
+        let error = parse("id =\n").expect_err("error");
+        assert_eq!(error.line, 1);
+    }
+
+    #[test]
+    fn rejects_a_duplicate_key() {
+        let error = parse("id = \"a\"\nid = \"b\"\n").expect_err("error");
+        assert!(error.message.contains("duplicate"), "{}", error.message);
+    }
+
+    #[test]
+    fn rejects_a_duplicate_table() {
+        let error = parse("[a]\n[a]\n").expect_err("error");
+        assert!(error.message.contains("twice"), "{}", error.message);
+    }
+
+    #[test]
+    fn rejects_an_unterminated_string() {
+        let error = parse("id = \"abc\n").expect_err("error");
+        assert!(error.message.contains("unterminated"), "{}", error.message);
+    }
+
+    #[test]
+    fn rejects_trailing_garbage() {
+        let error = parse("id = \"a\" oops\n").expect_err("error");
+        assert!(
+            error.message.contains("unexpected"),
+            "{}",
+            error.message
+        );
+    }
+}

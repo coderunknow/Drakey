@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/drakey-core", "crates/drakey-cli", "crates/drakey-ffi"]
+members = [
+    "crates/drakey-core",
+    "crates/drakey-cli",
+    "crates/drakey-ffi",
+    "crates/drakey-methods",
+]
 
 [workspace.package]
 version = "0.1.0"

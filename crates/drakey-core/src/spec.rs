@@ -159,6 +159,11 @@ pub struct MethodSpec {
     pub id: String,
     /// Ordered rules; first applicable rule wins.
     pub rules: Vec<Rule>,
+    /// The key that makes the next key literal, if the method has one.
+    ///
+    /// VIQR escapes with `\\`; the escape belongs to the method data, so a
+    /// method loaded from a file can define its own.
+    pub escape_char: Option<char>,
 }
 
 impl MethodSpec {
@@ -168,7 +173,15 @@ impl MethodSpec {
         MethodSpec {
             id: id.into(),
             rules,
+            escape_char: None,
         }
+    }
+
+    /// Set the escape character of the method.
+    #[must_use]
+    pub fn with_escape(mut self, escape_char: char) -> Self {
+        self.escape_char = Some(escape_char);
+        self
     }
 }
 
@@ -343,6 +356,7 @@ pub fn viqr() -> &'static MethodSpec {
                 Rule::Stroke { key: 'd' },
             ],
         )
+        .with_escape('\\')
     })
 }
 

@@ -1,0 +1,14 @@
+[package]
+name = "drakey-methods"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Loader for Drakey method files: a dependency-free TOML reader and the method schema."
+
+[dependencies]
+drakey-core = { path = "../drakey-core" }
+
+[lints]
+workspace = true

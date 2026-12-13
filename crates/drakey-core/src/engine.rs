@@ -142,10 +142,15 @@ impl Engine {
         }
     }
 
-    fn is_viqr(&self) -> bool {
+    /// The key that makes the next key literal, if this method has one.
+    ///
+    /// The escape character is part of the method data, so a method loaded
+    /// from a file can define its own; VIQR is the built-in that has one.
+    fn escape_char(&self) -> Option<char> {
         match &self.spec {
-            Some(spec) => spec.id == Method::Viqr.id(),
-            None => self.options.method == Method::Viqr,
+            Some(spec) => spec.escape_char,
+            None if self.options.method == Method::Viqr => Some('\\'),
+            None => None,
         }
     }
 
@@ -207,14 +212,14 @@ impl Engine {
             self.close();
             return Action::PassThrough;
         }
-        if self.is_viqr() && ch == '\\' && self.pending_escape {
+        if self.escape_char() == Some(ch) && self.pending_escape {
             // A doubled escape char types one literal backslash, which is
             // punctuation: the word ends, as for any other literal.
             self.pending_escape = false;
             self.close();
             return Action::PassThrough;
         }
-        if self.is_viqr() && ch == '\\' {
+        if self.escape_char() == Some(ch) {
             self.pending_escape = true;
             // Nothing visible changes yet, so the emitted edit is empty and
             // hosts treat it as a no-op.
