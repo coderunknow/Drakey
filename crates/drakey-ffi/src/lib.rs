@@ -102,20 +102,21 @@ pub extern "C" fn drakey_abi_version() -> u32 {
     ABI_VERSION
 }
 
-/// Creates an engine. Returns null on allocation failure or panic.
+/// Creates an engine. Returns null for unknown method/style ids, allocation failure, or panic.
 #[no_mangle]
 pub extern "C" fn drakey_engine_new(method: u32, tone_style: u32) -> *mut DrakeyEngine {
     let created = catch_unwind(|| {
         let method = match method {
+            method_id::TELEX => Method::Telex,
             method_id::SIMPLE_TELEX => Method::SimpleTelex,
             method_id::VNI => Method::Vni,
             method_id::VIQR => Method::Viqr,
-            _ => Method::Telex,
+            _ => return ptr::null_mut(),
         };
-        let tone_style = if tone_style == tone_style_id::NEW {
-            ToneStyle::New
-        } else {
-            ToneStyle::Old
+        let tone_style = match tone_style {
+            tone_style_id::OLD => ToneStyle::Old,
+            tone_style_id::NEW => ToneStyle::New,
+            _ => return ptr::null_mut(),
         };
         Box::into_raw(Box::new(DrakeyEngine {
             inner: Engine::new(Options {
@@ -217,6 +218,22 @@ pub unsafe extern "C" fn drakey_engine_reset(engine: *mut DrakeyEngine) {
     handle.preview = CString::default();
 }
 
+/// Enables or disables composition on an engine. Zero disables; any nonzero
+/// value enables. Null is a no-op. When disabled, the next key passes through
+/// and closes any pending composition without changing already displayed text.
+///
+/// # Safety
+/// `engine` must be null or a live pointer from [`drakey_engine_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_engine_set_enabled(engine: *mut DrakeyEngine, enabled: u8) {
+    if engine.is_null() {
+        return;
+    }
+    // SAFETY: non-null and, by contract, a live engine handle.
+    let handle = unsafe { &mut *engine };
+    handle.inner.set_enabled(enabled != 0);
+}
+
 /// Number of characters to delete before the caret (0 when pass-through).
 ///
 /// # Safety
@@ -285,6 +302,67 @@ mod tests {
     }
 
     #[test]
+    fn unknown_method_is_rejected() {
+        assert!(drakey_engine_new(u32::MAX, tone_style_id::OLD).is_null());
+    }
+
+    #[test]
+    fn unknown_tone_style_is_rejected() {
+        assert!(drakey_engine_new(method_id::TELEX, u32::MAX).is_null());
+    }
+
+    #[test]
+    fn invalid_unicode_scalar_passes_through_without_panicking() {
+        let engine = drakey_engine_new(method_id::TELEX, tone_style_id::OLD);
+        assert!(!engine.is_null());
+        // U+D800 is a surrogate, not a valid Unicode scalar value.
+        // SAFETY: live handle created above.
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 0xd800) },
+            action_kind::PASS_THROUGH
+        );
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_engine_free(engine) };
+    }
+
+    #[test]
+    fn enabled_state_is_controlled_through_the_abi() {
+        let engine = drakey_engine_new(method_id::TELEX, tone_style_id::OLD);
+        assert!(!engine.is_null());
+        for ch in "viee".chars() {
+            // SAFETY: live handle created above.
+            assert_eq!(
+                unsafe { drakey_engine_key(engine, ch as u32) },
+                action_kind::REPLACE
+            );
+        }
+        // SAFETY: live handle created above.
+        unsafe { drakey_engine_set_enabled(engine, 0) };
+        // Disabling closes the open token on the next key and passes that key through.
+        // SAFETY: live handle created above.
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 'j' as u32) },
+            action_kind::PASS_THROUGH
+        );
+        // SAFETY: preview accessor accepts the live handle and returns engine-owned text.
+        let preview_ptr = unsafe { drakey_engine_preview(engine) };
+        assert!(!preview_ptr.is_null());
+        // SAFETY: the non-null pointer is a NUL-terminated string owned by the live handle.
+        let preview = unsafe { CStr::from_ptr(preview_ptr) };
+        assert_eq!(preview.to_str(), Ok(""));
+        // Re-enable and ensure composition transforms again.
+        // SAFETY: live handle created above.
+        unsafe { drakey_engine_set_enabled(engine, 1) };
+        // SAFETY: live handle created above.
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 'a' as u32) },
+            action_kind::REPLACE
+        );
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_engine_free(engine) };
+    }
+
+    #[test]
     fn types_a_word_over_the_abi() {
         let engine = drakey_engine_new(method_id::TELEX, tone_style_id::OLD);
         assert!(!engine.is_null());
@@ -319,6 +397,7 @@ mod tests {
             assert!(drakey_engine_preview(ptr::null()).is_null());
             drakey_engine_free(ptr::null_mut());
             drakey_engine_reset(ptr::null_mut());
+            drakey_engine_set_enabled(ptr::null_mut(), 1);
         }
     }
 }
@@ -334,6 +413,7 @@ mod header_tests {
         "drakey_engine_backspace",
         "drakey_engine_escape",
         "drakey_engine_reset",
+        "drakey_engine_set_enabled",
         "drakey_engine_before",
         "drakey_engine_text",
         "drakey_engine_preview",

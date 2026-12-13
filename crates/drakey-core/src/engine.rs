@@ -141,7 +141,6 @@ impl Engine {
     /// Replace options; the pending word is re-rendered on the next key.
     pub fn set_options(&mut self, options: Options) {
         self.options = options;
-        self.pending_escape = false;
     }
 
     /// Change the tone-placement style, re-rendering the pending word now.
@@ -161,13 +160,17 @@ impl Engine {
     /// True while a word is being composed.
     #[must_use]
     pub fn is_composing(&self) -> bool {
-        !self.raw.is_empty()
+        !self.raw.is_empty() || self.pending_escape
     }
 
     /// Raw keys typed for the pending word, modifiers included.
     #[must_use]
     pub fn raw_keys(&self) -> String {
-        self.raw.iter().map(|key| key.typed).collect()
+        let mut keys: String = self.raw.iter().map(|key| key.typed).collect();
+        if self.pending_escape {
+            keys.push('\\');
+        }
+        keys
     }
 
     /// Current rendering of the pending word.
@@ -203,8 +206,10 @@ impl Engine {
                 literal: true,
                 escaped: true,
             };
+            let mut word = self.build();
+            word.push(key.ch);
             self.raw.push(key);
-            return self.emit();
+            return self.emit_word(word);
         }
         if ch.is_ascii_alphabetic() {
             let mut word = self.build();
@@ -215,8 +220,11 @@ impl Engine {
                 literal: !applied,
                 escaped: false,
             };
+            if !applied {
+                word.push(key.ch);
+            }
             self.raw.push(key);
-            return self.emit();
+            return self.emit_word(word);
         }
         // Non-letter keys may still be method modifiers (digits in VNI,
         // punctuation in VIQR).
@@ -228,7 +236,7 @@ impl Engine {
                 literal: false,
                 escaped: false,
             });
-            return self.emit();
+            return self.emit_word(word);
         }
         // Anything else ends the word; the host inserts the character itself.
         self.close();
@@ -237,7 +245,19 @@ impl Engine {
 
     /// Delete one typed key from the pending word, re-rendering the rest.
     pub fn backspace(&mut self) -> Action {
-        self.pending_escape = false;
+        if !self.options.enabled {
+            self.close();
+            return Action::PassThrough;
+        }
+        if self.pending_escape {
+            // The escape key is buffered until its literal partner arrives; it
+            // must not make backspace eat the preceding visible character.
+            self.pending_escape = false;
+            return Action::Replace {
+                before: 0,
+                text: String::new(),
+            };
+        }
         if self.raw.pop().is_none() {
             return Action::PassThrough;
         }
@@ -254,11 +274,18 @@ impl Engine {
 
     /// Abandon composition and restore the literal keystrokes.
     pub fn escape(&mut self) -> Action {
-        self.pending_escape = false;
-        if self.raw.is_empty() {
+        if !self.options.enabled {
+            self.close();
             return Action::PassThrough;
         }
-        let literal: String = self.raw.iter().map(|key| key.typed).collect();
+        if self.raw.is_empty() && !self.pending_escape {
+            return Action::PassThrough;
+        }
+        let mut literal: String = self.raw.iter().map(|key| key.typed).collect();
+        if self.pending_escape {
+            literal.push('\\');
+        }
+        self.pending_escape = false;
         let before = self.shown.chars().count();
         self.raw.clear();
         self.shown.clear();
@@ -304,7 +331,14 @@ impl Engine {
     /// one: keep the common prefix, replace the rest. Fewer edits mean less
     /// redraw and fewer undo entries in the host application.
     fn emit(&mut self) -> Action {
-        let text = self.render();
+        let word = self.build();
+        self.emit_word(word)
+    }
+
+    /// Emit from a word already replayed and updated for the newest key.
+    fn emit_word(&mut self, word: Word) -> Action {
+        let rendered = word.render(self.options.tone_style);
+        let text = apply_case(&self.raw, rendered);
         let prefix = common_prefix_chars(&self.shown, &text);
         let before = self.shown.chars().count().saturating_sub(prefix);
         let insert: String = text.chars().skip(prefix).collect();
@@ -328,23 +362,30 @@ fn common_prefix_chars(a: &str, b: &str) -> usize {
 /// otherwise leave it alone. Vietnamese uppercase is character-wise, so this is
 /// safe across the repertoire.
 fn apply_case(raw: &[Key], text: String) -> String {
-    let letters: Vec<char> = raw
+    let mut letters = raw
         .iter()
         .filter(|key| key.literal && key.typed.is_ascii_alphabetic())
-        .map(|key| key.typed)
-        .collect();
-    let upper = letters.iter().filter(|c| c.is_ascii_uppercase()).count();
-    if upper == 0 {
+        .map(|key| key.typed);
+    let first_is_upper = match letters.next() {
+        Some(first) => first.is_ascii_uppercase(),
+        None => return text,
+    };
+    let mut count = 1;
+    let mut has_upper = first_is_upper;
+    let mut all_upper = first_is_upper;
+    for letter in letters {
+        count += 1;
+        let is_upper = letter.is_ascii_uppercase();
+        has_upper |= is_upper;
+        all_upper &= is_upper;
+    }
+    if !has_upper {
         return text;
     }
-    if upper == letters.len() && letters.len() > 1 {
+    if all_upper && count > 1 {
         return text.to_uppercase();
     }
-    if !letters
-        .first()
-        .map(|c| c.is_ascii_uppercase())
-        .unwrap_or(false)
-    {
+    if !first_is_upper {
         return text;
     }
     let mut chars = text.chars();
@@ -427,6 +468,49 @@ mod tests {
     }
 
     #[test]
+    fn viqr_pending_escape_is_not_lost_or_backspaced_as_a_word_key() {
+        let mut e = engine(Method::Viqr);
+        assert!(matches!(e.key('\\'), Action::Replace { before: 0, .. }));
+        assert_eq!(e.raw_keys(), "\\");
+        assert!(e.is_composing());
+        assert_eq!(
+            e.escape(),
+            Action::Replace {
+                before: 0,
+                text: "\\".to_string(),
+            }
+        );
+
+        let mut e = engine(Method::Viqr);
+        assert_eq!(type_keys(&mut e, "d"), "d");
+        let _ = e.key('\\');
+        assert_eq!(
+            e.backspace(),
+            Action::Replace {
+                before: 0,
+                text: String::new()
+            }
+        );
+        assert_eq!(e.raw_keys(), "d");
+        assert_eq!(e.text(), "d");
+    }
+
+    #[test]
+    fn disabled_engine_passes_pending_viqr_escape_control_keys_through() {
+        let mut backspace_engine = engine(Method::Viqr);
+        let _ = backspace_engine.key('\\');
+        backspace_engine.set_enabled(false);
+        assert_eq!(backspace_engine.backspace(), Action::PassThrough);
+        assert!(!backspace_engine.is_composing());
+
+        let mut escape_engine = engine(Method::Viqr);
+        let _ = escape_engine.key('\\');
+        escape_engine.set_enabled(false);
+        assert_eq!(escape_engine.escape(), Action::PassThrough);
+        assert!(!escape_engine.is_composing());
+    }
+
+    #[test]
     fn escape_preserves_the_typed_case() {
         let mut e = engine(Method::Telex);
         assert_eq!(type_keys(&mut e, "VIEEJT"), "VIỆT");
@@ -491,6 +575,8 @@ mod tests {
         assert_eq!(type_keys(&mut e, "Vieejt"), "Việt");
         let mut e = engine(Method::Telex);
         assert_eq!(type_keys(&mut e, "VIEEJT"), "VIỆT");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "vIeEjT"), "việt");
     }
 
     #[test]
@@ -526,6 +612,30 @@ mod tests {
             ..Options::default()
         });
         assert_eq!(type_keys(&mut e, "oanf"), "oàn");
+    }
+
+    #[test]
+    fn incremental_emission_matches_canonical_replay_after_every_key() {
+        for method in [
+            Method::Telex,
+            Method::SimpleTelex,
+            Method::Vni,
+            Method::Viqr,
+        ] {
+            let mut e = engine(method);
+            let mut host = String::new();
+            for ch in "vieejtdduowngf".chars() {
+                match e.key(ch) {
+                    Action::PassThrough => host.push(ch),
+                    Action::Replace { before, text } => {
+                        let keep = host.chars().count().saturating_sub(before);
+                        host = host.chars().take(keep).collect();
+                        host.push_str(&text);
+                    }
+                }
+                assert_eq!(host, e.text(), "{method:?} after {ch:?}");
+            }
+        }
     }
 
     #[test]

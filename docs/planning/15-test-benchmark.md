@@ -169,6 +169,16 @@ Same harness, same machine, same apps:
 Output: a table in `docs/planning/evidence/bench-<date>.md`. **No public claim may cite a number that is
 not in that file.**
 
+The current CI-only CLI A/B procedure is a regression tripwire, not a substitute for the reference-device
+protocol above: it uses release builds, Telex, 20,000 iterations, five paired trials, and compares the
+candidate against both the frozen pre-change SHA and the latest preceding successful CI SHA. Trial order
+alternates; checksum equality guards against workload drift. Raw JSON and toolchain metadata are retained
+as a GitHub artifact for 90 days. Two independent runs of the key-emission replay reuse showed about
+21–22% lower whole-run time, 25–29% lower p50/p90, and 28–32% lower p99 versus the immediately preceding
+implementation. Maximum samples remain noisy; this is a measured CLI workload improvement on shared
+runners, not a reference-hardware or native IME claim. Exact values and limits are in
+[`evidence/phase-0/benchmark-ab.md`](evidence/phase-0/benchmark-ab.md).
+
 ---
 
 ## 9. CI vs native: what runs where
