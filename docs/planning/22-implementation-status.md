@@ -117,7 +117,7 @@ cargo run -p drakey-cli -- validate việt                  # → valid
 CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
 CLI (`check` per method, JSON summaries, strict invalid-option/iteration tests, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`, `--version`) and an MSRV check on
-Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. PR #2 three-OS CI evidence is recorded in [`evidence/phase-0/pr-2-ci.md`](evidence/phase-0/pr-2-ci.md). Ubuntu A/B CI compares the frozen pre-change SHA `20676f9c334090794876e6dd30a4caa4b7bbdaf4` and the immediately preceding green SHA against the candidate, with five paired release-mode Telex trials per comparison; results are regression evidence, not reference-hardware claims ([benchmark evidence](evidence/phase-0/benchmark-ab.md)).
+Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. PR #2 three-OS CI evidence is recorded in [`evidence/phase-0/pr-2-ci.md`](evidence/phase-0/pr-2-ci.md). Ubuntu A/B CI compares the frozen pre-change SHA `20676f9c334090794876e6dd30a4caa4b7bbdaf4` and the immediately preceding green SHA against the candidate, with five paired release-mode Telex trials per comparison. Two independent runs measured about 21–22% lower whole-run time and 28–32% lower p99 after key-emission replay reuse; this is not a reference-hardware or native IME claim ([benchmark evidence](evidence/phase-0/benchmark-ab.md)).
 
 ---
 

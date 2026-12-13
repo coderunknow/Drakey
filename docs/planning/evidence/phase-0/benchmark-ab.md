@@ -1,48 +1,46 @@
 # Evidence: Phase 0 — reproducible CLI benchmark A/B
 
-**Date:** 2026-12-13 UTC · **PR:** [#2](https://github.com/coderunknow/Drakey/pull/2) · **Candidate:** `2ae4f676f84bfa8de51ceb1a4c585c671f7282c3`
+**Date:** 2026-12-13 UTC · **PR:** [#2](https://github.com/coderunknow/Drakey/pull/2) · **Candidate:** `4d4eb6a2d69ffd220cc6bebc6075a87842cc67ef`
 
 ## Frozen baseline and reproducible configuration
 
-- **Frozen pre-change commit:** `20676f9c334090794876e6dd30a4caa4b7bbdaf4` (green main CI run `49114017674`). It was fixed before implementation; the earlier baseline benchmark did not yield retrievable metrics, so these paired runs establish the baseline measurements retrospectively.
-- **Immediately preceding valid commit:** `682738fee28d77d7945702a48662d21a34d918f6` (successful push and PR CI runs `49117943104` and `49117947846`).
-- Candidate `2ae4f676f84bfa8de51ceb1a4c585c671f7282c3`; both baseline comparisons ran in each workflow run on the same `ubuntu-latest` runner, with the same stable Rust toolchain and release settings.
+- **Frozen pre-change commit:** `20676f9c334090794876e6dd30a4caa4b7bbdaf4` (green main CI run `49114017674`). It was fixed before implementation; earlier benchmark attempts did not yield retrievable metrics, so these paired runs establish the frozen baseline measurements retrospectively.
+- **Immediately preceding valid commit:** `c9a9a1c671dd9dd9a36b123136c0cd88518a03c5` (successful push and PR CI runs `49118541151` and `49118547736`). It contains the pre-optimization engine source.
+- Both comparisons were run for candidate `4d4eb6a2d69ffd220cc6bebc6075a87842cc67ef` in each CI event on the same `ubuntu-latest` runner, using the same stable Rust toolchain and release settings.
 - Command per sample: `drakey bench --method telex --iters 20000 --json`; five paired trials per baseline comparison. The built-in corpus is `vieejt nam hoaf khoer thuyr nguowif dduwowngf truwowngf`.
-- Pair order alternates baseline→candidate / candidate→baseline by trial. Reported values are medians of five JSON summaries. `total_ms` is whole benchmark wall time; p50/p90/p99/max are per-key timings. Lower is better for all metrics. The CI job verifies each baseline/candidate checksum pair matches.
-- Raw JSON and toolchain metadata are retained as GitHub artifacts for 90 days: [push-run artifact, run `49118343829`](https://github.com/coderunknow/Drakey/actions/runs/49118343829) and [PR-run artifact, run `49118349177`](https://github.com/coderunknow/Drakey/actions/runs/49118349177).
+- Pair order alternates baseline→candidate / candidate→baseline by trial. Values are medians of five JSON summaries. `total_ms` is whole benchmark wall time; p50/p90/p99/max are per-key timings. Lower is better. Each baseline/candidate checksum pair matched.
+- Raw JSON and metadata are retained as GitHub artifacts for 90 days: [push run `49118933118`](https://github.com/coderunknow/Drakey/actions/runs/49118933118) and [PR run `49118938634`](https://github.com/coderunknow/Drakey/actions/runs/49118938634).
 
-## Push-run results — `49118343829`
-
-| Comparison | Median metric | Baseline | Candidate | Candidate / baseline |
-|---|---|---:|---:|---:|
-| Frozen pre-change (`20676f9c`) | total_ms | 346.799 | 347.146 | 1.0010 |
-| Frozen pre-change (`20676f9c`) | p50_us | 0.228 | 0.230 | 1.0088 |
-| Frozen pre-change (`20676f9c`) | p90_us | 0.497 | 0.495 | 0.9960 |
-| Frozen pre-change (`20676f9c`) | p99_us | 0.664 | 0.656 | 0.9880 |
-| Frozen pre-change (`20676f9c`) | max_us | 42.642 | 32.713 | 0.7672 |
-| Immediately previous (`682738fe`) | total_ms | 347.222 | 346.393 | 0.9976 |
-| Immediately previous (`682738fe`) | p50_us | 0.230 | 0.230 | 1.0000 |
-| Immediately previous (`682738fe`) | p90_us | 0.495 | 0.493 | 0.9960 |
-| Immediately previous (`682738fe`) | p99_us | 0.656 | 0.656 | 1.0000 |
-| Immediately previous (`682738fe`) | max_us | 34.838 | 30.374 | 0.8719 |
-
-## Independent PR-event results — `49118349177`
+## Push-run results — `49118933118`
 
 | Comparison | Median metric | Baseline | Candidate | Candidate / baseline |
 |---|---|---:|---:|---:|
-| Frozen pre-change (`20676f9c`) | total_ms | 229.148 | 226.551 | 0.9887 |
-| Frozen pre-change (`20676f9c`) | p50_us | 0.150 | 0.141 | 0.9400 |
-| Frozen pre-change (`20676f9c`) | p90_us | 0.300 | 0.291 | 0.9700 |
-| Frozen pre-change (`20676f9c`) | p99_us | 0.391 | 0.381 | 0.9744 |
-| Frozen pre-change (`20676f9c`) | max_us | 44.217 | 36.546 | 0.8265 |
-| Immediately previous (`682738fe`) | total_ms | 224.800 | 227.108 | 1.0103 |
-| Immediately previous (`682738fe`) | p50_us | 0.150 | 0.150 | 1.0000 |
-| Immediately previous (`682738fe`) | p90_us | 0.291 | 0.291 | 1.0000 |
-| Immediately previous (`682738fe`) | p99_us | 0.381 | 0.381 | 1.0000 |
-| Immediately previous (`682738fe`) | max_us | 38.554 | 21.863 | 0.5671 |
+| Frozen pre-change (`20676f9c`) | total_ms | 385.994 | 302.793 | 0.7845 |
+| Frozen pre-change (`20676f9c`) | p50_us | 0.260 | 0.191 | 0.7346 |
+| Frozen pre-change (`20676f9c`) | p90_us | 0.521 | 0.381 | 0.7313 |
+| Frozen pre-change (`20676f9c`) | p99_us | 0.701 | 0.480 | 0.6847 |
+| Frozen pre-change (`20676f9c`) | max_us | 45.195 | 46.147 | 1.0211 |
+| Immediately previous (`c9a9a1c6`) | total_ms | 384.204 | 302.148 | 0.7864 |
+| Immediately previous (`c9a9a1c6`) | p50_us | 0.260 | 0.191 | 0.7346 |
+| Immediately previous (`c9a9a1c6`) | p90_us | 0.530 | 0.381 | 0.7189 |
+| Immediately previous (`c9a9a1c6`) | p99_us | 0.691 | 0.471 | 0.6816 |
+| Immediately previous (`c9a9a1c6`) | max_us | 41.217 | 28.570 | 0.6932 |
+
+## Independent PR-event results — `49118938634`
+
+| Comparison | Median metric | Baseline | Candidate | Candidate / baseline |
+|---|---|---:|---:|---:|
+| Frozen pre-change (`20676f9c`) | total_ms | 347.710 | 272.250 | 0.7830 |
+| Frozen pre-change (`20676f9c`) | p50_us | 0.230 | 0.172 | 0.7478 |
+| Frozen pre-change (`20676f9c`) | p90_us | 0.501 | 0.359 | 0.7166 |
+| Frozen pre-change (`20676f9c`) | p99_us | 0.665 | 0.475 | 0.7143 |
+| Frozen pre-change (`20676f9c`) | max_us | 53.205 | 46.291 | 0.8700 |
+| Immediately previous (`c9a9a1c6`) | total_ms | 349.570 | 272.269 | 0.7789 |
+| Immediately previous (`c9a9a1c6`) | p50_us | 0.233 | 0.172 | 0.7382 |
+| Immediately previous (`c9a9a1c6`) | p90_us | 0.503 | 0.357 | 0.7097 |
+| Immediately previous (`c9a9a1c6`) | p99_us | 0.661 | 0.475 | 0.7186 |
+| Immediately previous (`c9a9a1c6`) | max_us | 37.698 | 36.852 | 0.9776 |
 
 ## Interpretation and limits
 
-The independent runs do not show a consistent improvement: the immediate-previous comparison is essentially flat in the push run and slightly slower in total time in the PR run, while the frozen-base comparison also varies. Treat these as shared-runner regression checks only; **no performance improvement is claimed**. Maximum samples are especially noisy. Rust/Cargo versions and `uname` are recorded in artifacts; exact CPU model, runner image and load were not available in the sandbox because artifact downloads redirect to a blocked host.
-
-These are not reference-hardware performance results and do not satisfy native IME phase gates.
+Both independent CI events show similar reductions against the immediately preceding implementation: roughly 21–22% lower whole-run time, 25–29% lower p50/p90, and 28–32% lower p99. This supports the narrow claim that reusing the already replayed `Word` during key emission improves this CLI workload on these runners. Max-sample results vary and do not consistently improve. These shared-runner results are not reference-hardware measurements and do not establish a native-adapter or user-perceived latency gain. Rust/Cargo versions and `uname` are retained in artifacts; exact CPU model, runner image and load were not available in the sandbox because artifact downloads redirect to a blocked host.
