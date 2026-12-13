@@ -60,7 +60,11 @@ impl Action {
 /// the case the user typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Key {
+    /// Effective character used when replaying the word (always lowercase for
+    /// letters).
     ch: char,
+    /// Character exactly as typed, used to restore the raw keystrokes.
+    typed: char,
     literal: bool,
 }
 
@@ -111,7 +115,7 @@ impl Engine {
     /// Raw keys typed for the pending word, modifiers included.
     #[must_use]
     pub fn raw_keys(&self) -> String {
-        self.raw.iter().map(|key| key.ch).collect()
+        self.raw.iter().map(|key| key.typed).collect()
     }
 
     /// Current rendering of the pending word.
@@ -129,13 +133,10 @@ impl Engine {
         if ch.is_ascii_alphabetic() {
             let mut word = self.build();
             let applied = method::apply(&mut word, ch, self.options.method) == Outcome::Applied;
-            let key = if applied {
-                Key {
-                    ch: ch.to_ascii_lowercase(),
-                    literal: false,
-                }
-            } else {
-                Key { ch, literal: true }
+            let key = Key {
+                ch: ch.to_ascii_lowercase(),
+                typed: ch,
+                literal: !applied,
             };
             self.raw.push(key);
             return self.emit();
@@ -144,7 +145,7 @@ impl Engine {
         // punctuation in VIQR).
         let mut word = self.build();
         if method::apply(&mut word, ch, self.options.method) == Outcome::Applied {
-            self.raw.push(Key { ch, literal: false });
+            self.raw.push(Key { ch, typed: ch, literal: false });
             return self.emit();
         }
         // Anything else ends the word; the host inserts the character itself.
@@ -173,11 +174,7 @@ impl Engine {
         if self.raw.is_empty() {
             return Action::PassThrough;
         }
-        let literal: String = self
-            .raw
-            .iter()
-            .map(|key| key.ch.to_ascii_lowercase())
-            .collect();
+        let literal: String = self.raw.iter().map(|key| key.typed).collect();
         let before = self.shown.chars().count();
         self.raw.clear();
         self.shown.clear();
@@ -245,8 +242,8 @@ fn common_prefix_chars(a: &str, b: &str) -> usize {
 fn apply_case(raw: &[Key], text: String) -> String {
     let letters: Vec<char> = raw
         .iter()
-        .filter(|key| key.literal && key.ch.is_ascii_alphabetic())
-        .map(|key| key.ch)
+        .filter(|key| key.literal && key.typed.is_ascii_alphabetic())
+        .map(|key| key.typed)
         .collect();
     let upper = letters.iter().filter(|c| c.is_ascii_uppercase()).count();
     if upper == 0 {
@@ -326,6 +323,21 @@ mod tests {
         }
         assert_eq!(buffer, "");
         assert!(!e.is_composing());
+    }
+
+    #[test]
+    fn escape_preserves_the_typed_case() {
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "VIEEJT"), "VIỆT");
+        assert_eq!(
+            e.escape(),
+            Action::Replace {
+                before: 4,
+                text: "VIEEJT".to_string(),
+            }
+        );
+        assert!(!e.is_composing());
+        assert_eq!(e.text(), "");
     }
 
     #[test]
