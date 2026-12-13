@@ -5,7 +5,7 @@
 //! (for example `hòa`/`hoà`, `khỏe`/`khoẻ`, `thủy`/`thuỷ`); see
 //! `docs/planning/07-spec-engine.md`.
 
-use crate::letter::{compose, Letter, Shape};
+use crate::letter::{compose, decompose, Letter, Shape};
 use crate::tone::Tone;
 
 /// Conventions for where the tone mark is written.
@@ -232,6 +232,30 @@ impl Word {
             }
         }
         out
+    }
+
+    /// Build a word from precomposed Vietnamese text.
+    ///
+    /// Unknown characters are appended as plain lowercase letters, so the
+    /// result always renders back to something close to the input. At most one
+    /// tone is kept (the last one seen), which matches how syllables work.
+    #[must_use]
+    pub fn parse(text: &str) -> Word {
+        let mut word = Word::new();
+        let mut tone = Tone::None;
+        for ch in text.chars() {
+            match decompose(ch) {
+                Some((base, shape, t)) => {
+                    if t != Tone::None {
+                        tone = t;
+                    }
+                    word.push_shaped(base, shape);
+                }
+                None => word.push(ch.to_ascii_lowercase()),
+            }
+        }
+        word.set_tone(tone);
+        word
     }
 
     /// Concatenated base letters, ignoring shapes.

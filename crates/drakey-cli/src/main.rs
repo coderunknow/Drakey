@@ -413,32 +413,13 @@ fn cmd_validate(args: &[String]) -> ExitCode {
         eprintln!("usage: drakey validate <word>");
         return ExitCode::FAILURE;
     };
-    let valid = parse_word(word).is_valid_syllable();
+    let valid = drakey_core::Word::parse(word).is_valid_syllable();
     println!("{word}: {}", if valid { "valid" } else { "invalid" });
     if valid {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
-}
-
-/// Split a precomposed Vietnamese string into the engine's letter model.
-fn parse_word(text: &str) -> drakey_core::Word {
-    let mut word = drakey_core::Word::new();
-    let mut tone = drakey_core::Tone::None;
-    for ch in text.chars() {
-        match drakey_core::decompose(ch) {
-            Some((base, shape, t)) => {
-                if t != drakey_core::Tone::None {
-                    tone = t;
-                }
-                word.push_shaped(base, shape);
-            }
-            None => word.push(ch.to_ascii_lowercase()),
-        }
-    }
-    word.set_tone(tone);
-    word
 }
 
 #[cfg(test)]
