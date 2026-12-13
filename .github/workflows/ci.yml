@@ -61,6 +61,10 @@ jobs:
                 printf '%s\n' "$out" | head -400
                 echo '```'
               } >> "$report"
+              # Annotations are visible without opening the runner log, which
+              # keeps a red build actionable from any client.
+              summary="$(printf '%s\n' "$out" | head -40 | tr '\n' '\036' | sed 's/%/%25/g; s/\036/%0A/g')"
+              echo "::error title=$name (exit $rc)::$summary"
             else
               echo "ok: $name"
             fi
