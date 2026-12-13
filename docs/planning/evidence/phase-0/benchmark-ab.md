@@ -102,3 +102,32 @@ The current head additionally contains the deterministic wrong-expectation CLI n
 | PR / previous | max_us | 42.584 | 44.848 | 1.0532 |
 
 The PR-event run has higher total and p99 versus its immediate prior, while the independent push run is effectively unchanged. Since the compared CLI implementation is the same, this divergence is a noisy runner signal, not a demonstrated regression or improvement; it is retained rather than cherry-picked. Both show the source-level gains relative to the frozen baseline. Artifacts: [push run `49119931188`](https://github.com/coderunknow/Drakey/actions/runs/49119931188), [PR run `49119936278`](https://github.com/coderunknow/Drakey/actions/runs/49119936278).
+
+## Latest complete-CI head check — `28074cc`
+
+The candidate adds the Linux C-ABI smoke test but does not alter the CLI benchmark code. Five paired release Telex trials per baseline were run in push `49120267624` and PR `49120275725`; candidate `28074cc5de852071a35db981967e0c0cf13c8748`, frozen `20676f9c`, immediately previous `95d0159edd5844bec3af98a9a014b76f28bb2f6e`.
+
+| Event / comparison | Metric | Baseline | Candidate | Candidate / baseline |
+|---|---|---:|---:|---:|
+| Push / frozen | total_ms | 230.478 | 213.520 | 0.9264 |
+| Push / frozen | p50_us | 0.150 | 0.110 | 0.7333 |
+| Push / frozen | p90_us | 0.300 | 0.211 | 0.7033 |
+| Push / frozen | p99_us | 0.391 | 0.261 | 0.6675 |
+| Push / frozen | max_us | 72.038 | 323.314 | 4.4881 |
+| Push / previous | total_ms | 178.579 | 178.410 | 0.9991 |
+| Push / previous | p50_us | 0.110 | 0.110 | 1.0000 |
+| Push / previous | p90_us | 0.220 | 0.211 | 0.9591 |
+| Push / previous | p99_us | 0.260 | 0.260 | 1.0000 |
+| Push / previous | max_us | 41.783 | 46.039 | 1.1019 |
+| PR / frozen | total_ms | 386.125 | 302.705 | 0.7840 |
+| PR / frozen | p50_us | 0.261 | 0.191 | 0.7318 |
+| PR / frozen | p90_us | 0.521 | 0.381 | 0.7313 |
+| PR / frozen | p99_us | 0.702 | 0.481 | 0.6852 |
+| PR / frozen | max_us | 38.443 | 48.440 | 1.2600 |
+| PR / previous | total_ms | 308.552 | 301.598 | 0.9775 |
+| PR / previous | p50_us | 0.191 | 0.191 | 1.0000 |
+| PR / previous | p90_us | 0.381 | 0.381 | 1.0000 |
+| PR / previous | p99_us | 0.481 | 0.471 | 0.9792 |
+| PR / previous | max_us | 38.392 | 44.312 | 1.1542 |
+
+Against the immediately preceding implementation, the independent push is essentially neutral and PR is modestly faster overall, with unchanged p50/p90; max values are inconsistent and noisy. This is inconclusive, no new gain claim. Against frozen, whole-run and p50/p90/p99 remain lower across both events, with max regressions—again shared-runner evidence only. Artifacts: [push run `49120267624`](https://github.com/coderunknow/Drakey/actions/runs/49120267624), [PR run `49120275725`](https://github.com/coderunknow/Drakey/actions/runs/49120275725).
