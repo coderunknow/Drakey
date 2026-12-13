@@ -76,6 +76,10 @@ jobs:
           run_check cli-replay cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
           run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
+          run_check cli-methods-json bash -c 'cargo run --quiet -p drakey-cli -- methods --json | grep -q "simple-telex"'
+          run_check cli-check-json bash -c 'set -o pipefail; cargo run --quiet -p drakey-cli -- check --json crates/drakey-core/tests/data/telex.tsv | grep -q failures'
+          run_check cli-invalid-method bash -c 'if cargo run --quiet -p drakey-cli -- type --method unknown a >/dev/null 2>&1; then exit 1; else exit 0; fi'
+          run_check cli-invalid-bench-iters bash -c 'if cargo run --quiet -p drakey-cli -- bench --iters 0 >/dev/null 2>&1; then exit 1; else exit 0; fi'
           run_check cli-version cargo run --quiet -p drakey-cli -- --version
           run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q "\"p99_us\":"'
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -165,9 +169,11 @@ jobs:
                   raise SystemExit(f"{side}: inconsistent benchmark checksums {checksums}")
               summaries[side] = {metric: statistics.median(row[metric] for row in rows) for metric in metrics}
               print(f"{side} median (n=5): " + json.dumps(summaries[side], sort_keys=True))
-          print("candidate/baseline ratios (lower is better): " + json.dumps(
-              {metric: summaries["candidate"][metric] / summaries["baseline"][metric]
-               if summaries["baseline"][metric] else None for metric in metrics}, sort_keys=True))
+          ratios = {metric: summaries["candidate"][metric] / summaries["baseline"][metric]
+                    if summaries["baseline"][metric] else None for metric in metrics}
+          ratio_text = json.dumps(ratios, sort_keys=True)
+          print("candidate/baseline ratios (lower is better): " + ratio_text)
+          print(f"::notice title=A/B benchmark summary::base={BASELINE_SHA}; candidate={CANDIDATE_SHA}; ratios={ratio_text}")
           PYTHON
       - name: Upload raw benchmark evidence
         uses: actions/upload-artifact@v4

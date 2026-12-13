@@ -141,7 +141,6 @@ impl Engine {
     /// Replace options; the pending word is re-rendered on the next key.
     pub fn set_options(&mut self, options: Options) {
         self.options = options;
-        self.pending_escape = false;
     }
 
     /// Change the tone-placement style, re-rendering the pending word now.
@@ -161,13 +160,17 @@ impl Engine {
     /// True while a word is being composed.
     #[must_use]
     pub fn is_composing(&self) -> bool {
-        !self.raw.is_empty()
+        !self.raw.is_empty() || self.pending_escape
     }
 
     /// Raw keys typed for the pending word, modifiers included.
     #[must_use]
     pub fn raw_keys(&self) -> String {
-        self.raw.iter().map(|key| key.typed).collect()
+        let mut keys: String = self.raw.iter().map(|key| key.typed).collect();
+        if self.pending_escape {
+            keys.push('\\');
+        }
+        keys
     }
 
     /// Current rendering of the pending word.
@@ -237,7 +240,15 @@ impl Engine {
 
     /// Delete one typed key from the pending word, re-rendering the rest.
     pub fn backspace(&mut self) -> Action {
-        self.pending_escape = false;
+        if self.pending_escape {
+            // The escape key is buffered until its literal partner arrives; it
+            // must not make backspace eat the preceding visible character.
+            self.pending_escape = false;
+            return Action::Replace {
+                before: 0,
+                text: String::new(),
+            };
+        }
         if self.raw.pop().is_none() {
             return Action::PassThrough;
         }
@@ -254,11 +265,14 @@ impl Engine {
 
     /// Abandon composition and restore the literal keystrokes.
     pub fn escape(&mut self) -> Action {
-        self.pending_escape = false;
-        if self.raw.is_empty() {
+        if self.raw.is_empty() && !self.pending_escape {
             return Action::PassThrough;
         }
-        let literal: String = self.raw.iter().map(|key| key.typed).collect();
+        let mut literal: String = self.raw.iter().map(|key| key.typed).collect();
+        if self.pending_escape {
+            literal.push('\\');
+        }
+        self.pending_escape = false;
         let before = self.shown.chars().count();
         self.raw.clear();
         self.shown.clear();
@@ -424,6 +438,28 @@ mod tests {
         assert!(e.is_composing());
         let mut e = engine(Method::Viqr);
         assert_eq!(type_keys(&mut e, "a\\s"), "as");
+    }
+
+    #[test]
+    fn viqr_pending_escape_is_not_lost_or_backspaced_as_a_word_key() {
+        let mut e = engine(Method::Viqr);
+        assert!(matches!(e.key('\\'), Action::Replace { before: 0, .. }));
+        assert_eq!(e.raw_keys(), "\\");
+        assert!(e.is_composing());
+        assert_eq!(
+            e.escape(),
+            Action::Replace {
+                before: 0,
+                text: "\\".to_string(),
+            }
+        );
+
+        let mut e = engine(Method::Viqr);
+        assert_eq!(type_keys(&mut e, "d"), "d");
+        let _ = e.key('\\');
+        assert_eq!(e.backspace(), Action::Replace { before: 0, text: String::new() });
+        assert_eq!(e.raw_keys(), "d");
+        assert_eq!(e.text(), "d");
     }
 
     #[test]

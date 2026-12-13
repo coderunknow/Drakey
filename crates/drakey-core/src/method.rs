@@ -26,14 +26,10 @@ impl Method {
     /// Parse a method name (case-insensitive, accepts `simple-telex`).
     #[must_use]
     pub fn parse(name: &str) -> Option<Method> {
-        let normalised: String = name
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .map(|c| c.to_ascii_lowercase())
-            .collect();
+        let normalised = name.to_ascii_lowercase();
         match normalised.as_str() {
             "telex" => Some(Method::Telex),
-            "simpletelex" => Some(Method::SimpleTelex),
+            "simple-telex" | "simpletelex" => Some(Method::SimpleTelex),
             "vni" => Some(Method::Vni),
             "viqr" => Some(Method::Viqr),
             _ => None,
@@ -204,6 +200,15 @@ mod tests {
 
     fn render(keys: &str, method: Method) -> String {
         feed(keys, method).render(ToneStyle::Old)
+    }
+
+    #[test]
+    fn method_names_are_case_insensitive_but_not_punctuation_fuzzy() {
+        assert_eq!(Method::parse("TELEX"), Some(Method::Telex));
+        assert_eq!(Method::parse("Simple-Telex"), Some(Method::SimpleTelex));
+        assert_eq!(Method::parse("simpletelex"), Some(Method::SimpleTelex));
+        assert_eq!(Method::parse("te lex"), None);
+        assert_eq!(Method::parse("telex!"), None);
     }
 
     #[test]
