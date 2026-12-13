@@ -349,7 +349,12 @@ impl Engine {
                 word.push_case(key.ch, key.typed.is_ascii_uppercase());
                 continue;
             }
-            let outcome = offer(self.spec.as_ref(), self.options.method, &mut word, key.typed);
+            let outcome = offer(
+                self.spec.as_ref(),
+                self.options.method,
+                &mut word,
+                key.typed,
+            );
             if outcome != Outcome::Applied {
                 word.push_case(key.ch, key.typed.is_ascii_uppercase());
             }
@@ -385,12 +390,7 @@ fn common_prefix_chars(a: &str, b: &str) -> usize {
 ///
 /// This is a free function so that the caller can hand in `&mut self.word`
 /// without borrowing the engine twice.
-fn offer(
-    spec: Option<&MethodSpec>,
-    builtin: Method,
-    word: &mut Word,
-    typed: char,
-) -> Outcome {
+fn offer(spec: Option<&MethodSpec>, builtin: Method, word: &mut Word, typed: char) -> Outcome {
     match spec {
         Some(spec) => spec::interpret(word, typed, spec),
         None => method::apply(word, typed, builtin),

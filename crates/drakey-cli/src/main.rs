@@ -14,11 +14,12 @@ const USAGE: &str = "\
 drakey — Vietnamese input engine tools
 
 USAGE:
-  drakey type [--method M] [--tone-style S] [--json] <keys>
+  drakey type [--method M] [--method-file F] [--tone-style S] [--json] <keys>
   drakey check <transcript.tsv>...
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
+  drakey method check <method.toml>...
   drakey methods
   drakey --version | --help
 
@@ -42,6 +43,7 @@ fn main() -> ExitCode {
         "replay" => cmd_replay(rest),
         "bench" => cmd_bench(rest),
         "validate" => cmd_validate(rest),
+        "method" => cmd_method(rest),
         "methods" => {
             for method in [
                 Method::Telex,
@@ -145,14 +147,35 @@ fn type_into(engine: &mut Engine, keys: &str) -> String {
 
 fn cmd_type(args: &[String]) -> ExitCode {
     let wants_json = args.iter().any(|arg| arg == "--json");
-    let filtered: Vec<String> = args
-        .iter()
-        .filter(|arg| arg.as_str() != "--json")
-        .cloned()
-        .collect();
+    let mut method_file: Option<String> = None;
+    let mut filtered: Vec<String> = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args.get(index).map(String::as_str).unwrap_or_default();
+        if let Some(value) = arg.strip_prefix("--method-file=") {
+            method_file = Some(value.to_string());
+            index += 1;
+        } else if arg == "--method-file" {
+            if let Some(value) = args.get(index + 1) {
+                method_file = Some(value.clone());
+            }
+            index += 2;
+        } else if arg == "--json" {
+            index += 1;
+        } else {
+            filtered.push(arg.to_string());
+            index += 1;
+        }
+    }
     let (options, positional) = parse_options(&filtered);
     let keys = positional.join(" ");
-    let mut engine = Engine::new(options);
+    let mut engine = match load_method(method_file.as_deref(), options) {
+        Ok(engine) => engine,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
     if wants_json {
         // NDJSON: one line per key, for adapter debugging and diffing.
         for ch in keys.chars() {
@@ -440,6 +463,63 @@ fn cmd_bench(args: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         None => ExitCode::SUCCESS,
+    }
+}
+
+/// Builds an engine from a method file, or from the built-in method.
+fn load_method(path: Option<&str>, options: Options) -> Result<Engine, String> {
+    let Some(path) = path else {
+        return Ok(Engine::new(options));
+    };
+    let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
+    let method = drakey_methods::load(&text).map_err(|err| format!("{path}: {err}"))?;
+    Ok(Engine::from_spec(method.spec(), options.tone_style))
+}
+
+/// `drakey method check <file>...`: read a method file and report what is
+/// wrong with it.
+fn cmd_method(args: &[String]) -> ExitCode {
+    let rest = args.get(1..).unwrap_or(&[]);
+    if rest.first().map(String::as_str) != Some("check") {
+        eprintln!("usage: drakey method check <method.toml>...");
+        return ExitCode::FAILURE;
+    }
+    let paths = rest.get(1..).unwrap_or(&[]);
+    if paths.is_empty() {
+        eprintln!("usage: drakey method check <method.toml>...");
+        return ExitCode::FAILURE;
+    }
+    let mut failures = 0usize;
+    for path in paths {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) => {
+                eprintln!("{path}: cannot read the file: {err}");
+                failures += 1;
+                continue;
+            }
+        };
+        match drakey_methods::load(&text) {
+            Ok(method) => {
+                println!(
+                    "{path}: ok: {} ({} rules)",
+                    method.id,
+                    method.spec.rules.len()
+                );
+                for warning in &method.warnings {
+                    println!("{path}: warning: {warning}");
+                }
+            }
+            Err(error) => {
+                eprintln!("{path}: {error}");
+                failures += 1;
+            }
+        }
+    }
+    if failures == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }
 

@@ -1,0 +1,68 @@
+schema = 1
+id = "vni"
+name = "VNI"
+language = "vi"
+description = "VNI: the digits 1..5 are tones and 6..9 are shapes"
+
+[[rule]]
+key = "1"
+kind = "tone"
+tone = "acute"
+priority = 100
+
+[[rule]]
+key = "2"
+kind = "tone"
+tone = "grave"
+priority = 100
+
+[[rule]]
+key = "3"
+kind = "tone"
+tone = "hook"
+priority = 100
+
+[[rule]]
+key = "4"
+kind = "tone"
+tone = "tilde"
+priority = 100
+
+[[rule]]
+key = "5"
+kind = "tone"
+tone = "dot"
+priority = 100
+
+[[rule]]
+key = "6"
+kind = "shape"
+shape = "circumflex"
+priority = 90
+
+[[rule]]
+key = "7"
+kind = "horn_pair"
+priority = 85
+
+[[rule]]
+key = "7"
+kind = "shape"
+shape = "horn"
+priority = 80
+
+[[rule]]
+key = "8"
+kind = "shape"
+shape = "breve"
+priority = 75
+
+[[rule]]
+key = "9"
+kind = "stroke"
+priority = 60
+
+[[rule]]
+key = "0"
+kind = "remove_tone"
+priority = 50

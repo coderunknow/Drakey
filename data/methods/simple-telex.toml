@@ -1,0 +1,71 @@
+schema = 1
+id = "simple-telex"
+name = "Simple Telex"
+language = "vi"
+description = "UniKey 4.6 RC2 behaviour: a leading w stays w and the brackets are literal"
+
+[[rule]]
+key = "s"
+kind = "tone"
+tone = "acute"
+priority = 100
+
+[[rule]]
+key = "f"
+kind = "tone"
+tone = "grave"
+priority = 100
+
+[[rule]]
+key = "r"
+kind = "tone"
+tone = "hook"
+priority = 100
+
+[[rule]]
+key = "x"
+kind = "tone"
+tone = "tilde"
+priority = 100
+
+[[rule]]
+key = "j"
+kind = "tone"
+tone = "dot"
+priority = 100
+
+[[rule]]
+key = "z"
+kind = "remove_all"
+priority = 100
+
+[[rule]]
+key = "w"
+kind = "horn_pair"
+priority = 90
+
+[[rule]]
+key = "w"
+kind = "shape"
+shape = "horn"
+priority = 80
+
+[[rule]]
+key = "a"
+kind = "double"
+priority = 60
+
+[[rule]]
+key = "e"
+kind = "double"
+priority = 60
+
+[[rule]]
+key = "o"
+kind = "double"
+priority = 60
+
+[[rule]]
+key = "d"
+kind = "stroke"
+priority = 60
