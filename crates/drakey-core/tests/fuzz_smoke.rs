@@ -69,7 +69,12 @@ fn random_keys_keep_the_host_and_engine_in_sync() {
                 method.id()
             );
             if !engine.is_composing() {
-                assert_eq!(pending, "", "{} step {step}: pending word without keys", method.id());
+                assert_eq!(
+                    pending,
+                    "",
+                    "{} step {step}: pending word without keys",
+                    method.id()
+                );
             }
             // Invariant: re-rendering from the raw history equals the current text.
             assert_eq!(engine.text(), pending, "{} step {step}: unstable render", method.id());
