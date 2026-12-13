@@ -465,16 +465,16 @@ mod tests {
         assert_eq!(
             e.set_tone_style(ToneStyle::New),
             Action::Replace {
-                before: 1,
-                text: "à".to_string(),
+                before: 2,
+                text: "oà".to_string(),
             }
         );
         assert_eq!(e.text(), "hoà");
         assert_eq!(
             e.set_tone_style(ToneStyle::Old),
             Action::Replace {
-                before: 1,
-                text: "à".to_string(),
+                before: 2,
+                text: "òa".to_string(),
             }
         );
     }
