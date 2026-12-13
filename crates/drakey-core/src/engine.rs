@@ -66,6 +66,9 @@ struct Key {
     /// Character exactly as typed, used to restore the raw keystrokes.
     typed: char,
     literal: bool,
+    /// The key was escaped by the method's escape character (VIQR `\`) and is
+    /// inserted without consulting the method.
+    escaped: bool,
 }
 
 /// Composition state for one text field.
@@ -77,6 +80,8 @@ pub struct Engine {
     raw: Vec<Key>,
     shown: String,
     options: Options,
+    /// A `\` was typed in VIQR and the next key must be literal.
+    pending_escape: bool,
 }
 
 impl Engine {
@@ -87,6 +92,7 @@ impl Engine {
             raw: Vec::new(),
             shown: String::new(),
             options,
+            pending_escape: false,
         }
     }
 
@@ -99,6 +105,7 @@ impl Engine {
     /// Replace options; the pending word is re-rendered on the next key.
     pub fn set_options(&mut self, options: Options) {
         self.options = options;
+        self.pending_escape = false;
     }
 
     /// Enable or disable transformation without losing configuration.
@@ -130,6 +137,30 @@ impl Engine {
             self.close();
             return Action::PassThrough;
         }
+        if self.options.method == Method::Viqr && ch == '\\' && self.pending_escape {
+            // A doubled escape char types one literal backslash, which is
+            // punctuation: the word ends, as for any other literal.
+            self.pending_escape = false;
+            self.close();
+            return Action::PassThrough;
+        }
+        if self.options.method == Method::Viqr && ch == '\\' {
+            self.pending_escape = true;
+            // Nothing visible changes yet, so the emitted edit is empty and
+            // hosts treat it as a no-op.
+            return self.emit();
+        }
+        if self.pending_escape {
+            self.pending_escape = false;
+            let key = Key {
+                ch: ch.to_ascii_lowercase(),
+                typed: ch,
+                literal: true,
+                escaped: true,
+            };
+            self.raw.push(key);
+            return self.emit();
+        }
         if ch.is_ascii_alphabetic() {
             let mut word = self.build();
             let applied = method::apply(&mut word, ch, self.options.method) == Outcome::Applied;
@@ -137,6 +168,7 @@ impl Engine {
                 ch: ch.to_ascii_lowercase(),
                 typed: ch,
                 literal: !applied,
+                escaped: false,
             };
             self.raw.push(key);
             return self.emit();
@@ -149,6 +181,7 @@ impl Engine {
                 ch,
                 typed: ch,
                 literal: false,
+                escaped: false,
             });
             return self.emit();
         }
@@ -159,6 +192,7 @@ impl Engine {
 
     /// Delete one typed key from the pending word, re-rendering the rest.
     pub fn backspace(&mut self) -> Action {
+        self.pending_escape = false;
         if self.raw.pop().is_none() {
             return Action::PassThrough;
         }
@@ -175,6 +209,7 @@ impl Engine {
 
     /// Abandon composition and restore the literal keystrokes.
     pub fn escape(&mut self) -> Action {
+        self.pending_escape = false;
         if self.raw.is_empty() {
             return Action::PassThrough;
         }
@@ -196,12 +231,17 @@ impl Engine {
     fn close(&mut self) {
         self.raw.clear();
         self.shown.clear();
+        self.pending_escape = false;
     }
 
     /// Replay the raw history into a word. Pure and order-preserving.
     fn build(&self) -> Word {
         let mut word = Word::new();
         for key in &self.raw {
+            if key.escaped {
+                word.push(key.ch);
+                continue;
+            }
             if method::apply(&mut word, key.ch, self.options.method) == Outcome::Literal
                 && key.ch.is_ascii_alphabetic()
             {
@@ -327,6 +367,17 @@ mod tests {
         }
         assert_eq!(buffer, "");
         assert!(!e.is_composing());
+    }
+
+    #[test]
+    fn viqr_escape_makes_the_next_key_literal() {
+        let mut e = engine(Method::Viqr);
+        // Without the escape, `d` after `d` would become `đ`.
+        assert_eq!(type_keys(&mut e, "d\\d"), "dd");
+        assert_eq!(e.raw_keys(), "d\\d");
+        assert!(e.is_composing());
+        let mut e = engine(Method::Viqr);
+        assert_eq!(type_keys(&mut e, "a\\s"), "as");
     }
 
     #[test]
