@@ -326,9 +326,9 @@ const CODAS: &[&str] = &["", "c", "ch", "m", "n", "ng", "nh", "p", "t"];
 const NUCLEI: &[&str] = &[
     "a", "ă", "â", "e", "ê", "i", "o", "ô", "ơ", "u", "ư", "y", "ai", "ao", "au", "ay", "âu", "ây",
     "eo", "êu", "ia", "iê", "iu", "oa", "oă", "oe", "oi", "ôi", "ơi", "oo", "ua", "uâ", "uê", "ui",
-    "uô", "uơ", "uy", "ưa", "ưi", "ưu", "ươ", "yê", "iêu", "oai", "oay", "oeo", "uây", "uôi", "uya",
-    "uyê", "uyu", "ươi", "ươu", "yêu", "uynh", "uych", "oang", "oăng", "oanh", "uênh", "uyn",
-    "uyt", "oach", "oam", "oap", "oong", "ooc",
+    "uô", "uơ", "uy", "ưa", "ưi", "ưu", "ươ", "yê", "iêu", "oai", "oay", "oeo", "uây", "uôi",
+    "uya", "uyê", "uyu", "ươi", "ươu", "yêu", "uynh", "uych", "oang", "oăng", "oanh", "uênh",
+    "uyn", "uyt", "oach", "oam", "oap", "oong", "ooc",
 ];
 
 #[cfg(test)]
