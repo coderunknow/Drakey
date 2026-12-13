@@ -171,3 +171,32 @@ Before the subsequent `apply_case` allocation-removal change, freeze candidate/s
 | PR `49121242255`, candidate `b88f3c1` | 300.088 | 0.191 | 0.381 | 0.471 | 44.524 |
 
 These paired observations form the explicit pre-change checkpoint; they are retained separately rather than mixing minima across runs. Both runs' frozen pre-change comparison and configuration are tabulated above. Raw artifacts are attached to the cited workflow runs.
+
+## Allocation-free case classification candidate — `ee7191b`
+
+The candidate removes the temporary `Vec<char>` built by `apply_case` for every key; case decisions now scan the literal-key iterator once. It adds a mixed-case regression (`vIeEjT` remains `việt`). Frozen comparison: `20676f9c334090794876e6dd30a4caa4b7bbdaf4`; immediately previous green source: `e0e269bfb840a4471484c099e23ede353fb8d5d6` (documentation-only after the frozen pre-change implementation `b88f3c1`). Exact config and paired trial protocol unchanged.
+
+| Event / comparison | Metric | Baseline | Candidate | Candidate / baseline |
+|---|---|---:|---:|---:|
+| Push `49122017371` / frozen | total_ms | 293.948 | 212.427 | 0.7227 |
+| Push / frozen | p50_us | 0.190 | 0.130 | 0.6842 |
+| Push / frozen | p90_us | 0.411 | 0.231 | 0.5620 |
+| Push / frozen | p99_us | 0.521 | 0.321 | 0.6161 |
+| Push / frozen | max_us | 38.507 | 36.224 | 0.9407 |
+| Push / previous | total_ms | 226.074 | 212.066 | 0.9380 |
+| Push / previous | p50_us | 0.140 | 0.130 | 0.9286 |
+| Push / previous | p90_us | 0.290 | 0.231 | 0.7966 |
+| Push / previous | p99_us | 0.360 | 0.321 | 0.8917 |
+| Push / previous | max_us | 31.918 | 31.767 | 0.9953 |
+| PR `49122022302` / frozen | total_ms | 311.195 | 215.900 | 0.6938 |
+| PR / frozen | p50_us | 0.208 | 0.134 | 0.6442 |
+| PR / frozen | p90_us | 0.439 | 0.258 | 0.5877 |
+| PR / frozen | p99_us | 0.616 | 0.348 | 0.5649 |
+| PR / frozen | max_us | 39.846 | 43.092 | 1.0815 |
+| PR / previous | total_ms | 243.012 | 213.528 | 0.8787 |
+| PR / previous | p50_us | 0.155 | 0.133 | 0.8581 |
+| PR / previous | p90_us | 0.320 | 0.253 | 0.7906 |
+| PR / previous | p99_us | 0.426 | 0.342 | 0.8028 |
+| PR / previous | max_us | 57.625 | 35.497 | 0.6160 |
+
+Both independently triggered events trend lower on total and all percentile latency against the immediately previous green SHA; max latency is highly variable and does not support a strong claim. The runner baselines themselves differed substantially between push and PR, so treat this as promising hosted CLI evidence for the no-allocation change, not a hardware claim; an additional identical rerun was blocked because workflow-dispatch permissions were denied and the successful run could not be rerun (`gh run rerun` reported the workflow may be broken). No results were omitted. Artifacts: [push `49122017371`](https://github.com/coderunknow/Drakey/actions/runs/49122017371), [PR `49122022302`](https://github.com/coderunknow/Drakey/actions/runs/49122022302).

@@ -1,11 +1,11 @@
 # Evidence: PR #2 CI and CLI end-to-end gates
 
-**Date:** 2026-12-13 UTC · **Latest tested commit:** `ed387d0b59e8ef09e0c241f9e2fa70ca683444ed` · **Branch:** `arena/e70ad434-drakey`
+**Date:** 2026-12-13 UTC · **Latest tested commit:** `ee7191bf18e5bdd9072c9abb9c2f6c3aec86397c` · **Branch:** `arena/e70ad434-drakey`
 
 | Event | Run | Result |
 |---|---:|---|
-| push | [49121035738](https://github.com/coderunknow/Drakey/actions/runs/49121035738) | success |
-| pull_request | [49121039840](https://github.com/coderunknow/Drakey/actions/runs/49121039840) | success |
+| push | [49122017371](https://github.com/coderunknow/Drakey/actions/runs/49122017371) | success |
+| pull_request | [49122022302](https://github.com/coderunknow/Drakey/actions/runs/49122022302) | success |
 
 ## Gates
 
@@ -18,6 +18,6 @@ Each test job runs formatting, Clippy with warnings denied, workspace tests, doc
 
 The CI workflow YAML, inline shell and embedded benchmark Python were also parsed locally; `git diff --check` passed. No local Rust toolchain was available, so compilation and Rust tests are verified by the passing hosted jobs, not local execution.
 
-The fuzz-smoke test now interleaves 20,000 random key events per method with backspace, Escape and tone-style changes, simulates host application of replacement deltas, and asserts edits cannot alter the committed prefix. This adds control-operation/state transitions and prefix-safety assertions beyond the earlier key-only check. FFI tests additionally verify unknown method and tone-style selector values return null rather than silently choosing Telex/old tone style, and verify adapters can disable/re-enable composition. A Linux C smoke program compiles against `drakey.h`, links to the Rust `cdylib`, types a Vietnamese word, and exercises the runtime enable switch. A negative CLI fixture confirms the golden transcript checker fails on a deliberately incorrect expected output.
+The fuzz-smoke test interleaves 20,000 random key events per method with backspace, Escape and tone-style changes, simulates host application of replacement deltas, and asserts edits cannot alter the committed prefix. The engine also compares an incrementally updated casing path across lower/title/upper/mixed cases. FFI tests verify unknown selectors return null, invalid Unicode scalars pass through safely, and adapters can disable/re-enable composition. A Linux C smoke program compiles against `drakey.h`, links to the Rust `cdylib`, types a Vietnamese word, and exercises runtime enable control. A negative CLI fixture confirms the golden checker fails on a deliberately incorrect expected output.
 
 This is code/CLI verification only. It does not demonstrate native IME operation, application compatibility, differential agreement with UniKey, reference-hardware performance, or exit of any native-platform phase.
