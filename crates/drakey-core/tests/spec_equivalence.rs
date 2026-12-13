@@ -75,7 +75,7 @@ fn every_rule_kind_is_used_by_a_builtin() {
     ] {
         for rule in method.spec().rules {
             let kind = std::mem::discriminant(rule);
-            if !seen.iter().any(|existing| *existing == kind) {
+            if !seen.contains(&kind) {
                 seen.push(kind);
             }
         }
