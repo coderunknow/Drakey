@@ -45,13 +45,13 @@ jobs:
             rc=$?
             if [ "$rc" -ne 0 ]; then
               fail=1
-              {
-                echo "### $name (exit $rc)"
-                echo '```'
-                printf '%s\n' "$out" | head -400
-                echo '```'
-              } >> "$GITHUB_STEP_SUMMARY"
               echo "FAILED: $name"
+              # Logs are not downloadable outside GitHub; surface the output as
+              # check-run annotations so it can be read through the API.
+              printf '%s\n' "$out" | head -150 | awk -v n="$name" '
+                { gsub(/%/, "%25"); gsub(/\r/, "%0D"); buf = buf $0 "%0A";
+                  if (length(buf) > 900) { print "::error file=ci.txt,line=1,title=" n "::" buf; buf = "" } }
+                END { if (buf != "") print "::error file=ci.txt,line=1,title=" n "::" buf }'
             else
               echo "ok: $name"
             fi
