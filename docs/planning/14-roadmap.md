@@ -20,7 +20,7 @@ one concern, tests included, docs updated.
 | T-003 CI matrix (Ubuntu/Windows/macOS; fmt, clippy, test, doc, MSRV, CLI) | ✅ (cargo-deny/audit deferred until a dependency exists) | `.github/workflows/ci.yml` |
 | T-004 CLI replay tool | ✅ | `drakey-cli type/check/bench/validate` |
 | T-005 golden transcripts (108 rows across 4 methods) | ✅ (below the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
-| T-007 benchmark harness + baseline procedure | ✅ frozen-SHA A/B CI with checksum guard and retained raw runs; shared-runner data is regression evidence only | `.github/workflows/ci.yml`, `docs/planning/15-test-benchmark.md`, `docs/planning/evidence/phase-0/benchmark-ab.md` |
+| T-007 benchmark harness + baseline procedure | ✅ paired A/B CI against frozen pre-change and immediately preceding green SHAs, checksum guard and retained raw runs; shared-runner data is regression evidence only | `.github/workflows/ci.yml`, `docs/planning/15-test-benchmark.md`, `docs/planning/evidence/phase-0/benchmark-ab.md` |
 | T-009 evidence convention | ✅ (folder + template) | `docs/planning/evidence/README.md` |
 | T-101 core types | ✅ | `crates/drakey-core/src/{letter,tone,syllable}.rs` |
 | T-102 validation + property tests | ✅ (approx.) | `syllable.rs`, `tests/properties.rs` |
