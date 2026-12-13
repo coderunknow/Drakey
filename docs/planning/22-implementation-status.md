@@ -117,7 +117,7 @@ cargo run -p drakey-cli -- validate việt                  # → valid
 CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
 CLI (`check` per method, JSON summaries, strict invalid-option/iteration tests, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`, `--version`) and an MSRV check on
-Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Existing three-OS green evidence is in [`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md). A separate Ubuntu job compares against the latest successful prior run (fallback: frozen SHA `20676f9c334090794876e6dd30a4caa4b7bbdaf4`) using five interleaved release-mode Telex trials; its results are regression evidence, not reference-hardware claims.
+Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. The current three-OS and benchmark A/B CI run is linked in [`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md). A separate Ubuntu job compares the frozen pre-change SHA `20676f9c334090794876e6dd30a4caa4b7bbdaf4` with the candidate using five interleaved release-mode Telex trials; its results are regression evidence, not reference-hardware claims ([benchmark evidence](evidence/phase-0/benchmark-ab.md)).
 
 ---
 

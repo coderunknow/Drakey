@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
   checks: write
   pull-requests: write
   issues: write
@@ -123,22 +122,14 @@ jobs:
       CARGO_TERM_COLOR: never
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - name: Resolve latest green baseline
+      - name: Resolve frozen pre-change baseline
         id: baseline
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
-          baseline=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=$SOURCE_BRANCH&per_page=100" \
-            --jq '.workflow_runs[] | select(.conclusion == "success") | .head_sha' \
-            | grep -v "^$CANDIDATE_SHA$" | head -n 1 || true)
-          if [ -z "$baseline" ]; then
-            baseline=20676f9c334090794876e6dd30a4caa4b7bbdaf4
-          fi
+          baseline=20676f9c334090794876e6dd30a4caa4b7bbdaf4
           echo "baseline_sha=$baseline" >> "$GITHUB_OUTPUT"
-          echo "Using latest prior green baseline $baseline for candidate $CANDIDATE_SHA"
+          echo "Using frozen pre-change baseline $baseline for candidate $CANDIDATE_SHA"
       - name: Check out frozen baseline
         uses: actions/checkout@v4
         with:
