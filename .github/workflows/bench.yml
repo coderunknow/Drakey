@@ -8,6 +8,9 @@ name: bench
 # between the two trees; `crates/drakey-cli/src/main.rs::cmd_bench` is frozen
 # for that reason. The `checksum` field in the output is a behaviour canary:
 # it must not change unless the engine's rendered text changes on purpose.
+#
+# Results are published as check annotations and as a sticky PR comment,
+# because runner logs and artifacts are not reachable from every environment.
 
 on:
   push:
@@ -16,6 +19,9 @@ on:
 
 permissions:
   contents: read
+  checks: write
+  pull-requests: write
+  issues: write
 
 concurrency:
   group: bench-${{ github.ref }}
@@ -29,6 +35,9 @@ jobs:
   paired:
     name: paired A/B (ubuntu, release)
     runs-on: ubuntu-latest
+    env:
+      ITERS: "20000"
+      REPS: "5"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,8 +62,8 @@ jobs:
       - name: run paired benchmark
         run: |
           set -euo pipefail
-          iters="${ITERS:-20000}"
-          reps="${REPS:-5}"
+          iters="$ITERS"
+          reps="$REPS"
           out=paired.jsonl
           : > "$out"
           for i in $(seq 1 "$reps"); do
@@ -65,17 +74,79 @@ jobs:
             echo "baseline  $b"
             echo "candidate $c"
           done
+
+      - name: publish results
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASELINE_REF: ${{ env.BASELINE_REF }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # One annotation per repetition (plus one summary) stays inside the
+          # 10-annotations-per-step limit.
+          python3 - <<'PY'
+          import json, os
+          rows = [json.loads(line) for line in open("paired.jsonl")]
+          by_side = {"baseline": [], "candidate": []}
+          for row in rows:
+              by_side[row["side"]].append(row["raw"])
+          for index in range(len(by_side["baseline"])):
+              b = by_side["baseline"][index]
+              c = by_side["candidate"][index]
+              msg = (
+                  f"rep {index + 1}: baseline p50={b['p50_us']}us p99={b['p99_us']}us "
+                  f"total={b['total_ms']}ms checksum={b['checksum']} | "
+                  f"candidate p50={c['p50_us']}us p99={c['p99_us']}us "
+                  f"total={c['total_ms']}ms checksum={c['checksum']}"
+              )
+              print(f"::notice title=Paired A/B rep {index + 1}::{msg}")
+          def best(side, field):
+              return min(r[field] for r in by_side[side])
+          summary = (
+              f"baseline {os.environ['BASELINE_REF'][:12]} vs candidate "
+              f"best p50 {best('baseline', 'p50_us')} -> {best('candidate', 'p50_us')} us, "
+              f"best p99 {best('baseline', 'p99_us')} -> {best('candidate', 'p99_us')} us, "
+              f"best total {best('baseline', 'total_ms')} -> {best('candidate', 'total_ms')} ms, "
+              f"checksum {by_side['baseline'][0]['checksum']} -> {by_side['candidate'][0]['checksum']}"
+          )
+          print(f"::notice title=Paired A/B summary::{summary}")
+          open("summary.txt", "w").write(summary + "\n")
+          PY
           {
             echo "### Paired benchmark (ubuntu-latest, release)"
             echo
             echo "- baseline: \`${BASELINE_REF}\`"
             echo "- candidate: \`${GITHUB_SHA}\`"
-            echo "- iterations per run: \`$iters\`, repetitions: \`$reps\` (interleaved)"
+            echo "- iterations per run: \`$ITERS\`, repetitions: \`$REPS\` (interleaved)"
             echo
             echo '```json'
-            cat "$out"
+            cat paired.jsonl
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: update sticky PR comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          number="$(gh pr list --head "$BRANCH" --json number --jq '.[0].number // empty')"
+          if [ -z "$number" ]; then
+            echo "no pull request for $BRANCH; skipping comment"
+            exit 0
+          fi
+          body="$(printf '<!-- drakey-bench -->\n### Paired benchmark\n\n```\n%s\n```\n' "$(cat summary.txt)")"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" --paginate \
+            --jq '[.[] | select(.body | contains("<!-- drakey-bench -->"))] | .[0].id // empty')"
+          if [ -n "$existing" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --method PATCH \
+              -f body="$body" > /dev/null
+            echo "updated comment $existing on PR $number"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" --method POST \
+              -f body="$body" > /dev/null
+            echo "created comment on PR $number"
+          fi
 
       - name: upload raw results
         uses: actions/upload-artifact@v4
