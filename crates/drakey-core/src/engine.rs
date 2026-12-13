@@ -607,7 +607,12 @@ mod tests {
 
     #[test]
     fn incremental_emission_matches_canonical_replay_after_every_key() {
-        for method in [Method::Telex, Method::SimpleTelex, Method::Vni, Method::Viqr] {
+        for method in [
+            Method::Telex,
+            Method::SimpleTelex,
+            Method::Vni,
+            Method::Viqr,
+        ] {
             let mut e = engine(method);
             let mut host = String::new();
             for ch in "vieejtdduowngf".chars() {
