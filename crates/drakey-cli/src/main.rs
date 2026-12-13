@@ -727,8 +727,8 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_json, cmd_bench, cmd_check, describe, expected_effects, methods_json,
-        parse_options, percentile, type_into,
+        bench_json, check_json, describe, expected_effects, methods_json, parse_bench_iterations,
+        parse_options, parse_tsv_row, percentile, type_into,
     };
     use drakey_core::{Action, Engine, Options};
 
