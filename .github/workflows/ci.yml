@@ -71,6 +71,7 @@ jobs:
           run_check test cargo test --workspace --all-targets
           run_check doc cargo doc --workspace --no-deps
           run_check cli-check-telex cargo run --quiet -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
+          run_check cli-check-negative-expectation bash -c 'out=$(cargo run --quiet -p drakey-cli -- check crates/drakey-cli/tests/data/negative-telex.tsv 2>&1); rc=$?; test "$rc" -ne 0 && echo "$out" | grep -Fq "1 of 1 transcripts failed"'
           run_check cli-check-simple cargo run --quiet -p drakey-cli -- check --method simple-telex crates/drakey-core/tests/data/simple-telex.tsv
           run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
           run_check cli-check-viqr cargo run --quiet -p drakey-cli -- check --method viqr crates/drakey-core/tests/data/viqr.tsv

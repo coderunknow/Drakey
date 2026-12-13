@@ -42,7 +42,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 4 | ABI version, end-to-end typing over the ABI, null-pointer safety |
 | CLI unit tests | 17 | strict JSON grammar/Unicode/range, replay expectation validation, JSON summaries, option and benchmark bounds |
-| CLI integration (CI) | 15 invocations | `check` ×4 methods, replay, p99-gated bench, type/method/check/bench JSON, invalid-option rejection, literal dash input, invalid-iteration rejection, version |
+| CLI integration (CI) | 16 invocations | `check` ×4 methods, deliberately wrong expectation rejection, replay, p99-gated bench, type/method/check/bench JSON, invalid-option rejection, literal dash input, invalid-iteration rejection, version |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
