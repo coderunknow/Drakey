@@ -52,7 +52,12 @@ Corpus files are versioned, with a header recording the tool/version that produc
 {"seq":9,"key":{"ch":"j"},"expect":{"consumed":true,"effects":[{"t":"replace","del":2,"text":"ệt"}]}}
 ```
 
-Rules: one file per (method, mode); a test fails on any extra, missing, or reordered effect. A change to
+Rules: one file per (method, mode); a test fails on any extra, missing, or reordered effect.
+
+This format is executable today: `drakey replay <file.jsonl>` ([22](22-implementation-status.md)). Each
+line may also carry `"expect": {"text": "..."}` to assert the pending word after that key, which is how
+the seed file `crates/drakey-core/tests/data/telex.jsonl` is written (progressive state, no recorder
+needed). A change to
 expected output requires a PR that explains the behavioural change and updates the docs.
 
 ---

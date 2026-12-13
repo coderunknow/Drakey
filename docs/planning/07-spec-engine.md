@@ -305,6 +305,10 @@ emit_diff(old: &str, new: &str):
   else: ReplaceBefore { delete: CodePoints(del.count), text: ins }
 ```
 
+**Implemented (2026-12-13):** `Engine::emit` keeps the common prefix of the previous and new rendering
+and returns only the remainder, so a keystroke that only adds a letter emits `Insert` (delete 0). Covered
+by the transcript tests and the JSONL replay (`crates/drakey-core/tests/data/telex.jsonl`).
+
 Rules:
 
 1. Deletion counts are in **code points**, because that is what text stores delete. Grapheme-cluster

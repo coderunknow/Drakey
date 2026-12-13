@@ -12,7 +12,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | Crate | Purpose | State |
 |---|---|---|
 | `crates/drakey-core` | Letter/tone model, syllable model, tone placement, four input methods, composition engine, validation | Implemented, tested |
-| `crates/drakey-cli` | `drakey type / check / bench / validate / methods` | Implemented, used by CI |
+| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / methods` + JSON reader | Implemented, exercised by CI |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`), panic-safe, null-tolerant | Implemented, tested |
 | `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc on Ubuntu/Windows/macOS | Implemented |
 
@@ -22,7 +22,8 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 ### Engine surface
 
 - `Engine::new(Options { method, tone_style, enabled })`
-- `key(char) -> Action::{PassThrough, Replace { before, text }}`
+- `key(char) -> Action::{PassThrough, Replace { before, text }}` with **minimal-diff** edits (common
+  prefix is kept; a keystroke that only appends a letter deletes nothing)
 - `backspace()`, `escape()`, `reset()`, `text()`, `is_composing()`, `raw_keys()`
 - `Word::is_valid_syllable()` (onset/nucleus/coda + `c/k`, `g/gh`, `ng/ngh`, `qu` constraints)
 - Methods: Telex, Simple Telex, VNI, VIQR. Tone styles: old (`hòa`) and new (`hoà`).
@@ -34,8 +35,9 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Unit tests | 26 | letter/tone tables, tone placement, methods, engine, casing |
 | Transcript tests | 4 suites, 47 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
-| FFI tests | 3 | ABI version, end-to-end typing, null-pointer safety |
-| CLI checks | in CI | `drakey check` on each transcript file |
+| FFI tests | 3 | ABI version, end-to-end typing over the ABI, null-pointer safety |
+| CLI unit tests | 6 | JSON reader, effect normalisation, percentiles |
+| CLI integration (CI) | 3 commands | `check` over all transcripts, `replay` of the JSONL file, `bench` |
 
 All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
 is no platform adapter yet.
