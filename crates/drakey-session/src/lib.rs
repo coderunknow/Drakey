@@ -196,17 +196,18 @@ impl AppPolicy {
     /// reason = "rewrites the text after a commit"
     /// ```
     pub fn parse(text: &str) -> Result<AppPolicy, PolicyError> {
-        let document = drakey_methods::toml::parse(text)
-            .map_err(|error| PolicyError {
-                message: format!("invalid TOML: {error}"),
-            })?;
+        let document = drakey_methods::toml::parse(text).map_err(|error| PolicyError {
+            message: format!("invalid TOML: {error}"),
+        })?;
         if let Some(schema) = document.get("schema") {
             let schema = schema.as_integer().ok_or_else(|| PolicyError {
                 message: "'schema' must be an integer".to_string(),
             })?;
             if schema != 1 {
                 return Err(PolicyError {
-                    message: format!("unsupported schema version {schema}; this loader reads version 1"),
+                    message: format!(
+                        "unsupported schema version {schema}; this loader reads version 1"
+                    ),
                 });
             }
         }
@@ -626,7 +627,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::{
-        AppPolicy, Capabilities, Effect, InlineEdit, Options, Outcome, Session, SessionEvent, Status,
+        AppPolicy, Capabilities, Effect, Options, Outcome, Session, SessionEvent, Status,
     };
 
     fn session() -> Session {
@@ -711,7 +712,9 @@ mod tests {
     #[test]
     fn an_application_on_the_preedit_list_composes_in_a_preedit() {
         let mut session = session();
-        session.set_app_policy(AppPolicy::parse("schema = 1\n\n[[app]]\nname = \"Editor\"\n").unwrap());
+        session.set_app_policy(
+            AppPolicy::parse("schema = 1\n\n[[app]]\nname = \"Editor\"\n").unwrap(),
+        );
         session.set_capabilities(Capabilities {
             delete_before: true,
             preedit: true,
