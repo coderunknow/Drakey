@@ -351,23 +351,20 @@ impl DrakeySession {
         self.before = 0;
         self.text = CString::default();
         self.kind = session_effect::PASS_THROUGH;
-        for effect in outcome.effects {
+        if let Some(effect) = outcome.effects.into_iter().next() {
             match effect {
                 Effect::Replace { before, text } => {
                     self.kind = session_effect::REPLACE;
                     self.before = u32::try_from(before).unwrap_or(u32::MAX);
                     self.text = to_cstring(text);
-                    break;
                 }
                 Effect::Preedit { text } => {
                     self.kind = session_effect::PREEDIT;
                     self.text = to_cstring(text);
-                    break;
                 }
                 Effect::CommitPreedit { text } => {
                     self.kind = session_effect::COMMIT_PREEDIT;
                     self.text = to_cstring(text);
-                    break;
                 }
             }
         }

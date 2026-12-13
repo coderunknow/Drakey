@@ -128,6 +128,14 @@ fn a_backspace_in_a_preedit_shortens_it() {
     for effect in outcome.effects {
         host.apply(effect);
     }
+    // One backspace removes one raw key: the `t` is gone, the tone stays on
+    // the vowel it belongs to.
+    assert_eq!(host.preedit.as_deref(), Some("việ"));
+    let outcome = session.backspace();
+    for effect in outcome.effects {
+        host.apply(effect);
+    }
+    // The next backspace removes the tone key, so the tone is gone.
     assert_eq!(host.preedit.as_deref(), Some("viê"));
 }
 
