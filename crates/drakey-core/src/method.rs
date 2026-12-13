@@ -207,10 +207,10 @@ fn push_pair(word: &mut Word, base: char, shape: Shape) -> Outcome {
 }
 
 fn telex_w(word: &mut Word, simple: bool) -> Outcome {
-    if !simple {
-        if let Some(outcome) = horn_pair(word) {
-            return outcome;
-        }
+    // `uo` + w is `ươ` in both Telex variants; Simple Telex only differs in
+    // that it does not shape `a` and has no `[`/`]` shortcuts.
+    if let Some(outcome) = horn_pair(word) {
+        return outcome;
     }
     let bases: &[char] = if simple {
         &['o', 'u']

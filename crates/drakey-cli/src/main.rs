@@ -329,7 +329,9 @@ fn cmd_bench(args: &[String]) -> ExitCode {
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
         if arg == "--max-p99-us" {
-            limit = args.get(index + 1).and_then(|value| value.parse::<f64>().ok());
+            limit = args
+                .get(index + 1)
+                .and_then(|value| value.parse::<f64>().ok());
             index += 2;
         } else if let Some(value) = arg.strip_prefix("--max-p99-us=") {
             limit = value.parse::<f64>().ok();
