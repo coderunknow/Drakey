@@ -17,7 +17,7 @@ one concern, tests included, docs updated.
 | Task | State | Evidence |
 |---|---|---|
 | T-002 workspace + lints (partial: 3 of 9 crates) | ✅ | `Cargo.toml`, `clippy.toml`, `crates/*` |
-| T-003 CI matrix (Ubuntu/Windows/macOS; fmt, clippy, test, doc) | ✅ | `.github/workflows/ci.yml` |
+| T-003 CI matrix (Ubuntu/Windows/macOS; fmt, clippy, test, doc, MSRV, CLI) | ✅ (cargo-deny/audit deferred until a dependency exists) | `.github/workflows/ci.yml` |
 | T-004 CLI replay tool | ✅ | `drakey-cli type/check/bench/validate` |
 | T-005 golden transcripts (47 rows across 4 methods) | ✅ (below the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
 | T-009 evidence convention | ✅ (folder + template) | `docs/planning/evidence/README.md` |

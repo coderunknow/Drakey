@@ -35,6 +35,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Unit tests | 26 | letter/tone tables, tone placement, methods, engine, casing |
 | Transcript tests | 4 suites, 47 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
+| Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 3 | ABI version, end-to-end typing over the ABI, null-pointer safety |
 | CLI unit tests | 6 | JSON reader, effect normalisation, percentiles |
 | CLI integration (CI) | 3 commands | `check` over all transcripts, `replay` of the JSONL file, `bench` |
@@ -94,8 +95,10 @@ cargo run -p drakey-cli -- validate việt                  # → valid
 ```
 
 CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-`cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), on
-`ubuntu-latest`, `windows-latest` and `macos-latest`.
+`cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
+CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`) and an MSRV check on
+Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run recorded in
+[`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md).
 
 ---
 

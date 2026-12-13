@@ -76,7 +76,10 @@ a manual read before use.
    in a patch release — pin exact versions in `Cargo.lock`.
 7. **Security advisories:** `cargo-audit` on every PR and weekly; a RustSec advisory blocks release
    unless a documented exception exists.
-8. **Licence gate:** `cargo-deny` with the allowlist in §4; no exceptions without an ADR.
+8. **Licence gate:** `cargo-deny` with the allowlist in §4; no exceptions without an ADR. State
+   (2026-12-13): `deny.toml` is committed and the workspace has **no** external crates, so the gate is
+   trivially satisfied; the CI step is added with the first dependency rather than running a tool that
+   has nothing to check.
 9. **Size gate:** release binary size diff reported on PRs (informational until 1.0).
 
 ---
