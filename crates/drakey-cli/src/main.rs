@@ -20,6 +20,7 @@ USAGE:
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
   drakey method check <method.toml>...
+  drakey apps <policy.toml>
   drakey methods
   drakey --version | --help
 
@@ -44,6 +45,7 @@ fn main() -> ExitCode {
         "bench" => cmd_bench(rest),
         "validate" => cmd_validate(rest),
         "method" => cmd_method(rest),
+        "apps" => cmd_apps(rest),
         "methods" => {
             for method in [
                 Method::Telex,
@@ -519,6 +521,38 @@ fn cmd_method(args: &[String]) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+/// `drakey apps <policy.toml>`: read the application policy and list the
+/// applications that must compose in a preedit window.
+fn cmd_apps(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("usage: drakey apps <policy.toml>");
+        return ExitCode::FAILURE;
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("error: cannot read {path}: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match drakey_session::AppPolicy::parse(&text) {
+        Ok(policy) => {
+            println!("{path}: ok: {} applications", policy.entries().len());
+            for entry in policy.entries() {
+                match &entry.reason {
+                    Some(reason) => println!("  {}: {reason}", entry.name),
+                    None => println!("  {}", entry.name),
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{path}: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 

@@ -1,0 +1,15 @@
+[package]
+name = "drakey-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Adapter-facing orchestration for Drakey: capabilities, secure fields, inline and preedit modes."
+
+[dependencies]
+drakey-core = { path = "../drakey-core" }
+drakey-methods = { path = "../drakey-methods" }
+
+[lints]
+workspace = true
