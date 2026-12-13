@@ -145,18 +145,6 @@ impl Engine {
         }
     }
 
-    /// Offers a key to the method.
-    ///
-    /// The word is only modified when the rule applies; `Outcome::Literal`
-    /// means the key is an ordinary letter and the caller decides what to do
-    /// with it.
-    fn offer(&self, word: &mut Word, typed: char) -> Outcome {
-        match self.spec {
-            Some(spec) => spec::interpret(word, typed, spec),
-            None => method::apply(word, typed, self.options.method),
-        }
-    }
-
     /// Current options.
     #[must_use]
     pub fn options(&self) -> Options {
@@ -246,7 +234,7 @@ impl Engine {
             self.close();
         }
         if ch.is_ascii_alphabetic() {
-            let outcome = self.offer(&mut self.word, ch);
+            let outcome = offer(self.spec, self.options.method, &mut self.word, ch);
             if outcome != Outcome::Applied {
                 // The key is an ordinary letter, or it cancelled a modifier and
                 // is emitted literally as well.
@@ -262,7 +250,7 @@ impl Engine {
         }
         // Non-letter keys may still be method modifiers (digits in VNI,
         // punctuation in VIQR).
-        let outcome = self.offer(&mut self.word, ch);
+        let outcome = offer(self.spec, self.options.method, &mut self.word, ch);
         match outcome {
             Outcome::Applied => {
                 self.raw.push(Key {
@@ -352,7 +340,7 @@ impl Engine {
                 word.push_case(key.ch, key.typed.is_ascii_uppercase());
                 continue;
             }
-            let outcome = self.offer(&mut word, key.typed);
+            let outcome = offer(self.spec, self.options.method, &mut word, key.typed);
             if outcome != Outcome::Applied {
                 word.push_case(key.ch, key.typed.is_ascii_uppercase());
             }
@@ -379,6 +367,25 @@ impl Engine {
 /// Number of leading characters two strings share.
 fn common_prefix_chars(a: &str, b: &str) -> usize {
     a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count()
+}
+
+/// Offers a key to the method.
+///
+/// The word is only modified when the rule applies; `Outcome::Literal` means
+/// the key is an ordinary letter and the caller decides what to do with it.
+///
+/// This is a free function so that the caller can hand in `&mut self.word`
+/// without borrowing the engine twice.
+fn offer(
+    spec: Option<&'static MethodSpec>,
+    builtin: Method,
+    word: &mut Word,
+    typed: char,
+) -> Outcome {
+    match spec {
+        Some(spec) => spec::interpret(word, typed, spec),
+        None => method::apply(word, typed, builtin),
+    }
 }
 
 #[cfg(test)]
