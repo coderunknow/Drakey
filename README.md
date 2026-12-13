@@ -9,7 +9,8 @@ nothing to install. What exists today is the portable engine plus its test and C
 | Crate | What it does |
 |---|---|
 | `crates/drakey-core` | Telex, Simple Telex, VNI, VIQR; tone placement (old/new style); casing; inline composition; backspace/escape; syllable validation |
-| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / methods` |
+| `crates/drakey-methods` | Reads a method from a TOML file: the four built-in methods ship as data in `data/methods/` |
+| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / method check / methods` |
 | `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) for the future OS adapters |
 
 No external dependencies; the core is `unsafe`-free. Details and honest gaps:
@@ -25,10 +26,15 @@ cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
 cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
 cargo run -p drakey-cli -- bench --iters 20000
 cargo run -p drakey-cli -- validate nghiêng                 # valid
+cargo run -p drakey-cli -- method check data/methods/telex.toml
+cargo run -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
 cargo run -p drakey-cli -- --version
 ```
 
 ## Design in one paragraph
+
+A method is *data*: the same rule interpreter runs the built-in methods and a method that was loaded
+from a TOML file, so a new input method needs a file, not a rebuild.
 
 The engine is a pure function of the raw keys typed for the current word, so backspace is exact (pop a
 key and re-render) and behaviour is replayable in tests. Each keystroke returns either *pass through* or

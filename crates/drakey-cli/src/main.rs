@@ -479,12 +479,11 @@ fn load_method(path: Option<&str>, options: Options) -> Result<Engine, String> {
 /// `drakey method check <file>...`: read a method file and report what is
 /// wrong with it.
 fn cmd_method(args: &[String]) -> ExitCode {
-    let rest = args.get(1..).unwrap_or(&[]);
-    if rest.first().map(String::as_str) != Some("check") {
+    if args.first().map(String::as_str) != Some("check") {
         eprintln!("usage: drakey method check <method.toml>...");
         return ExitCode::FAILURE;
     }
-    let paths = rest.get(1..).unwrap_or(&[]);
+    let paths = args.get(1..).unwrap_or(&[]);
     if paths.is_empty() {
         eprintln!("usage: drakey method check <method.toml>...");
         return ExitCode::FAILURE;

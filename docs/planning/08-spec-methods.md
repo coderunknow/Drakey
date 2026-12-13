@@ -44,9 +44,31 @@ method ([07 §9.1](07-spec-engine.md)).
 
 **Implementation note (2026-12-13).** The rule kinds below are implemented as `drakey_core::spec::Rule`
 (`Tone`, `Shape`, `HornPair`, `Stroke`, `Double`, `Clear`, `Untone`, `Insert`, `Append`) and the four
-built-in methods are `MethodSpec` constants interpreted by `spec::interpret`. Evaluation is ordered —
-first applicable rule wins — which is how Telex `w` falls back from `ươ` to `ă`/`ơ`/`ư` to a literal.
+built-in methods are `MethodSpec` constants interpreted by `spec::interpret`. Evaluation is ordered -
+first applicable rule wins - which is how Telex `w` falls back from `ươ` to `ă`/`ơ`/`ư` to a literal.
 The TOML reader maps this schema onto those variants; the engine needs no further change.
+
+**Implementation note (2026-12-13, later).** `crates/drakey-methods` now reads this schema:
+`drakey_methods::load` turns a file into a `MethodSpec` that the engine runs unchanged. The reader is
+part of the crate (no `toml` dependency), the file format is checked strictly, and the four built-in
+methods ship as data in `data/methods/*.toml`; a test proves that every file describes its built-in
+method exactly and types every transcript row the same way.
+
+What the loader supports today:
+
+| Schema part | State |
+|---|---|
+| `schema`, `id`, `name`, `description`, `language`, `escape_char`, `override` | Implemented |
+| `repeat_cancels` | Accepted, but only `true`: the engine always cancels a repeated modifier |
+| `[[rule]]` with `key`, `kind`, `priority` | Implemented |
+| `tone`, `shape` (incl. `auto`), `text`, `when` | Implemented |
+| `when = { has_vowel, no_letters, tone_present, position, last_vowel_in }` | Implemented, and only these |
+| `when` with `tone_absent`, `shape_absent_for`, `preceded_by`, `rime_in`, `all`/`any`/`not` | **Not** implemented: a file that uses them is rejected with a message, never half-read |
+| Rule kinds beyond §3.1 (`literal`, macros) | Not implemented |
+
+A file is rejected when a field is unknown, when a condition is not supported for its rule kind, when
+two rules for the same key have the same priority, or when the id collides with a built-in method
+without `override = true`. A rule that cannot fire is a warning, not an error.
 
 ```toml
 schema = 1
@@ -232,4 +254,4 @@ the **condition vocabulary** (with tests) — not to add a scripting language to
 | Fuzz: random keys, random methods, no panic, bounded output | Phase 1 |
 | Differential vs recorded UniKey transcripts (per method, ≥ 200 cases) | Phase 1 |
 | Dead-rule/conflict lint on all shipped methods | CI |
-| Custom method load from user dir, invalid files rejected with a message | Phase 2 |
+| Custom method load from user dir, invalid files rejected with a message | Phase 2 (the loader and the rejection are done; the user directory is not) |

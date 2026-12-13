@@ -64,14 +64,14 @@ drakey/
 ├─ Cargo.toml                     # workspace, resolver = "2", edition 2021, MSRV 1.75
 ├─ crates/
 │  ├─ drakey-core/                # ✅ implemented: letter/tone/syllable model, methods, engine
-│  ├─ drakey-methods/             # planned: TOML loader for method files (rules live in core today)
+│  ├─ drakey-methods/             # ✅ implemented: TOML reader + method file loader
 │  ├─ drakey-charset/             # planned: internal model <-> output encodings
 │  ├─ drakey-dict/                # planned: mmap dictionary format, journal (feature-gated)
 │  ├─ drakey-suggest/             # planned: completion/prediction/correction
 │  ├─ drakey-config/              # planned: schema, defaults, migration
 │  ├─ drakey-session/             # planned: adapter-facing orchestration
 │  ├─ drakey-ffi/                 # ✅ implemented: C ABI v1 (cdylib + rlib)
-│  ├─ drakey-cli/                 # ✅ implemented: type/check/bench/validate
+│  ├─ drakey-cli/                 # ✅ implemented: type/check/bench/validate/method
 │  └─ drakey-plugin-{api,host}/   # later (WASM)
 ├─ adapters/
 │  ├─ drakey-windows-tsf/         # cdylib, COM, Rust

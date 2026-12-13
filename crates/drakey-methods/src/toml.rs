@@ -107,7 +107,11 @@ pub struct Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "line {}, column {}: {}", self.line, self.column, self.message)
+        write!(
+            f,
+            "line {}, column {}: {}",
+            self.line, self.column, self.message
+        )
     }
 }
 
@@ -254,11 +258,7 @@ impl<'a> Parser<'a> {
                 let _ = self.bump();
                 let is_array = self.eat('[');
                 self.skip_spaces();
-                let path: Vec<Segment> = self
-                    .key_path()?
-                    .into_iter()
-                    .map(Segment::Key)
-                    .collect();
+                let path: Vec<Segment> = self.key_path()?.into_iter().map(Segment::Key).collect();
                 self.skip_spaces();
                 if is_array {
                     if !self.eat(']') || !self.eat(']') {
@@ -277,7 +277,9 @@ impl<'a> Parser<'a> {
                     current = element;
                 } else {
                     if tables.contains(&path) {
-                        return Err(self.error(format!("table '{}' is defined twice", render(&path))));
+                        return Err(
+                            self.error(format!("table '{}' is defined twice", render(&path)))
+                        );
                     }
                     tables.push(path.clone());
                     current = path;
@@ -668,7 +670,8 @@ fn build_array(entries: &[Entry]) -> Vec<Value> {
         let position = *position;
         let mut group: Vec<&Entry> = vec![entry];
         while let Some(next) = rest.peek() {
-            let same = matches!(next.path.first(), Some(Segment::Index(other)) if *other == position);
+            let same =
+                matches!(next.path.first(), Some(Segment::Index(other)) if *other == position);
             if !same {
                 break;
             }
@@ -700,7 +703,10 @@ mod tests {
     fn reads_a_table_of_scalars() {
         let document = parse("schema = 1\nid = \"telex\"\nrepeat = true\n").expect("document");
         assert_eq!(document.get("schema"), Some(&Value::Integer(1)));
-        assert_eq!(document.get("id"), Some(&Value::String("telex".to_string())));
+        assert_eq!(
+            document.get("id"),
+            Some(&Value::String("telex".to_string()))
+        );
         assert_eq!(document.get("repeat"), Some(&Value::Boolean(true)));
     }
 
@@ -724,13 +730,19 @@ mod tests {
         let first = rules.first().and_then(Value::as_table).expect("first rule");
         assert_eq!(first.get("key"), Some(&Value::String("s".to_string())));
         let second = rules.get(1).and_then(Value::as_table).expect("second rule");
-        assert_eq!(second.get("kind"), Some(&Value::String("shape".to_string())));
+        assert_eq!(
+            second.get("kind"),
+            Some(&Value::String("shape".to_string()))
+        );
     }
 
     #[test]
     fn reads_an_inline_table_and_an_array() {
         let document = parse("when = { has_vowel = true, bases = [\"a\", \"o\"] }\n").expect("doc");
-        let when = document.get("when").and_then(Value::as_table).expect("when");
+        let when = document
+            .get("when")
+            .and_then(Value::as_table)
+            .expect("when");
         assert_eq!(when.get("has_vowel"), Some(&Value::Boolean(true)));
         let bases = when.get("bases").and_then(Value::as_array).expect("bases");
         assert_eq!(bases.len(), 2);
@@ -754,7 +766,10 @@ mod tests {
             document.get("escape"),
             Some(&Value::String("\\".to_string()))
         );
-        assert_eq!(document.get("text"), Some(&Value::String("a\tb".to_string())));
+        assert_eq!(
+            document.get("text"),
+            Some(&Value::String("a\tb".to_string()))
+        );
     }
 
     #[test]
@@ -784,10 +799,6 @@ mod tests {
     #[test]
     fn rejects_trailing_garbage() {
         let error = parse("id = \"a\" oops\n").expect_err("error");
-        assert!(
-            error.message.contains("unexpected"),
-            "{}",
-            error.message
-        );
+        assert!(error.message.contains("unexpected"), "{}", error.message);
     }
 }
