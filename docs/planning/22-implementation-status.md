@@ -38,7 +38,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Transcript tests | 4 suites, 108 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
-| Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
+| Fuzz smoke tests | 2 | 20k deterministic random keys per method, interleaved backspace/Escape/style edits; host stays in sync and edits preserve committed prefix; word stays bounded |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 4 | ABI version, end-to-end typing over the ABI, null-pointer safety |
 | CLI unit tests | 17 | strict JSON grammar/Unicode/range, replay expectation validation, JSON summaries, option and benchmark bounds |
