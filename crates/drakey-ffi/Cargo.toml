@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 drakey-core = { path = "../drakey-core" }
+drakey-session = { path = "../drakey-session" }
 
 # The FFI layer is the one place where `unsafe` is allowed; each block carries
 # a SAFETY comment. Every other lint matches the workspace.
