@@ -33,6 +33,8 @@ int32_t drakey_engine_key(DrakeyEngine *engine, uint32_t codepoint);
 int32_t drakey_engine_backspace(DrakeyEngine *engine);
 int32_t drakey_engine_escape(DrakeyEngine *engine);
 void drakey_engine_reset(DrakeyEngine *engine);
+/* Zero disables composition; nonzero enables it. */
+void drakey_engine_set_enabled(DrakeyEngine *engine, uint8_t enabled);
 uint32_t drakey_engine_before(const DrakeyEngine *engine);
 /* Replacement text: insert after deleting `before` code points (a delta). */
 const char *drakey_engine_text(const DrakeyEngine *engine);

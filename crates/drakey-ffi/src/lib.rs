@@ -218,6 +218,22 @@ pub unsafe extern "C" fn drakey_engine_reset(engine: *mut DrakeyEngine) {
     handle.preview = CString::default();
 }
 
+/// Enables or disables composition on an engine. Zero disables; any nonzero
+/// value enables. Null is a no-op. When disabled, the next key passes through
+/// and closes any pending composition without changing already displayed text.
+///
+/// # Safety
+/// `engine` must be null or a live pointer from [`drakey_engine_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_engine_set_enabled(engine: *mut DrakeyEngine, enabled: u8) {
+    if engine.is_null() {
+        return;
+    }
+    // SAFETY: non-null and, by contract, a live engine handle.
+    let handle = unsafe { &mut *engine };
+    handle.inner.set_enabled(enabled != 0);
+}
+
 /// Number of characters to delete before the caret (0 when pass-through).
 ///
 /// # Safety
@@ -296,6 +312,43 @@ mod tests {
     }
 
     #[test]
+    fn enabled_state_is_controlled_through_the_abi() {
+        let engine = drakey_engine_new(method_id::TELEX, tone_style_id::OLD);
+        assert!(!engine.is_null());
+        for ch in "viee".chars() {
+            // SAFETY: live handle created above.
+            assert_eq!(
+                unsafe { drakey_engine_key(engine, ch as u32) },
+                action_kind::REPLACE
+            );
+        }
+        // SAFETY: live handle created above.
+        unsafe { drakey_engine_set_enabled(engine, 0) };
+        // Disabling closes the open token on the next key and passes that key through.
+        // SAFETY: live handle created above.
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 'j' as u32) },
+            action_kind::PASS_THROUGH
+        );
+        // SAFETY: preview accessor accepts the live handle and returns engine-owned text.
+        let preview_ptr = unsafe { drakey_engine_preview(engine) };
+        assert!(!preview_ptr.is_null());
+        // SAFETY: the non-null pointer is a NUL-terminated string owned by the live handle.
+        let preview = unsafe { CStr::from_ptr(preview_ptr) };
+        assert_eq!(preview.to_str(), Ok(""));
+        // Re-enable and ensure composition transforms again.
+        // SAFETY: live handle created above.
+        unsafe { drakey_engine_set_enabled(engine, 1) };
+        // SAFETY: live handle created above.
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 'a' as u32) },
+            action_kind::REPLACE
+        );
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_engine_free(engine) };
+    }
+
+    #[test]
     fn types_a_word_over_the_abi() {
         let engine = drakey_engine_new(method_id::TELEX, tone_style_id::OLD);
         assert!(!engine.is_null());
@@ -330,6 +383,7 @@ mod tests {
             assert!(drakey_engine_preview(ptr::null()).is_null());
             drakey_engine_free(ptr::null_mut());
             drakey_engine_reset(ptr::null_mut());
+            drakey_engine_set_enabled(ptr::null_mut(), 1);
         }
     }
 }
@@ -345,6 +399,7 @@ mod header_tests {
         "drakey_engine_backspace",
         "drakey_engine_escape",
         "drakey_engine_reset",
+        "drakey_engine_set_enabled",
         "drakey_engine_before",
         "drakey_engine_text",
         "drakey_engine_preview",

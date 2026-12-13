@@ -232,6 +232,7 @@ int32_t drakey_engine_key(DrakeyEngine *engine, uint32_t codepoint);
 int32_t drakey_engine_backspace(DrakeyEngine *engine);
 int32_t drakey_engine_escape(DrakeyEngine *engine);
 void    drakey_engine_reset(DrakeyEngine *engine);
+void    drakey_engine_set_enabled(DrakeyEngine *engine, uint8_t enabled);
 
 uint32_t    drakey_engine_before(const DrakeyEngine *engine);
 const char *drakey_engine_text(const DrakeyEngine *engine);  /* UTF-8, NUL-terminated */
@@ -251,6 +252,9 @@ Rules as implemented:
 - **Null tolerance:** every entry point accepts null and does nothing; this makes adapter bugs
   non-fatal. Engine creation also rejects unknown method or tone-style selectors with null rather than
   silently falling back to Telex/old style.
+- **Runtime policy:** `drakey_engine_set_enabled` lets adapters turn composition off for secure fields
+  or English mode without recreating the handle; when disabled, the next key passes through and closes
+  the pending engine token.
 - **Versioning:** `drakey_abi_version()` is checked at load time; additive fields inside v1 are
   length-prefixed. The richer `DrakeySession`/`DrakeyHost` API with per-app capabilities and JSON
   effects is the planned v1.1, added with the first real adapter (T-109/T-110), not before — it would be

@@ -27,6 +27,12 @@ int main(void) {
     return 4;
   }
 
+  drakey_engine_set_enabled(engine, 0);
+  if (drakey_engine_key(engine, 'a') != DRAKEY_PASS_THROUGH) {
+    drakey_engine_free(engine);
+    return 5;
+  }
+
   drakey_engine_free(engine);
   return 0;
 }
