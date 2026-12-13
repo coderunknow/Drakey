@@ -14,7 +14,7 @@ const USAGE: &str = "\
 drakey — Vietnamese input engine tools
 
 USAGE:
-  drakey type [--method M] [--tone-style S] <keys>
+  drakey type [--method M] [--tone-style S] [--json] <keys>
   drakey check <transcript.tsv>...
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US]
@@ -139,9 +139,32 @@ fn type_into(engine: &mut Engine, keys: &str) -> String {
 }
 
 fn cmd_type(args: &[String]) -> ExitCode {
-    let (options, positional) = parse_options(args);
+    let wants_json = args.iter().any(|arg| arg == "--json");
+    let filtered: Vec<String> = args
+        .iter()
+        .filter(|arg| arg.as_str() != "--json")
+        .cloned()
+        .collect();
+    let (options, positional) = parse_options(&filtered);
     let keys = positional.join(" ");
     let mut engine = Engine::new(options);
+    if wants_json {
+        // NDJSON: one line per key, for adapter debugging and diffing.
+        for ch in keys.chars() {
+            let action = engine.key(ch);
+            let (kind, before, text) = match &action {
+                Action::PassThrough => ("pass", 0, String::new()),
+                Action::Replace { before, text } => ("replace", *before, text.clone()),
+            };
+            println!(
+                "{{\"key\":\"{}\",\"action\":\"{kind}\",\"before\":{before},\"text\":\"{}\",\"word\":\"{}\"}}",
+                json::escape(&ch.to_string()),
+                json::escape(&text),
+                json::escape(&engine.text())
+            );
+        }
+        return ExitCode::SUCCESS;
+    }
     println!("{}", type_into(&mut engine, &keys));
     ExitCode::SUCCESS
 }

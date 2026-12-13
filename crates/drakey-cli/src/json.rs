@@ -265,6 +265,24 @@ pub fn parse(text: &str) -> Result<Json, String> {
     Ok(value)
 }
 
+/// Escape a string for JSON output.
+#[must_use]
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::{parse, Json};
@@ -300,6 +318,11 @@ mod tests {
         assert!(parse("{}x").is_err());
         assert!(parse(r#"{"a":"unterminated}"#).is_err());
         assert!(parse("[] []").is_err());
+    }
+
+    #[test]
+    fn escapes_output() {
+        assert_eq!(super::escape("a\"b\\c"), "a\\\"b\\\\c");
     }
 
     #[test]
