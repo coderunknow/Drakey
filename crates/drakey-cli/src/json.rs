@@ -177,9 +177,13 @@ impl Parser {
             .unwrap_or(&[])
             .iter()
             .collect();
-        text.parse::<f64>()
-            .map(Json::Number)
-            .map_err(|_| format!("invalid number {text:?}"))
+        let number = text
+            .parse::<f64>()
+            .map_err(|_| format!("invalid number {text:?}"))?;
+        if !number.is_finite() {
+            return Err(format!("number out of range {text:?}"));
+        }
+        Ok(Json::Number(number))
     }
 
     fn parse_hex_quad(&mut self) -> Result<u16, String> {
@@ -374,7 +378,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_json_numbers_and_duplicate_keys() {
-        for invalid in ["01", "-", "1.", "1e", "1e+", "{\"x\":1,\"x\":2}"] {
+        for invalid in ["01", "-", "1.", "1e", "1e+", "1e9999", "{\"x\":1,\"x\":2}"] {
             assert!(parse(invalid).is_err(), "accepted {invalid:?}");
         }
         assert_eq!(parse("-0.25e+2"), Ok(Json::Number(-25.0)));
