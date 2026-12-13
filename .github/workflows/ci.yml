@@ -65,18 +65,13 @@ jobs:
           run_check clippy cargo clippy --workspace --all-targets -- -D warnings
           run_check test cargo test --workspace --all-targets
           run_check doc cargo doc --workspace --no-deps
+          run_check cli-check-telex cargo run --quiet -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
+          run_check cli-check-simple cargo run --quiet -p drakey-cli -- check --method simple-telex crates/drakey-core/tests/data/simple-telex.tsv
+          run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
+          run_check cli-check-viqr cargo run --quiet -p drakey-cli -- check --method viqr crates/drakey-core/tests/data/viqr.tsv
+          run_check cli-replay cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+          run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000
           exit "$fail"
-      - name: cli
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
-        run: |
-          cargo run --quiet -p drakey-cli -- check \
-            crates/drakey-core/tests/data/telex.tsv \
-            crates/drakey-core/tests/data/simple-telex.tsv \
-            crates/drakey-core/tests/data/vni.tsv \
-            crates/drakey-core/tests/data/viqr.tsv
-          cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
-          cargo run --quiet -p drakey-cli -- bench --iters 2000
       - name: publish failure details
         if: failure() && github.event_name == 'pull_request'
         shell: bash
