@@ -1,0 +1,18 @@
+[package]
+name = "drakey-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command line tools for the Drakey Vietnamese input engine."
+
+[[bin]]
+name = "drakey"
+path = "src/main.rs"
+
+[dependencies]
+drakey-core = { path = "../drakey-core" }
+
+[lints]
+workspace = true

@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  checks: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -38,26 +39,43 @@ jobs:
       - name: checks
         shell: bash
         run: |
+          report="$RUNNER_TEMP/ci-report.md"
+          : > "$report"
           fail=0
-          report() {
+          run_check() {
             name="$1"; shift
             out=$("$@" 2>&1)
             rc=$?
             if [ "$rc" -ne 0 ]; then
               fail=1
-              echo "FAILED: $name"
-              # Logs are not downloadable outside GitHub; surface the output as
-              # check-run annotations so it can be read through the API.
-              printf '%s\n' "$out" | head -150 | awk -v n="$name" '
-                { gsub(/%/, "%25"); gsub(/\r/, "%0D"); buf = buf $0 "%0A";
-                  if (length(buf) > 900) { print "::error file=ci.txt,line=1,title=" n "::" buf; buf = "" } }
-                END { if (buf != "") print "::error file=ci.txt,line=1,title=" n "::" buf }'
+              echo "FAILED: $name (exit $rc)"
+              {
+                echo "## $name (exit $rc)"
+                echo '```'
+                printf '%s\n' "$out" | head -400
+                echo '```'
+              } >> "$report"
             else
               echo "ok: $name"
             fi
           }
-          report fmt cargo fmt --all -- --check
-          report clippy cargo clippy --workspace --all-targets -- -D warnings
-          report test cargo test --workspace --all-targets
-          report doc cargo doc --workspace --no-deps
+          run_check fmt cargo fmt --all -- --check
+          run_check clippy cargo clippy --workspace --all-targets -- -D warnings
+          run_check test cargo test --workspace --all-targets
+          run_check doc cargo doc --workspace --no-deps
           exit "$fail"
+      - name: publish failure details
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          report="$RUNNER_TEMP/ci-report.md"
+          [ -s "$report" ] || exit 0
+          id=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" --paginate \
+                 --jq '.check_runs[] | select(.name | startswith("test (")) | select(.status != "completed") | .id' | head -1)
+          [ -n "$id" ] || exit 0
+          head -c 60000 "$report" > "$RUNNER_TEMP/ci-report-small.md"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$id" \
+            -F 'output[title]=CI failure details' \
+            -F "output[summary]=@$RUNNER_TEMP/ci-report-small.md"

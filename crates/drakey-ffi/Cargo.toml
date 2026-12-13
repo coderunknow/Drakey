@@ -1,0 +1,27 @@
+[package]
+name = "drakey-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "C ABI v1 for the Drakey engine; used by the platform adapters."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+drakey-core = { path = "../drakey-core" }
+
+# The FFI layer is the one place where `unsafe` is allowed; each block carries
+# a SAFETY comment. Every other lint matches the workspace.
+[lints.rust]
+unsafe_code = "allow"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
