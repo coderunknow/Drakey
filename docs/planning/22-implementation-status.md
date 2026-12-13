@@ -32,7 +32,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 26 | letter/tone tables, tone placement, methods, engine, casing |
+| Unit tests | 27 | letter/tone tables, tone placement, methods, engine, casing |
 | Transcript tests | 4 suites, 47 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
