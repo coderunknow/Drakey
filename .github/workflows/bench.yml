@@ -1,0 +1,84 @@
+name: bench
+
+# Paired A/B benchmark: the same runner measures the frozen baseline commit
+# (bench/baseline.sha) and the candidate commit, interleaved, so drift in the
+# shared runner cannot masquerade as an improvement.
+#
+# The harness (`drakey bench --iters N --json`) must stay byte-compatible
+# between the two trees; `crates/drakey-cli/src/main.rs::cmd_bench` is frozen
+# for that reason. The `checksum` field in the output is a behaviour canary:
+# it must not change unless the engine's rendered text changes on purpose.
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  paired:
+    name: paired A/B (ubuntu, release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          fetch-depth: 0
+
+      - name: read frozen baseline
+        run: echo "BASELINE_REF=$(tr -d '[:space:]' < candidate/bench/baseline.sha)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.BASELINE_REF }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: build both trees
+        run: |
+          cargo build --release --manifest-path baseline/Cargo.toml --bin drakey
+          cargo build --release --manifest-path candidate/Cargo.toml --bin drakey
+
+      - name: run paired benchmark
+        run: |
+          set -euo pipefail
+          iters="${ITERS:-20000}"
+          reps="${REPS:-5}"
+          out=paired.jsonl
+          : > "$out"
+          for i in $(seq 1 "$reps"); do
+            b="$(baseline/target/release/drakey bench --iters "$iters" --json)"
+            c="$(candidate/target/release/drakey bench --iters "$iters" --json)"
+            echo "{\"side\":\"baseline\",\"rep\":$i,\"raw\":$b}" >> "$out"
+            echo "{\"side\":\"candidate\",\"rep\":$i,\"raw\":$c}" >> "$out"
+            echo "baseline  $b"
+            echo "candidate $c"
+          done
+          {
+            echo "### Paired benchmark (ubuntu-latest, release)"
+            echo
+            echo "- baseline: \`${BASELINE_REF}\`"
+            echo "- candidate: \`${GITHUB_SHA}\`"
+            echo "- iterations per run: \`$iters\`, repetitions: \`$reps\` (interleaved)"
+            echo
+            echo '```json'
+            cat "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: upload raw results
+        uses: actions/upload-artifact@v4
+        with:
+          name: paired-bench-${{ github.run_id }}
+          path: paired.jsonl
