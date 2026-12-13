@@ -20,6 +20,7 @@ USAGE:
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
   drakey methods
+  drakey --version | --help
 
 METHODS: telex, simple-telex, vni, viqr
 STYLES:  old, new
@@ -52,8 +53,12 @@ fn main() -> ExitCode {
             }
             ExitCode::SUCCESS
         }
+        "-V" | "--version" | "version" => {
+            println!("drakey {}", drakey_core::version());
+            ExitCode::SUCCESS
+        }
         "-h" | "--help" | "help" => {
-            println!("{USAGE}");
+            println!("drakey {}\n\n{USAGE}", drakey_core::version());
             ExitCode::SUCCESS
         }
         other => {
