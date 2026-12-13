@@ -1,5 +1,9 @@
 //! Host simulation shared by integration tests.
 
+// Each integration test binary compiles this module separately, so not every
+// helper is used everywhere.
+#![allow(dead_code)]
+
 use drakey_core::{Action, Engine, Options};
 
 /// Minimal text buffer that applies engine actions the way a real adapter

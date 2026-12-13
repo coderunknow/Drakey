@@ -32,7 +32,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
     };
-    let rest = &args[1..];
+    let rest = args.get(1..).unwrap_or(&[]);
     match command {
         "type" => cmd_type(rest),
         "check" => cmd_check(rest),

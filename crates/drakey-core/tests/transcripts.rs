@@ -10,6 +10,7 @@ use drakey_core::{Method, Options};
 
 fn run(name: &str, data: &str, method: Method) {
     let mut checked = 0usize;
+    let mut malformed = 0usize;
     for (index, raw_line) in data.lines().enumerate() {
         let line = raw_line.trim_end();
         if line.is_empty() || line.starts_with('#') {
@@ -18,7 +19,9 @@ fn run(name: &str, data: &str, method: Method) {
         let mut fields = line.split('\t');
         let Some(keys) = fields.next() else { continue };
         let Some(expected) = fields.next() else {
-            panic!("{name}:{}: missing expected column", index + 1);
+            eprintln!("{name}:{}: missing expected column", index + 1);
+            malformed += 1;
+            continue;
         };
         let mut host = Host::new(Options {
             method,
@@ -28,6 +31,7 @@ fn run(name: &str, data: &str, method: Method) {
         assert_eq!(host.buffer, expected, "{name}:{}: keys={keys:?}", index + 1);
         checked += 1;
     }
+    assert_eq!(malformed, 0, "{name}: malformed rows");
     assert!(checked >= 10, "{name}: too few transcript rows ({checked})");
 }
 
