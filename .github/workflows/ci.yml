@@ -66,15 +66,14 @@ jobs:
           run_check doc cargo doc --workspace --no-deps
           exit "$fail"
       - name: publish failure details
-        if: failure()
+        if: failure() && github.event_name == 'pull_request'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           report="$RUNNER_TEMP/ci-report.md"
           [ -s "$report" ] || exit 0
-          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --json number --jq '.[0].number' 2>/dev/null)
-          [ -n "$pr" ] || exit 0
           {
             echo "### CI failure: ${{ matrix.os }}"
             echo
@@ -82,4 +81,5 @@ jobs:
             echo
             cat "$report"
           } > "$RUNNER_TEMP/comment.md"
-          gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.json"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"
