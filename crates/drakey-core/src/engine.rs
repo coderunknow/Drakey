@@ -53,13 +53,24 @@ impl Action {
     }
 }
 
+/// One key in the pending word.
+///
+/// `literal` records whether the key was consumed as a modifier. Modifiers are
+/// stored lowercased and never influence capitalisation; literal letters keep
+/// the case the user typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Key {
+    ch: char,
+    literal: bool,
+}
+
 /// Composition state for one text field.
 ///
 /// The engine is not `Sync` by design: one instance per focused field, owned by
 /// the adapter's UI thread (documented in `05-architecture.md` §9).
 #[derive(Debug, Clone, Default)]
 pub struct Engine {
-    raw: Vec<char>,
+    raw: Vec<Key>,
     shown: String,
     options: Options,
 }
@@ -97,10 +108,10 @@ impl Engine {
         !self.raw.is_empty()
     }
 
-    /// Raw keys typed for the pending word (as typed, original case).
+    /// Raw keys typed for the pending word, modifiers included.
     #[must_use]
-    pub fn raw_keys(&self) -> &[char] {
-        &self.raw
+    pub fn raw_keys(&self) -> String {
+        self.raw.iter().map(|key| key.ch).collect()
     }
 
     /// Current rendering of the pending word.
@@ -116,24 +127,27 @@ impl Engine {
             return Action::PassThrough;
         }
         if ch.is_ascii_alphabetic() {
-            // Modifiers are stored lowercased so they cannot influence the
-            // capitalisation of the rendered word; literal letters keep the
-            // user's case.
             let mut word = self.build();
-            let outcome = method::apply(&mut word, ch, self.options.method);
-            let stored = if outcome == Outcome::Applied {
-                ch.to_ascii_lowercase()
+            let applied = method::apply(&mut word, ch, self.options.method) == Outcome::Applied;
+            let key = if applied {
+                Key {
+                    ch: ch.to_ascii_lowercase(),
+                    literal: false,
+                }
             } else {
-                ch
+                Key { ch, literal: true }
             };
-            self.raw.push(stored);
+            self.raw.push(key);
             return self.emit();
         }
         // Non-letter keys may still be method modifiers (digits in VNI,
         // punctuation in VIQR).
         let mut word = self.build();
         if method::apply(&mut word, ch, self.options.method) == Outcome::Applied {
-            self.raw.push(ch);
+            self.raw.push(Key {
+                ch,
+                literal: false,
+            });
             return self.emit();
         }
         // Anything else ends the word; the host inserts the character itself.
@@ -162,7 +176,11 @@ impl Engine {
         if self.raw.is_empty() {
             return Action::PassThrough;
         }
-        let literal: String = self.raw.iter().map(|c| c.to_ascii_lowercase()).collect();
+        let literal: String = self
+            .raw
+            .iter()
+            .map(|key| key.ch.to_ascii_lowercase())
+            .collect();
         let before = self.shown.chars().count();
         self.raw.clear();
         self.shown.clear();
@@ -185,11 +203,11 @@ impl Engine {
     /// Replay the raw history into a word. Pure and order-preserving.
     fn build(&self) -> Word {
         let mut word = Word::new();
-        for ch in &self.raw {
-            if method::apply(&mut word, *ch, self.options.method) == Outcome::Literal
-                && ch.is_ascii_alphabetic()
+        for key in &self.raw {
+            if method::apply(&mut word, key.ch, self.options.method) == Outcome::Literal
+                && key.ch.is_ascii_alphabetic()
             {
-                word.push(ch.to_ascii_lowercase());
+                word.push(key.ch.to_ascii_lowercase());
             }
         }
         word
@@ -227,11 +245,11 @@ fn common_prefix_chars(a: &str, b: &str) -> usize {
 /// first letter capitalised → capitalise the first rendered character;
 /// otherwise leave it alone. Vietnamese uppercase is character-wise, so this is
 /// safe across the repertoire.
-fn apply_case(raw: &[char], text: String) -> String {
+fn apply_case(raw: &[Key], text: String) -> String {
     let letters: Vec<char> = raw
         .iter()
-        .copied()
-        .filter(|c| c.is_ascii_alphabetic())
+        .filter(|key| key.literal && key.ch.is_ascii_alphabetic())
+        .map(|key| key.ch)
         .collect();
     let upper = letters.iter().filter(|c| c.is_ascii_uppercase()).count();
     if upper == 0 {
