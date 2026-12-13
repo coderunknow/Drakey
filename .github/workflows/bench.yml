@@ -130,14 +130,18 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          number="$(gh pr list --head "$BRANCH" --json number --jq '.[0].number // empty')"
+          # The workspace root holds two checkouts and is not a git
+          # repository, so the repository is named explicitly: `gh pr list`
+          # cannot infer it from the working directory.
+          number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
+            --state all --json number --jq '.[0].number // empty')"
           if [ -z "$number" ]; then
             echo "no pull request for $BRANCH; skipping comment"
             exit 0
           fi
           body="$(printf '<!-- drakey-bench -->\n### Paired benchmark\n\n```\n%s\n```\n' "$(cat summary.txt)")"
           existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" --paginate \
-            --jq '[.[] | select(.body | contains("<!-- drakey-bench -->"))] | .[0].id // empty')"
+            --jq '.[] | select(.body | contains("<!-- drakey-bench -->")) | .id' | head -n 1)"
           if [ -n "$existing" ]; then
             gh api "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --method PATCH \
               -f body="$body" > /dev/null

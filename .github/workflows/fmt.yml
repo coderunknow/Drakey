@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           body="$(printf '<!-- drakey-fmt -->\n`cargo fmt --all` would change this branch. Apply the patch below and push the result.\n\n```diff\n%s\n```\n' "$(cat fmt.patch)")"
           existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
-            --jq '[.[] | select(.body | contains("<!-- drakey-fmt -->"))] | .[0].id // empty')"
+            --jq '.[] | select(.body | contains("<!-- drakey-fmt -->")) | .id' | head -n 1)"
           if [ -n "$existing" ]; then
             gh api "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --method PATCH \
               -f body="$body" > /dev/null
