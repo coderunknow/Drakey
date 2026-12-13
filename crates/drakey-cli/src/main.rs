@@ -408,7 +408,13 @@ fn cmd_bench(args: &[String]) -> ExitCode {
     if as_json {
         println!(
             "{}",
-            bench_json(options.method.id(), keys, total_ms, [p50, p90, p99, max], checksum)
+            bench_json(
+                options.method.id(),
+                keys,
+                total_ms,
+                [p50, p90, p99, max],
+                checksum
+            )
         );
     } else {
         println!("keys: {keys}");
@@ -448,7 +454,7 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{describe, percentile, type_into};
+    use super::{bench_json, describe, percentile, type_into};
     use drakey_core::{Action, Engine, Options};
 
     #[test]
