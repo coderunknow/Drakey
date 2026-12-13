@@ -227,17 +227,28 @@ operation MUST be refused (no blind deletion).
 | `toans` | `toán` |
 | `TOANS` | `TOÁN` |
 | `Toans` | `Toán` |
-| `tOans` | `Toán` (first-letter capitalisation wins; document) |
-| mixed internal caps (`tOAnS`) | follow the base letters' case per position; never invent case |
+| `tOans` | `tOán` (per position) |
+| mixed internal caps (`tOAnS`) | `tOÁn` (per position; never invent case) |
 
 Rules:
 
 1. The **case of the base letter** determines the case of the composed letter (`đ`, `Đ`, `ư`, `Ư`).
-2. A token is `Titlecase` if its first alphabetic character is uppercase and the rest are lowercase;
-   `Uppercase` if at least two alphabetic characters and all are uppercase.
+2. The case lives on the **letter**, not on the word: every letter keeps the case it was typed in.
+   The word is never re-cased as a whole, so no capital is invented (`tOans` is `tOán`, not `Toán`)
+   and none is silently dropped (`bS` is `bS`, not `bs`).
 3. Tone/shape marks carry no case of their own.
-4. Caps Lock is applied by the adapter before the engine sees `ch`; if the adapter cannot, it sets
+4. The **stroke** is the only rule that creates a letter (`d` → `đ`); its case is the case of the
+   base letter *or* of the key that created it, whichever is uppercase (`dD` is `Đ`).
+5. A **modifier** never changes the case of the letter it modifies (`aS` is `á`, not `Á`).
+6. Caps Lock is applied by the adapter before the engine sees `ch`; if the adapter cannot, it sets
    `mods.caps` and the engine uppercases.
+
+> **Resolution (2026-12-13).** The first draft of this table contradicted itself: it required
+> `tOans` → `Toán` (first-letter capitalisation wins) *and* `tOAnS` → follow the base letters' case
+> per position. The implemented model is the second one, because "never invent case" is the only
+> rule that never rewrites a letter the user typed. The mixed-case row was therefore wrong, not the
+> implementation. No UniKey transcript covers mixed-case words yet, so the row stays provisional in
+> [22 §3](22-implementation-status.md).
 
 ---
 

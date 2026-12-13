@@ -62,8 +62,16 @@ jobs:
                 echo '```'
               } >> "$report"
               # Annotations are visible without opening the runner log, which
-              # keeps a red build actionable from any client.
-              summary="$(printf '%s\n' "$out" | head -40 | tr '\n' '\036' | sed 's/%/%25/g; s/\036/%0A/g')"
+              # keeps a red build actionable from any client. The head and the
+              # tail are the parts that matter: the first error and the test
+              # summary.
+              summary="$(
+                {
+                  printf '%s\n' "$out" | head -12
+                  echo "--- tail ---"
+                  printf '%s\n' "$out" | tail -60
+                } | awk '{ gsub(/%/, "%25"); printf "%s%%0A", $0 }'
+              )"
               echo "::error title=$name (exit $rc)::$summary"
             else
               echo "ok: $name"
@@ -110,5 +118,8 @@ jobs:
               echo '```'
             fi
           } > "$RUNNER_TEMP/comment.md"
-          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.json"
+          # GitHub rejects a comment body above ~64 KiB, so the report is
+          # capped; the full log stays in the runner.
+          head -c 60000 "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.trimmed"
+          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.trimmed" > "$RUNNER_TEMP/comment.json"
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"
