@@ -13,9 +13,11 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 |---|---|---|
 | `crates/drakey-core` | Letter/tone model, syllable model, tone placement, methods as rule data (`spec`), one rule interpreter, composition engine, validation | Implemented, tested |
 | `crates/drakey-methods` | Method files: a dependency-free TOML reader (`toml`) and the method schema loader (`load`) | Implemented, tested |
-| `crates/drakey-cli` | `drakey type [--json] / check / replay / bench [--json] / validate / method check / methods` + JSON reader | Implemented, exercised by CI |
-| `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`), panic-safe, null-tolerant | Implemented, tested |
+| `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
+| `crates/drakey-cli` | `drakey type [--json] / check / replay / bench [--json] / validate / method check / apps / methods` + JSON reader | Implemented, exercised by CI |
+| `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
+| `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
 | `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and an MSRV gate on Ubuntu/Windows/macOS | Implemented |
 
 Dependency count: **zero** external crates. The core is `std`-only and `#![forbid(unsafe_code)]`; the FFI
@@ -34,21 +36,29 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 - A `MethodSpec` owns its rules, so a method can be built at run time: `drakey-methods` reads
   `data/methods/*.toml` and `Engine::from_spec` runs the result with no change to the engine. The escape
   character is part of the spec, not a special case for VIQR.
+- `drakey_session::Session` is what an adapter drives: `key()`, `backspace()`, `escape()`, `event()` and
+  the policy setters. It returns `Outcome { consumed, effects, status }` with the effects
+  `Replace`, `Preedit` and `CommitPreedit`.
+- The session refuses to compose in a secure field, chooses inline or preedit from the host
+  capabilities and the application list, and **checks the text around the caret before it deletes
+  anything**: if the host rewrote the text, the token is dropped instead of applied to the wrong
+  place.
 
 ### Test inventory
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 69 | letter/tone tables, tone placement, methods, engine, casing (46), TOML reader and loader (23) |
+| Unit tests | 87 | letter/tone tables, tone placement, methods, engine, casing (46), TOML reader and loader (23), session (10), CLI (8) |
 | Transcript tests | 4 suites, 117 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
+| Session tests | 16 | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, a host simulation |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
-| FFI tests | 4 | ABI version, end-to-end typing over the ABI, null-pointer safety |
+| FFI tests | 8 | ABI version, typing over the ABI, the session over the ABI, null-pointer safety |
 | CLI unit tests | 8 | JSON reader, effect normalisation, percentiles |
-| CLI integration (CI) | 10 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `--version`, `method check`, `type --method-file` |
+| CLI integration (CI) | 12 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `--version`, `method check`, `type --method-file`, `apps` |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
@@ -63,7 +73,7 @@ is no platform adapter yet.
 | Windows TSF adapter (T-110/T-111) | Not started | Needs a Windows machine for COM/TSF work and on-device evidence; cannot be validated in this sandbox |
 | macOS IMK shell (T-112) | Not started | Same |
 | Fcitx 5 / IBus engines (T-113/T-114) | Not started | Same |
-| `drakey-session` (capabilities, secure fields) | Not started | Follows the first adapter |
+| `drakey-session` (capabilities, secure fields) | Done: the crate exists, the policy is implemented and the C ABI exposes it | The per-app *method* selection and the profile system still need `drakey-config` |
 | Method files as TOML data (T-104) | Done for the shipped methods: `drakey-methods` reads a file, checks it and builds a `MethodSpec`; `data/methods/*.toml` describes the four built-ins | The schema covers the rule kinds the engine has; the condition vocabulary is smaller than [08 §3.2](08-spec-methods.md) and rejects what it cannot express |
 | `drakey-config` (profiles, per-app) | Not started | Next increment after the loader |
 | Dictionary / learning / suggestions | Not started | Post-1.0 (ADR-0008) |
@@ -80,7 +90,7 @@ is no platform adapter yet.
 | Methods are TOML data from day one (ADR-0006) | Methods **are** rule lists (`spec::Rule`) interpreted by one engine. The lists exist twice: as Rust constants (`Method::spec()`) and as data files (`data/methods/*.toml`); a test proves the two are equal | Keeps Phase 1 dependency-free. `Method::spec()` and `Engine::from_spec()` are the seam: the loader only has to build a `MethodSpec`, not change the engine |
 | The `toml` crate for method files | A dependency-free reader for the subset the schema needs | The workspace policy is zero external crates ([06 §4](06-rust-stack-and-licenses.md)); a method file must never be able to pull code in, and the reader is ~600 lines with its own tests |
 | `serde`/`toml`/`unicode-normalization` in v1 | Not needed yet | Zero-copy composition table makes normalization unnecessary for NFC output; revisit when the config/method loaders land |
-| C ABI with `DrakeySession`/`DrakeyHost` and JSON effects | Simpler engine-scoped ABI returning engine-owned UTF-8 | No adapter exists yet; the session layer arrives with the first adapter (T-109/T-110). The header is versioned, so this is an additive change |
+| C ABI with `DrakeySession`/`DrakeyHost` and JSON effects | The engine *and* the session are exposed, returning engine-owned UTF-8; no JSON | No adapter exists yet, so the effect set is kept small: the session emits one effect per key. The header is versioned and the change is additive, so `drakey_abi_version()` stays 1 |
 | Slack/UniKey behavioural oracle before committing semantics | Not yet recorded | Requires a Windows/macOS machine and native input capture; the engine documents provisional repeat/backspace policies instead |
 
 **Provisional semantics — do not ship as "matches UniKey":**
@@ -106,6 +116,7 @@ cargo run -p drakey-cli -- type --method telex vieejt     # → việt
 cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
 cargo run -p drakey-cli -- method check data/methods/telex.toml
 cargo run -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
+cargo run -p drakey-cli -- apps data/apps/preedit.toml
 cargo run -p drakey-cli -- bench
 cargo run -p drakey-cli -- validate việt                  # → valid
 ```
@@ -113,7 +124,7 @@ cargo run -p drakey-cli -- validate việt                  # → valid
 CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
 CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`,
-`--version`, `method check`, `type --method-file`) and an MSRV check on
+`--version`, `method check`, `type --method-file`, `apps`) and an MSRV check on
 Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run recorded in
 [`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md).
 
@@ -140,7 +151,7 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 
 1. `T-104b` widen the condition vocabulary of the method schema to the whole of
    [08 §3.2](08-spec-methods.md), so a method file can express what the engine can do.
-2. `T-109` `drakey-session`: capabilities, secure-field suppression, per-app policy.
+2. `T-109b` `drakey-config`: profiles, per-app method selection and the user method directory.
 3. `T-110` Windows TSF walking skeleton (needs hardware; the largest remaining unknown).
 4. `T-116` differential harness against `bamboo-core` (dev-dependency) plus the recording tool.
 5. `T-006` corpus generator: full syllable inventory from the letter model, not hand lists.

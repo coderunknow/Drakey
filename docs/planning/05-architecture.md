@@ -69,7 +69,7 @@ drakey/
 │  ├─ drakey-dict/                # planned: mmap dictionary format, journal (feature-gated)
 │  ├─ drakey-suggest/             # planned: completion/prediction/correction
 │  ├─ drakey-config/              # planned: schema, defaults, migration
-│  ├─ drakey-session/             # planned: adapter-facing orchestration
+│  ├─ drakey-session/             # ✅ implemented: capabilities, secure fields, inline/preedit
 │  ├─ drakey-ffi/                 # ✅ implemented: C ABI v1 (cdylib + rlib)
 │  ├─ drakey-cli/                 # ✅ implemented: type/check/bench/validate/method
 │  └─ drakey-plugin-{api,host}/   # later (WASM)

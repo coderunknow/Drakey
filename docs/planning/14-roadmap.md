@@ -16,7 +16,7 @@ one concern, tests included, docs updated.
 
 | Task | State | Evidence |
 |---|---|---|
-| T-002 workspace + lints (partial: 4 of 9 crates) | ✅ | `Cargo.toml`, `clippy.toml`, `crates/*` |
+| T-002 workspace + lints (partial: 5 of 9 crates) | ✅ | `Cargo.toml`, `clippy.toml`, `crates/*` |
 | T-003 CI matrix (Ubuntu/Windows/macOS; fmt, clippy, test, doc, MSRV, CLI) | ✅ (cargo-deny/audit deferred until a dependency exists) | `.github/workflows/ci.yml` |
 | T-004 CLI replay tool | ✅ | `drakey-cli type/check/bench/validate` |
 | T-005 golden transcripts (47 rows across 4 methods) | ✅ (below the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
@@ -30,7 +30,7 @@ one concern, tests included, docs updated.
 | T-108 backspace/escape/repeat (provisional policies) | ✅ | `engine.rs` tests |
 | T-115 fuzz harness | ⚠️ property tests only, no `cargo-fuzz` in CI | `tests/properties.rs` |
 | T-104 TOML method loader | ✅ (schema subset; the condition vocabulary is narrower than the plan) | `crates/drakey-methods`, `data/methods/*.toml` |
-| T-109 session/capabilities | ❌ | — |
+| T-109 session/capabilities | ✅ (crate, policy and C ABI; profiles and per-app methods are T-109b) | `crates/drakey-session`, `crates/drakey-ffi` |
 | T-110…T-114 platform skeletons | ❌ hardware-bound | — |
 | T-116/T-117 oracle + evidence | ❌ hardware-bound | — |
 

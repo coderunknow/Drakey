@@ -10,8 +10,9 @@ nothing to install. What exists today is the portable engine plus its test and C
 |---|---|
 | `crates/drakey-core` | Telex, Simple Telex, VNI, VIQR; tone placement (old/new style); casing; inline composition; backspace/escape; syllable validation |
 | `crates/drakey-methods` | Reads a method from a TOML file: the four built-in methods ship as data in `data/methods/` |
-| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / method check / methods` |
-| `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) for the future OS adapters |
+| `crates/drakey-session` | What an adapter drives: host capabilities, secure fields, inline or preedit, and a guard against deleting text the host rewrote |
+| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / method check / apps / methods` |
+| `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) with the engine and the session, for the future OS adapters |
 
 No external dependencies; the core is `unsafe`-free. Details and honest gaps:
 [`docs/planning/22-implementation-status.md`](docs/planning/22-implementation-status.md).
@@ -27,6 +28,7 @@ cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
 cargo run -p drakey-cli -- bench --iters 20000
 cargo run -p drakey-cli -- validate nghiêng                 # valid
 cargo run -p drakey-cli -- method check data/methods/telex.toml
+cargo run -p drakey-cli -- apps data/apps/preedit.toml
 cargo run -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
 cargo run -p drakey-cli -- --version
 ```

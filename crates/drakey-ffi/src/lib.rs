@@ -293,7 +293,6 @@ pub unsafe extern "C" fn drakey_engine_preview(engine: *const DrakeyEngine) -> *
     unsafe { (*engine).preview.as_ptr() }
 }
 
-
 // ---------------------------------------------------------------------------
 // Session ABI
 // ---------------------------------------------------------------------------
@@ -583,9 +582,15 @@ pub unsafe extern "C" fn drakey_session_surrounding_text(
         None
     } else {
         // SAFETY: the caller promises a NUL-terminated string.
-        Some(unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned())
+        Some(
+            unsafe { CStr::from_ptr(text) }
+                .to_string_lossy()
+                .into_owned(),
+        )
     };
-    handle.inner.event(SessionEvent::SurroundingText(surrounding));
+    handle
+        .inner
+        .event(SessionEvent::SurroundingText(surrounding));
 }
 
 /// Tells the session that the application changed the text around the caret.
@@ -620,7 +625,11 @@ pub unsafe extern "C" fn drakey_session_focus_in(session: *mut DrakeySession, ap
         None
     } else {
         // SAFETY: the caller promises a NUL-terminated string.
-        Some(unsafe { CStr::from_ptr(app) }.to_string_lossy().into_owned())
+        Some(
+            unsafe { CStr::from_ptr(app) }
+                .to_string_lossy()
+                .into_owned(),
+        )
     };
     handle.inner.event(SessionEvent::FocusIn { app });
 }
