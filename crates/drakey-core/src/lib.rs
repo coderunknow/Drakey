@@ -13,12 +13,14 @@
 pub mod engine;
 pub mod letter;
 pub mod method;
+pub mod spec;
 pub mod syllable;
 pub mod tone;
 
 pub use engine::{Action, Engine, Options};
 pub use letter::{compose, decompose, is_vowel_base, Letter, Shape};
 pub use method::Method;
+pub use spec::{MethodSpec, Rule};
 pub use syllable::{ToneStyle, Word};
 pub use tone::Tone;
 

@@ -5,6 +5,7 @@
 //! engine can never drift from what the user typed.
 
 use crate::method::{self, Method, Outcome};
+use crate::spec::{self, MethodSpec};
 use crate::syllable::{ToneStyle, Word};
 
 /// Runtime options.
@@ -80,6 +81,8 @@ pub struct Engine {
     raw: Vec<Key>,
     shown: String,
     options: Options,
+    /// When set, rules come from data instead of the compiled-in method.
+    spec: Option<&'static MethodSpec>,
     /// A `\` was typed in VIQR and the next key must be literal.
     pending_escape: bool,
 }
@@ -92,7 +95,40 @@ impl Engine {
             raw: Vec::new(),
             shown: String::new(),
             options,
+            spec: None,
             pending_escape: false,
+        }
+    }
+
+    /// Create an engine whose rules come from `spec` (methods as data).
+    ///
+    /// The built-in methods are available as [`Method::spec`]; the TOML loader
+    /// will pass a leaked or `'static` [`MethodSpec`] here.
+    #[must_use]
+    pub fn from_spec(spec: &'static MethodSpec, tone_style: ToneStyle) -> Self {
+        Engine {
+            raw: Vec::new(),
+            shown: String::new(),
+            options: Options {
+                tone_style,
+                ..Options::default()
+            },
+            spec: Some(spec),
+            pending_escape: false,
+        }
+    }
+
+    fn is_viqr(&self) -> bool {
+        match self.spec {
+            Some(spec) => spec.id == Method::Viqr.id(),
+            None => self.options.method == Method::Viqr,
+        }
+    }
+
+    fn apply_key(&self, word: &mut Word, ch: char) -> Outcome {
+        match self.spec {
+            Some(spec) => spec::interpret(word, ch, spec),
+            None => method::apply(word, ch, self.options.method),
         }
     }
 
@@ -146,14 +182,14 @@ impl Engine {
             self.close();
             return Action::PassThrough;
         }
-        if self.options.method == Method::Viqr && ch == '\\' && self.pending_escape {
+        if self.is_viqr() && ch == '\\' && self.pending_escape {
             // A doubled escape char types one literal backslash, which is
             // punctuation: the word ends, as for any other literal.
             self.pending_escape = false;
             self.close();
             return Action::PassThrough;
         }
-        if self.options.method == Method::Viqr && ch == '\\' {
+        if self.is_viqr() && ch == '\\' {
             self.pending_escape = true;
             // Nothing visible changes yet, so the emitted edit is empty and
             // hosts treat it as a no-op.
@@ -172,7 +208,7 @@ impl Engine {
         }
         if ch.is_ascii_alphabetic() {
             let mut word = self.build();
-            let applied = method::apply(&mut word, ch, self.options.method) == Outcome::Applied;
+            let applied = self.apply_key(&mut word, ch) == Outcome::Applied;
             let key = Key {
                 ch: ch.to_ascii_lowercase(),
                 typed: ch,
@@ -185,7 +221,7 @@ impl Engine {
         // Non-letter keys may still be method modifiers (digits in VNI,
         // punctuation in VIQR).
         let mut word = self.build();
-        if method::apply(&mut word, ch, self.options.method) == Outcome::Applied {
+        if self.apply_key(&mut word, ch) == Outcome::Applied {
             self.raw.push(Key {
                 ch,
                 typed: ch,
@@ -251,7 +287,7 @@ impl Engine {
                 word.push(key.ch);
                 continue;
             }
-            if method::apply(&mut word, key.ch, self.options.method) == Outcome::Literal
+            if self.apply_key(&mut word, key.ch) == Outcome::Literal
                 && key.ch.is_ascii_alphabetic()
             {
                 word.push(key.ch.to_ascii_lowercase());

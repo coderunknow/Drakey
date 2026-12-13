@@ -72,7 +72,7 @@ pub fn apply(word: &mut Word, ch: char, method: Method) -> Outcome {
     }
 }
 
-fn set_tone(word: &mut Word, tone: Tone) -> Outcome {
+pub(crate) fn set_tone(word: &mut Word, tone: Tone) -> Outcome {
     if !word.has_vowel() {
         return Outcome::Literal;
     }
@@ -86,7 +86,7 @@ fn set_tone(word: &mut Word, tone: Tone) -> Outcome {
     Outcome::Applied
 }
 
-fn set_shape_at(word: &mut Word, index: usize, shape: Shape) -> Outcome {
+pub(crate) fn set_shape_at(word: &mut Word, index: usize, shape: Shape) -> Outcome {
     let current = match word.letter(index) {
         Some(letter) => letter.shape,
         None => return Outcome::Literal,
@@ -106,7 +106,7 @@ fn set_shape_at(word: &mut Word, index: usize, shape: Shape) -> Outcome {
 }
 
 /// Shape the rightmost vowel whose base is in `bases`.
-fn shape_last(word: &mut Word, bases: &[char], shape: Shape) -> Outcome {
+pub(crate) fn shape_last(word: &mut Word, bases: &[char], shape: Shape) -> Outcome {
     match word.last_vowel_of(bases) {
         Some(index) => set_shape_at(word, index, shape),
         None => Outcome::Literal,
@@ -115,7 +115,7 @@ fn shape_last(word: &mut Word, bases: &[char], shape: Shape) -> Outcome {
 
 /// `uo` + horn ⇒ `ươ`; this is the one case where a single key shapes two
 /// letters, and it is required for very common words (`được`, `người`).
-fn horn_pair(word: &mut Word) -> Option<Outcome> {
+pub(crate) fn horn_pair(word: &mut Word) -> Option<Outcome> {
     let len = word.len();
     if len < 2 {
         return None;
@@ -142,7 +142,7 @@ fn horn_pair(word: &mut Word) -> Option<Outcome> {
     Some(Outcome::Applied)
 }
 
-fn stroke_d(word: &mut Word) -> Outcome {
+pub(crate) fn stroke_d(word: &mut Word) -> Outcome {
     let len = word.len();
     if len == 0 {
         return Outcome::Literal;
@@ -154,7 +154,7 @@ fn stroke_d(word: &mut Word) -> Outcome {
     }
 }
 
-fn remove_tone(word: &mut Word) -> Outcome {
+pub(crate) fn remove_tone(word: &mut Word) -> Outcome {
     if word.tone() == Tone::None {
         Outcome::Literal
     } else {
@@ -163,7 +163,7 @@ fn remove_tone(word: &mut Word) -> Outcome {
     }
 }
 
-fn remove_all(word: &mut Word) -> Outcome {
+pub(crate) fn remove_all(word: &mut Word) -> Outcome {
     if word.has_diacritics() {
         word.clear_diacritics();
         Outcome::Applied
@@ -173,7 +173,7 @@ fn remove_all(word: &mut Word) -> Outcome {
 }
 
 /// `aa`/`ee`/`oo` ⇒ circumflex; repeating removes it.
-fn double_vowel(word: &mut Word, base: char) -> Outcome {
+pub(crate) fn double_vowel(word: &mut Word, base: char) -> Outcome {
     let len = word.len();
     if len == 0 {
         return Outcome::Literal;
@@ -207,7 +207,7 @@ fn telex(word: &mut Word, ch: char, simple: bool) -> Outcome {
     }
 }
 
-fn push_pair(word: &mut Word, base: char, shape: Shape) -> Outcome {
+pub(crate) fn push_pair(word: &mut Word, base: char, shape: Shape) -> Outcome {
     if word.push_shaped(base, shape) {
         Outcome::Applied
     } else {
