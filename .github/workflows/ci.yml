@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   checks: write
   pull-requests: write
   issues: write
@@ -121,20 +122,36 @@ jobs:
     env:
       CARGO_TERM_COLOR: never
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      FROZEN_BASELINE_SHA: 20676f9c334090794876e6dd30a4caa4b7bbdaf4
     steps:
-      - name: Resolve frozen pre-change baseline
+      - name: Resolve immediately preceding green baseline
         id: baseline
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
-          baseline=20676f9c334090794876e6dd30a4caa4b7bbdaf4
-          echo "baseline_sha=$baseline" >> "$GITHUB_OUTPUT"
-          echo "Using frozen pre-change baseline $baseline for candidate $CANDIDATE_SHA"
-      - name: Check out frozen baseline
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=$SOURCE_BRANCH&per_page=100" \
+            --jq '.workflow_runs[] | select(.conclusion == "success") | .head_sha' \
+            | grep -v "^$CANDIDATE_SHA$" | head -n 1 || true)
+          if [ -z "$previous" ]; then
+            previous=$FROZEN_BASELINE_SHA
+          fi
+          echo "previous_sha=$previous" >> "$GITHUB_OUTPUT"
+          echo "Frozen baseline: $FROZEN_BASELINE_SHA; immediately preceding green baseline: $previous; candidate: $CANDIDATE_SHA"
+      - name: Check out frozen pre-change baseline
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.baseline.outputs.baseline_sha }}
-          path: baseline
+          ref: ${{ env.FROZEN_BASELINE_SHA }}
+          path: baseline-frozen
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out immediately preceding baseline
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.baseline.outputs.previous_sha }}
+          path: baseline-previous
           fetch-depth: 0
           persist-credentials: false
       - name: Check out candidate
@@ -144,28 +161,44 @@ jobs:
           path: candidate
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Record toolchain and run interleaved benchmarks
+      - name: Record toolchain and run paired benchmarks
         shell: bash
         env:
-          BASELINE_SHA: ${{ steps.baseline.outputs.baseline_sha }}
+          PREVIOUS_SHA: ${{ steps.baseline.outputs.previous_sha }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/bench-results"
           {
-            echo "baseline_sha=$BASELINE_SHA"
+            echo "frozen_baseline_sha=$FROZEN_BASELINE_SHA"
+            echo "previous_baseline_sha=$PREVIOUS_SHA"
             echo "candidate_sha=$CANDIDATE_SHA"
             rustc --version --verbose
             cargo --version
             uname -a
-            echo 'config: release; CLI bench; method=telex; iters=20000; repeats=5; order=baseline,candidate per repeat'
+            echo 'config: release; CLI bench; method=telex; iters=20000; repeats=5 per pair; order alternates baseline,candidate and candidate,baseline'
           } | tee "$RUNNER_TEMP/bench-results/metadata.txt"
-          cargo build --release --manifest-path baseline/Cargo.toml -p drakey-cli
+          cargo build --release --manifest-path baseline-frozen/Cargo.toml -p drakey-cli
+          cargo build --release --manifest-path baseline-previous/Cargo.toml -p drakey-cli
           cargo build --release --manifest-path candidate/Cargo.toml -p drakey-cli
           for repeat in 1 2 3 4 5; do
-            baseline/target/release/drakey bench --method telex --iters 20000 --json \
-              > "$RUNNER_TEMP/bench-results/baseline-$repeat.json"
-            candidate/target/release/drakey bench --method telex --iters 20000 --json \
-              > "$RUNNER_TEMP/bench-results/candidate-$repeat.json"
+            for pair in frozen previous; do
+              if [ "$pair" = frozen ]; then
+                baseline_bin=baseline-frozen/target/release/drakey
+              else
+                baseline_bin=baseline-previous/target/release/drakey
+              fi
+              if [ $((repeat % 2)) -eq 1 ]; then
+                "$baseline_bin" bench --method telex --iters 20000 --json \
+                  > "$RUNNER_TEMP/bench-results/$pair-baseline-$repeat.json"
+                candidate/target/release/drakey bench --method telex --iters 20000 --json \
+                  > "$RUNNER_TEMP/bench-results/$pair-candidate-$repeat.json"
+              else
+                candidate/target/release/drakey bench --method telex --iters 20000 --json \
+                  > "$RUNNER_TEMP/bench-results/$pair-candidate-$repeat.json"
+                "$baseline_bin" bench --method telex --iters 20000 --json \
+                  > "$RUNNER_TEMP/bench-results/$pair-baseline-$repeat.json"
+              fi
+            done
           done
           python3 - "$RUNNER_TEMP/bench-results" <<'PYTHON'
           import json
@@ -177,27 +210,34 @@ jobs:
           folder = pathlib.Path(sys.argv[1])
           metrics = ("total_ms", "p50_us", "p90_us", "p99_us", "max_us")
           summaries = {}
-          checksums_by_side = {}
-          for side in ("baseline", "candidate"):
-              rows = [json.loads((folder / f"{side}-{i}.json").read_text()) for i in range(1, 6)]
-              checksums = {row["checksum"] for row in rows}
-              if len(checksums) != 1:
-                  raise SystemExit(f"{side}: inconsistent benchmark checksums {checksums}")
-              checksums_by_side[side] = next(iter(checksums))
-              summaries[side] = {metric: statistics.median(row[metric] for row in rows) for metric in metrics}
-              print(f"{side} median (n=5): " + json.dumps(summaries[side], sort_keys=True))
-          if checksums_by_side["baseline"] != checksums_by_side["candidate"]:
-              raise SystemExit("baseline/candidate checksum mismatch; benchmark workload changed")
-          ratios = {metric: summaries["candidate"][metric] / summaries["baseline"][metric]
-                    if summaries["baseline"][metric] else None for metric in metrics}
-          ratio_text = json.dumps(ratios, sort_keys=True)
-          print("candidate/baseline ratios (lower is better): " + ratio_text)
-          baseline_sha = os.environ["BASELINE_SHA"]
-          candidate_sha = os.environ["CANDIDATE_SHA"]
-          summary_text = json.dumps({"baseline_median": summaries["baseline"],
-                                     "candidate_median": summaries["candidate"],
-                                     "ratios": ratios}, sort_keys=True)
-          print(f"::notice title=A/B benchmark summary::base={baseline_sha}; candidate={candidate_sha}; {summary_text}")
+          checksums = {}
+          for pair in ("frozen", "previous"):
+              summaries[pair] = {}
+              for side in ("baseline", "candidate"):
+                  rows = [json.loads((folder / f"{pair}-{side}-{i}.json").read_text()) for i in range(1, 6)]
+                  side_checksums = {row["checksum"] for row in rows}
+                  if len(side_checksums) != 1:
+                      raise SystemExit(f"{pair}/{side}: inconsistent checksums {side_checksums}")
+                  checksums[pair, side] = next(iter(side_checksums))
+                  summaries[pair][side] = {
+                      metric: statistics.median(row[metric] for row in rows) for metric in metrics
+                  }
+                  print(f"{pair} {side} median (n=5): " + json.dumps(summaries[pair][side], sort_keys=True))
+              if checksums[pair, "baseline"] != checksums[pair, "candidate"]:
+                  raise SystemExit(f"{pair}: benchmark checksum mismatch")
+          reports = {}
+          for pair in ("frozen", "previous"):
+              base = summaries[pair]["baseline"]
+              candidate = summaries[pair]["candidate"]
+              ratios = {
+                  metric: candidate[metric] / base[metric] if base[metric] else None
+                  for metric in metrics
+              }
+              reports[pair] = {"baseline_median": base, "candidate_median": candidate, "ratios": ratios}
+              print(f"{pair} candidate/baseline ratios (lower is better): " + json.dumps(ratios, sort_keys=True))
+          print("::notice title=A/B benchmark summary::frozen=" + json.dumps(reports["frozen"], sort_keys=True)
+                + "; immediately-previous=" + json.dumps(reports["previous"], sort_keys=True)
+                + f"; frozen_sha={os.environ['FROZEN_BASELINE_SHA']}; previous_sha={os.environ['PREVIOUS_SHA']}; candidate_sha={os.environ['CANDIDATE_SHA']}")
           PYTHON
       - name: Upload raw benchmark evidence
         uses: actions/upload-artifact@v4
