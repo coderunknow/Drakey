@@ -70,7 +70,7 @@ jobs:
           run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
           run_check cli-check-viqr cargo run --quiet -p drakey-cli -- check --method viqr crates/drakey-core/tests/data/viqr.tsv
           run_check cli-replay cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
-          run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000
+          run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
           exit "$fail"
       - name: publish failure details
         if: failure() && github.event_name == 'pull_request'

@@ -17,7 +17,7 @@ USAGE:
   drakey type [--method M] [--tone-style S] <keys>
   drakey check <transcript.tsv>...
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
-  drakey bench [--method M] [--iters N]
+  drakey bench [--method M] [--iters N] [--max-p99-us US]
   drakey validate <word>
   drakey methods
 
@@ -322,7 +322,24 @@ fn percentile(sorted: &[f64], fraction: f64) -> f64 {
 }
 
 fn cmd_bench(args: &[String]) -> ExitCode {
-    let (options, positional) = parse_options(args);
+    // `--max-p99-us` is a regression gate: fail if the p99 exceeds it.
+    let mut limit: Option<f64> = None;
+    let mut filtered: Vec<String> = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args.get(index).map(String::as_str).unwrap_or_default();
+        if arg == "--max-p99-us" {
+            limit = args.get(index + 1).and_then(|value| value.parse::<f64>().ok());
+            index += 2;
+        } else if let Some(value) = arg.strip_prefix("--max-p99-us=") {
+            limit = value.parse::<f64>().ok();
+            index += 1;
+        } else {
+            filtered.push(arg.to_string());
+            index += 1;
+        }
+    }
+    let (options, positional) = parse_options(&filtered);
     let iters: usize = positional
         .first()
         .and_then(|s| s.parse().ok())
@@ -349,10 +366,21 @@ fn cmd_bench(args: &[String]) -> ExitCode {
     println!("total: {:.3} ms", elapsed.as_secs_f64() * 1000.0);
     println!("p50: {:.3} us", percentile(&samples, 0.50) * 1e6);
     println!("p90: {:.3} us", percentile(&samples, 0.90) * 1e6);
-    println!("p99: {:.3} us", percentile(&samples, 0.99) * 1e6);
+    let p99 = percentile(&samples, 0.99) * 1e6;
+    println!("p99: {p99:.3} us");
     println!("max: {:.3} us", percentile(&samples, 1.0) * 1e6);
     println!("checksum: {checksum}");
-    ExitCode::SUCCESS
+    match limit {
+        Some(limit) if p99 > limit => {
+            eprintln!("p99 {p99:.3} us exceeds the {limit:.3} us budget");
+            ExitCode::FAILURE
+        }
+        Some(limit) => {
+            println!("p99 within budget ({limit:.3} us)");
+            ExitCode::SUCCESS
+        }
+        None => ExitCode::SUCCESS,
+    }
 }
 
 fn cmd_validate(args: &[String]) -> ExitCode {
