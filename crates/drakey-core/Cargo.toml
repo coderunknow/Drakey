@@ -1,0 +1,13 @@
+[package]
+name = "drakey-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Vietnamese input engine core: syllable model, tones, validation."
+
+[dependencies]
+
+[lints]
+workspace = true
