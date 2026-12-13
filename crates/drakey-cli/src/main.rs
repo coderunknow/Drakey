@@ -222,10 +222,7 @@ fn expected_effects(value: &json::Json) -> Vec<Effect> {
             .and_then(json::Json::as_str)
             .unwrap_or("")
             .to_string();
-        let deleted = item
-            .get("del")
-            .and_then(json::Json::as_u64)
-            .unwrap_or(0) as usize;
+        let deleted = item.get("del").and_then(json::Json::as_u64).unwrap_or(0) as usize;
         let text = item
             .get("text")
             .and_then(json::Json::as_str)
@@ -283,7 +280,10 @@ fn cmd_replay(args: &[String]) -> ExitCode {
             continue;
         };
         if let Some(consumed) = expect.get("consumed").and_then(json::Json::as_bool) {
-            let actual_consumed = actual.first().map(|(kind, _, _)| kind != "pass").unwrap_or(false);
+            let actual_consumed = actual
+                .first()
+                .map(|(kind, _, _)| kind != "pass")
+                .unwrap_or(false);
             if consumed != actual_consumed {
                 eprintln!("{path}:{position}: consumed={actual_consumed}, expected {consumed}");
                 failures += 1;

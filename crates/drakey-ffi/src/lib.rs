@@ -55,7 +55,15 @@ pub struct DrakeyEngine {
     inner: Engine,
     kind: i32,
     before: u32,
-    text: CString,
+    replacement: CString,
+    /// Full pending word, for adapters that want to display or restore it.
+    preview: CString,
+}
+
+fn to_cstring(text: String) -> CString {
+    // Interior NULs cannot occur in Vietnamese text; if one ever appeared we
+    // fall back to an empty string instead of panicking.
+    CString::new(text).unwrap_or_default()
 }
 
 impl DrakeyEngine {
@@ -64,15 +72,15 @@ impl DrakeyEngine {
             Action::PassThrough => {
                 self.kind = action_kind::PASS_THROUGH;
                 self.before = 0;
-                self.text = CString::default();
+                self.replacement = CString::default();
+                self.preview = to_cstring(self.inner.text());
                 self.kind
             }
             Action::Replace { before, text } => {
                 self.kind = action_kind::REPLACE;
                 self.before = u32::try_from(before).unwrap_or(u32::MAX);
-                // Interior NULs cannot occur in Vietnamese text; if one ever
-                // appeared we fall back to an empty string instead of panicking.
-                self.text = CString::new(text).unwrap_or_default();
+                self.replacement = to_cstring(text);
+                self.preview = to_cstring(self.inner.text());
                 self.kind
             }
         }
@@ -82,7 +90,8 @@ impl DrakeyEngine {
         self.inner.reset();
         self.kind = action_kind::PASS_THROUGH;
         self.before = 0;
-        self.text = CString::default();
+        self.replacement = CString::default();
+        self.preview = CString::default();
         self.kind
     }
 }
@@ -116,7 +125,8 @@ pub extern "C" fn drakey_engine_new(method: u32, tone_style: u32) -> *mut Drakey
             }),
             kind: action_kind::PASS_THROUGH,
             before: 0,
-            text: CString::default(),
+            replacement: CString::default(),
+            preview: CString::default(),
         }))
     });
     created.unwrap_or(ptr::null_mut())
@@ -203,7 +213,8 @@ pub unsafe extern "C" fn drakey_engine_reset(engine: *mut DrakeyEngine) {
     handle.inner.reset();
     handle.kind = action_kind::PASS_THROUGH;
     handle.before = 0;
-    handle.text = CString::default();
+    handle.replacement = CString::default();
+    handle.preview = CString::default();
 }
 
 /// Number of characters to delete before the caret (0 when pass-through).
@@ -219,9 +230,11 @@ pub unsafe extern "C" fn drakey_engine_before(engine: *const DrakeyEngine) -> u3
     unsafe { (*engine).before }
 }
 
-/// NUL-terminated UTF-8 replacement text, engine-owned.
+/// NUL-terminated UTF-8 **replacement** text, engine-owned.
 ///
-/// The pointer stays valid until the next engine call on the same handle.
+/// This is the text to write after deleting `drakey_engine_before` characters;
+/// it is usually a delta, not the whole word. The pointer stays valid until the
+/// next engine call on the same handle.
 ///
 /// # Safety
 /// `engine` must be null or a live pointer from [`drakey_engine_new`].
@@ -232,7 +245,23 @@ pub unsafe extern "C" fn drakey_engine_text(engine: *const DrakeyEngine) -> *con
     }
     // SAFETY: non-null and, by contract, a live engine handle; the CString
     // lives inside the engine and outlives this borrow.
-    unsafe { (*engine).text.as_ptr() }
+    unsafe { (*engine).replacement.as_ptr() }
+}
+
+/// NUL-terminated UTF-8 pending word (the whole composed text so far).
+///
+/// Empty when no word is in progress. Same lifetime rules as
+/// [`drakey_engine_text`].
+///
+/// # Safety
+/// `engine` must be null or a live pointer from [`drakey_engine_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_engine_preview(engine: *const DrakeyEngine) -> *const c_char {
+    if engine.is_null() {
+        return ptr::null();
+    }
+    // SAFETY: non-null and, by contract, a live engine handle.
+    unsafe { (*engine).preview.as_ptr() }
 }
 
 #[cfg(test)]
@@ -259,12 +288,23 @@ mod tests {
     fn types_a_word_over_the_abi() {
         let engine = drakey_engine_new(method_id::TELEX, tone_style_id::OLD);
         assert!(!engine.is_null());
+        let mut buffer = String::new();
         for ch in "vieejt".chars() {
             // SAFETY: live handle created above.
             let kind = unsafe { drakey_engine_key(engine, ch as u32) };
             assert_eq!(kind, action_kind::REPLACE);
+            // SAFETY: the accessors only read the live handle.
+            let before = unsafe { drakey_engine_before(engine) } as usize;
+            let keep = buffer.chars().count().saturating_sub(before);
+            buffer = buffer.chars().take(keep).collect();
+            buffer.push_str(&text_of(engine));
         }
-        assert_eq!(text_of(engine), "việt");
+        assert_eq!(buffer, "việt");
+        // SAFETY: preview of a live handle.
+        let preview = unsafe { drakey_engine_preview(engine) };
+        assert!(!preview.is_null());
+        // SAFETY: preview is a NUL-terminated string owned by the engine.
+        assert_eq!(unsafe { CStr::from_ptr(preview) }.to_str(), Ok("việt"));
         // SAFETY: freeing the handle we created.
         unsafe { drakey_engine_free(engine) };
     }
@@ -276,6 +316,7 @@ mod tests {
             assert_eq!(drakey_engine_key(ptr::null_mut(), 'a' as u32), 0);
             assert_eq!(drakey_engine_before(ptr::null()), 0);
             assert!(drakey_engine_text(ptr::null()).is_null());
+            assert!(drakey_engine_preview(ptr::null()).is_null());
             drakey_engine_free(ptr::null_mut());
             drakey_engine_reset(ptr::null_mut());
         }

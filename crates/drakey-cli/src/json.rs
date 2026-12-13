@@ -97,7 +97,10 @@ impl Parser {
     fn expect(&mut self, expected: char) -> Result<(), String> {
         match self.bump() {
             Some(c) if c == expected => Ok(()),
-            Some(c) => Err(format!("expected {expected:?}, found {c:?} at {}", self.pos)),
+            Some(c) => Err(format!(
+                "expected {expected:?}, found {c:?} at {}",
+                self.pos
+            )),
             None => Err(format!("expected {expected:?}, found end of input")),
         }
     }
@@ -150,7 +153,12 @@ impl Parser {
                 self.pos += 1;
             }
         }
-        let text: String = self.chars.get(start..self.pos).unwrap_or(&[]).iter().collect();
+        let text: String = self
+            .chars
+            .get(start..self.pos)
+            .unwrap_or(&[])
+            .iter()
+            .collect();
         text.parse::<f64>()
             .map(Json::Number)
             .map_err(|_| format!("invalid number {text:?}"))
@@ -188,7 +196,10 @@ impl Parser {
                     None => return Err("unterminated escape".to_string()),
                 },
                 Some(c) if (c as u32) < 0x20 => {
-                    return Err(format!("raw control character U+{:04X} in string", c as u32))
+                    return Err(format!(
+                        "raw control character U+{:04X} in string",
+                        c as u32
+                    ))
                 }
                 Some(c) => out.push(c),
                 None => return Err("unterminated string".to_string()),
@@ -262,7 +273,10 @@ mod tests {
     fn parses_the_transcript_shape() {
         let text = r#"{"seq":9,"key":{"ch":"j"},"expect":{"consumed":true,"effects":[{"t":"replace","del":2,"text":"ệt"}]}}"#;
         let value = parse(text).expect("valid json");
-        let key = value.get("key").and_then(|k| k.get("ch")).and_then(Json::as_str);
+        let key = value
+            .get("key")
+            .and_then(|k| k.get("ch"))
+            .and_then(Json::as_str);
         assert_eq!(key, Some("j"));
         let effects = value
             .get("expect")
@@ -274,7 +288,10 @@ mod tests {
     }
 
     fn effects_first_text(effects: &[Json]) -> Option<&str> {
-        effects.first().and_then(|e| e.get("text")).and_then(Json::as_str)
+        effects
+            .first()
+            .and_then(|e| e.get("text"))
+            .and_then(Json::as_str)
     }
 
     #[test]
