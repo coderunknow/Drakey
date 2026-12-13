@@ -23,6 +23,17 @@ pub enum Method {
 }
 
 impl Method {
+    /// Every supported method, in a stable order.
+    ///
+    /// The order is the order the methods are listed in the documentation and
+    /// in `drakey methods`, so any listing is reproducible.
+    pub const ALL: [Method; 4] = [
+        Method::Telex,
+        Method::SimpleTelex,
+        Method::Vni,
+        Method::Viqr,
+    ];
+
     /// Parse a method name (case-insensitive, accepts `simple-telex`).
     #[must_use]
     pub fn parse(name: &str) -> Option<Method> {

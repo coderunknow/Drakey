@@ -100,7 +100,10 @@ pub struct Engine {
     word: Word,
     options: Options,
     /// When set, rules come from data instead of the compiled-in method.
-    spec: Option<&'static MethodSpec>,
+    ///
+    /// The spec is owned, so a method that was loaded from a file at run time
+    /// needs no `'static` lifetime and nothing is leaked.
+    spec: Option<MethodSpec>,
     /// A `\` was typed in VIQR and the next key must be literal.
     pending_escape: bool,
 }
@@ -121,10 +124,11 @@ impl Engine {
 
     /// Create an engine whose rules come from `spec` (methods as data).
     ///
-    /// The built-in methods are available as [`Method::spec`]; the TOML loader
-    /// will pass a leaked or `'static` [`MethodSpec`] here.
+    /// The built-in methods are available as [`Method::spec`]; the method
+    /// loader passes the spec it read from a file. The spec is copied into the
+    /// engine, so the caller may drop it.
     #[must_use]
-    pub fn from_spec(spec: &'static MethodSpec, tone_style: ToneStyle) -> Self {
+    pub fn from_spec(spec: &MethodSpec, tone_style: ToneStyle) -> Self {
         Engine {
             raw: Vec::new(),
             shown: String::new(),
@@ -133,13 +137,13 @@ impl Engine {
                 tone_style,
                 ..Options::default()
             },
-            spec: Some(spec),
+            spec: Some(spec.clone()),
             pending_escape: false,
         }
     }
 
     fn is_viqr(&self) -> bool {
-        match self.spec {
+        match &self.spec {
             Some(spec) => spec.id == Method::Viqr.id(),
             None => self.options.method == Method::Viqr,
         }
@@ -234,7 +238,7 @@ impl Engine {
             self.close();
         }
         if ch.is_ascii_alphabetic() {
-            let outcome = offer(self.spec, self.options.method, &mut self.word, ch);
+            let outcome = offer(self.spec.as_ref(), self.options.method, &mut self.word, ch);
             if outcome != Outcome::Applied {
                 // The key is an ordinary letter, or it cancelled a modifier and
                 // is emitted literally as well.
@@ -250,7 +254,7 @@ impl Engine {
         }
         // Non-letter keys may still be method modifiers (digits in VNI,
         // punctuation in VIQR).
-        let outcome = offer(self.spec, self.options.method, &mut self.word, ch);
+        let outcome = offer(self.spec.as_ref(), self.options.method, &mut self.word, ch);
         match outcome {
             Outcome::Applied => {
                 self.raw.push(Key {
@@ -340,7 +344,7 @@ impl Engine {
                 word.push_case(key.ch, key.typed.is_ascii_uppercase());
                 continue;
             }
-            let outcome = offer(self.spec, self.options.method, &mut word, key.typed);
+            let outcome = offer(self.spec.as_ref(), self.options.method, &mut word, key.typed);
             if outcome != Outcome::Applied {
                 word.push_case(key.ch, key.typed.is_ascii_uppercase());
             }
@@ -377,7 +381,7 @@ fn common_prefix_chars(a: &str, b: &str) -> usize {
 /// This is a free function so that the caller can hand in `&mut self.word`
 /// without borrowing the engine twice.
 fn offer(
-    spec: Option<&'static MethodSpec>,
+    spec: Option<&MethodSpec>,
     builtin: Method,
     word: &mut Word,
     typed: char,

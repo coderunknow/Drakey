@@ -73,7 +73,7 @@ fn every_rule_kind_is_used_by_a_builtin() {
         Method::Vni,
         Method::Viqr,
     ] {
-        for rule in method.spec().rules {
+        for rule in &method.spec().rules {
             let kind = std::mem::discriminant(rule);
             if !seen.contains(&kind) {
                 seen.push(kind);

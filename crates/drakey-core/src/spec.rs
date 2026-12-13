@@ -3,12 +3,18 @@
 //! `docs/planning/08-spec-methods.md` requires a method to be describable
 //! without code. This module is the first half of that promise: the four
 //! built-in methods are expressed as ordered rule lists, and
-//! [`Engine::from_spec`](crate::Engine::from_spec) runs them. The TOML loader
-//! (T-104a) will construct the same [`MethodSpec`] from a file.
+//! [`Engine::from_spec`](crate::Engine::from_spec) runs them. The method
+//! loader in `drakey-methods` constructs the same [`MethodSpec`] from a file.
 //!
 //! Rule matching is **ordered, first applicable wins**: rules are tried in the
 //! order they appear, a rule that cannot apply is skipped, and a key that
 //! matches no rule is literal.
+//!
+//! A spec owns its rules, so a method can be built at run time. The built-in
+//! methods are built once into a [`OnceLock`] each, so [`Method::spec`] still
+//! hands out a `&'static` reference and the keystroke path never allocates.
+
+use std::sync::OnceLock;
 
 use crate::letter::Shape;
 use crate::method::{self, Method, Outcome};
@@ -16,7 +22,7 @@ use crate::syllable::Word;
 use crate::tone::Tone;
 
 /// One method rule: a key plus what it does to the pending word.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rule {
     /// Toggle a tone (`s`, `1`, `'`).
     Tone {
@@ -32,7 +38,7 @@ pub enum Rule {
         /// Shape it applies.
         shape: Shape,
         /// Vowel bases the rule accepts.
-        bases: &'static [char],
+        bases: Box<[char]>,
     },
     /// Shape the `uo` pair as a whole (`ươ`), then fall through.
     HornPair {
@@ -96,6 +102,16 @@ impl Rule {
         }
     }
 
+    /// Build a shape rule from the base vowels it accepts.
+    ///
+    /// The bases are owned, so a rule can be built at run time without
+    /// borrowing a static array.
+    #[must_use]
+    pub fn shape(key: char, shape: Shape, bases: impl IntoIterator<Item = char>) -> Self {
+        let bases: Box<[char]> = bases.into_iter().collect::<Vec<char>>().into_boxed_slice();
+        Rule::Shape { key, shape, bases }
+    }
+
     /// Try the rule; `None` means "not applicable, try the next one".
     ///
     /// `typed` is the key as the user typed it. Rule matching is
@@ -137,209 +153,208 @@ impl Rule {
 }
 
 /// A method expressed as data.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodSpec {
     /// Stable identifier (`telex`, `simple-telex`, `vni`, `viqr`).
-    pub id: &'static str,
+    pub id: String,
     /// Ordered rules; first applicable rule wins.
-    pub rules: &'static [Rule],
+    pub rules: Vec<Rule>,
+}
+
+impl MethodSpec {
+    /// Build a spec from an identifier and a rule list.
+    #[must_use]
+    pub fn new(id: impl Into<String>, rules: Vec<Rule>) -> Self {
+        MethodSpec {
+            id: id.into(),
+            rules,
+        }
+    }
 }
 
 /// Telex rule list (see `docs/planning/08-spec-methods.md` §2).
-pub const TELEX: MethodSpec = MethodSpec {
-    id: "telex",
-    rules: &[
-        Rule::Tone {
-            key: 's',
-            tone: Tone::Acute,
-        },
-        Rule::Tone {
-            key: 'f',
-            tone: Tone::Grave,
-        },
-        Rule::Tone {
-            key: 'r',
-            tone: Tone::Hook,
-        },
-        Rule::Tone {
-            key: 'x',
-            tone: Tone::Tilde,
-        },
-        Rule::Tone {
-            key: 'j',
-            tone: Tone::Dot,
-        },
-        Rule::Clear { key: 'z' },
-        Rule::HornPair { key: 'w' },
-        Rule::Shape {
-            key: 'w',
-            shape: Shape::Breve,
-            bases: &['a'],
-        },
-        Rule::Shape {
-            key: 'w',
-            shape: Shape::Horn,
-            bases: &['o', 'u'],
-        },
-        Rule::Insert {
-            key: 'w',
-            base: 'u',
-            shape: Shape::Horn,
-        },
-        Rule::Double { key: 'a' },
-        Rule::Double { key: 'e' },
-        Rule::Double { key: 'o' },
-        Rule::Stroke { key: 'd' },
-        Rule::Append {
-            key: '[',
-            base: 'o',
-            shape: Shape::Horn,
-        },
-        Rule::Append {
-            key: ']',
-            base: 'u',
-            shape: Shape::Horn,
-        },
-    ],
-};
+#[must_use]
+pub fn telex() -> &'static MethodSpec {
+    static TELEX: OnceLock<MethodSpec> = OnceLock::new();
+    TELEX.get_or_init(|| {
+        MethodSpec::new(
+            "telex",
+            vec![
+                Rule::Tone {
+                    key: 's',
+                    tone: Tone::Acute,
+                },
+                Rule::Tone {
+                    key: 'f',
+                    tone: Tone::Grave,
+                },
+                Rule::Tone {
+                    key: 'r',
+                    tone: Tone::Hook,
+                },
+                Rule::Tone {
+                    key: 'x',
+                    tone: Tone::Tilde,
+                },
+                Rule::Tone {
+                    key: 'j',
+                    tone: Tone::Dot,
+                },
+                Rule::Clear { key: 'z' },
+                Rule::HornPair { key: 'w' },
+                Rule::shape('w', Shape::Breve, ['a']),
+                Rule::shape('w', Shape::Horn, ['o', 'u']),
+                Rule::Insert {
+                    key: 'w',
+                    base: 'u',
+                    shape: Shape::Horn,
+                },
+                Rule::Double { key: 'a' },
+                Rule::Double { key: 'e' },
+                Rule::Double { key: 'o' },
+                Rule::Stroke { key: 'd' },
+                Rule::Append {
+                    key: '[',
+                    base: 'o',
+                    shape: Shape::Horn,
+                },
+                Rule::Append {
+                    key: ']',
+                    base: 'u',
+                    shape: Shape::Horn,
+                },
+            ],
+        )
+    })
+}
 
 /// Simple Telex: no `[`/`]`, no `a`-breve from `w`, leading `w` is literal.
-pub const SIMPLE_TELEX: MethodSpec = MethodSpec {
-    id: "simple-telex",
-    rules: &[
-        Rule::Tone {
-            key: 's',
-            tone: Tone::Acute,
-        },
-        Rule::Tone {
-            key: 'f',
-            tone: Tone::Grave,
-        },
-        Rule::Tone {
-            key: 'r',
-            tone: Tone::Hook,
-        },
-        Rule::Tone {
-            key: 'x',
-            tone: Tone::Tilde,
-        },
-        Rule::Tone {
-            key: 'j',
-            tone: Tone::Dot,
-        },
-        Rule::Clear { key: 'z' },
-        Rule::HornPair { key: 'w' },
-        Rule::Shape {
-            key: 'w',
-            shape: Shape::Horn,
-            bases: &['o', 'u'],
-        },
-        Rule::Double { key: 'a' },
-        Rule::Double { key: 'e' },
-        Rule::Double { key: 'o' },
-        Rule::Stroke { key: 'd' },
-    ],
-};
+#[must_use]
+pub fn simple_telex() -> &'static MethodSpec {
+    static SIMPLE_TELEX: OnceLock<MethodSpec> = OnceLock::new();
+    SIMPLE_TELEX.get_or_init(|| {
+        MethodSpec::new(
+            "simple-telex",
+            vec![
+                Rule::Tone {
+                    key: 's',
+                    tone: Tone::Acute,
+                },
+                Rule::Tone {
+                    key: 'f',
+                    tone: Tone::Grave,
+                },
+                Rule::Tone {
+                    key: 'r',
+                    tone: Tone::Hook,
+                },
+                Rule::Tone {
+                    key: 'x',
+                    tone: Tone::Tilde,
+                },
+                Rule::Tone {
+                    key: 'j',
+                    tone: Tone::Dot,
+                },
+                Rule::Clear { key: 'z' },
+                Rule::HornPair { key: 'w' },
+                Rule::shape('w', Shape::Horn, ['o', 'u']),
+                Rule::Double { key: 'a' },
+                Rule::Double { key: 'e' },
+                Rule::Double { key: 'o' },
+                Rule::Stroke { key: 'd' },
+            ],
+        )
+    })
+}
 
 /// VNI rule list.
-pub const VNI: MethodSpec = MethodSpec {
-    id: "vni",
-    rules: &[
-        Rule::Tone {
-            key: '1',
-            tone: Tone::Acute,
-        },
-        Rule::Tone {
-            key: '2',
-            tone: Tone::Grave,
-        },
-        Rule::Tone {
-            key: '3',
-            tone: Tone::Hook,
-        },
-        Rule::Tone {
-            key: '4',
-            tone: Tone::Tilde,
-        },
-        Rule::Tone {
-            key: '5',
-            tone: Tone::Dot,
-        },
-        Rule::Shape {
-            key: '6',
-            shape: Shape::Circumflex,
-            bases: &['a', 'e', 'o'],
-        },
-        Rule::HornPair { key: '7' },
-        Rule::Shape {
-            key: '7',
-            shape: Shape::Horn,
-            bases: &['o', 'u'],
-        },
-        Rule::Shape {
-            key: '8',
-            shape: Shape::Breve,
-            bases: &['a'],
-        },
-        Rule::Stroke { key: '9' },
-        Rule::Untone { key: '0' },
-    ],
-};
+#[must_use]
+pub fn vni() -> &'static MethodSpec {
+    static VNI: OnceLock<MethodSpec> = OnceLock::new();
+    VNI.get_or_init(|| {
+        MethodSpec::new(
+            "vni",
+            vec![
+                Rule::Tone {
+                    key: '1',
+                    tone: Tone::Acute,
+                },
+                Rule::Tone {
+                    key: '2',
+                    tone: Tone::Grave,
+                },
+                Rule::Tone {
+                    key: '3',
+                    tone: Tone::Hook,
+                },
+                Rule::Tone {
+                    key: '4',
+                    tone: Tone::Tilde,
+                },
+                Rule::Tone {
+                    key: '5',
+                    tone: Tone::Dot,
+                },
+                Rule::shape('6', Shape::Circumflex, ['a', 'e', 'o']),
+                Rule::HornPair { key: '7' },
+                Rule::shape('7', Shape::Horn, ['o', 'u']),
+                Rule::shape('8', Shape::Breve, ['a']),
+                Rule::Stroke { key: '9' },
+                Rule::Untone { key: '0' },
+            ],
+        )
+    })
+}
 
 /// VIQR rule list.
-pub const VIQR: MethodSpec = MethodSpec {
-    id: "viqr",
-    rules: &[
-        Rule::Tone {
-            key: '\'',
-            tone: Tone::Acute,
-        },
-        Rule::Tone {
-            key: '`',
-            tone: Tone::Grave,
-        },
-        Rule::Tone {
-            key: '?',
-            tone: Tone::Hook,
-        },
-        Rule::Tone {
-            key: '~',
-            tone: Tone::Tilde,
-        },
-        Rule::Tone {
-            key: '.',
-            tone: Tone::Dot,
-        },
-        Rule::Shape {
-            key: '^',
-            shape: Shape::Circumflex,
-            bases: &['a', 'e', 'o'],
-        },
-        Rule::HornPair { key: '+' },
-        Rule::Shape {
-            key: '+',
-            shape: Shape::Horn,
-            bases: &['o', 'u'],
-        },
-        Rule::Shape {
-            key: '(',
-            shape: Shape::Breve,
-            bases: &['a'],
-        },
-        Rule::Untone { key: '0' },
-        Rule::Stroke { key: 'd' },
-    ],
-};
+#[must_use]
+pub fn viqr() -> &'static MethodSpec {
+    static VIQR: OnceLock<MethodSpec> = OnceLock::new();
+    VIQR.get_or_init(|| {
+        MethodSpec::new(
+            "viqr",
+            vec![
+                Rule::Tone {
+                    key: '\'',
+                    tone: Tone::Acute,
+                },
+                Rule::Tone {
+                    key: '`',
+                    tone: Tone::Grave,
+                },
+                Rule::Tone {
+                    key: '?',
+                    tone: Tone::Hook,
+                },
+                Rule::Tone {
+                    key: '~',
+                    tone: Tone::Tilde,
+                },
+                Rule::Tone {
+                    key: '.',
+                    tone: Tone::Dot,
+                },
+                Rule::shape('^', Shape::Circumflex, ['a', 'e', 'o']),
+                Rule::HornPair { key: '+' },
+                Rule::shape('+', Shape::Horn, ['o', 'u']),
+                Rule::shape('(', Shape::Breve, ['a']),
+                Rule::Untone { key: '0' },
+                Rule::Stroke { key: 'd' },
+            ],
+        )
+    })
+}
 
 impl Method {
     /// The data description of this method.
     #[must_use]
-    pub const fn spec(self) -> &'static MethodSpec {
+    pub fn spec(self) -> &'static MethodSpec {
         match self {
-            Method::Telex => &TELEX,
-            Method::SimpleTelex => &SIMPLE_TELEX,
-            Method::Vni => &VNI,
-            Method::Viqr => &VIQR,
+            Method::Telex => telex(),
+            Method::SimpleTelex => simple_telex(),
+            Method::Vni => vni(),
+            Method::Viqr => viqr(),
         }
     }
 }
@@ -351,7 +366,7 @@ impl Method {
 /// created the letter.
 pub fn interpret(word: &mut Word, ch: char, spec: &MethodSpec) -> Outcome {
     let c = ch.to_ascii_lowercase();
-    for rule in spec.rules {
+    for rule in &spec.rules {
         if rule.key() != c {
             continue;
         }
@@ -360,4 +375,43 @@ pub fn interpret(word: &mut Word, ch: char, spec: &MethodSpec) -> Outcome {
         }
     }
     Outcome::Literal
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{interpret, MethodSpec, Rule};
+    use crate::letter::Shape;
+    use crate::method::Outcome;
+    use crate::syllable::{ToneStyle, Word};
+    use crate::tone::Tone;
+
+    #[test]
+    fn a_spec_built_at_runtime_behaves_like_a_built_in_one() {
+        let spec = MethodSpec::new(
+            "runtime",
+            vec![
+                Rule::Tone {
+                    key: 's',
+                    tone: Tone::Acute,
+                },
+                Rule::shape('w', Shape::Breve, ['a']),
+            ],
+        );
+        let mut word = Word::new();
+        assert_eq!(interpret(&mut word, 'a', &spec), Outcome::Literal);
+        word.push('a');
+        assert_eq!(interpret(&mut word, 's', &spec), Outcome::Applied);
+        assert_eq!(word.render(ToneStyle::Old), "á");
+        // The tone is undone; the caller is the one that emits the key.
+        assert_eq!(interpret(&mut word, 's', &spec), Outcome::Cancelled);
+        assert_eq!(word.render(ToneStyle::Old), "a");
+    }
+
+    #[test]
+    fn the_specs_keep_their_identity() {
+        for method in crate::method::Method::ALL {
+            assert_eq!(method.spec().id, method.id());
+            assert!(!method.spec().rules.is_empty());
+        }
+    }
 }
