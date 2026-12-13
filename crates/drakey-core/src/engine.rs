@@ -116,7 +116,17 @@ impl Engine {
             return Action::PassThrough;
         }
         if ch.is_ascii_alphabetic() {
-            self.raw.push(ch);
+            // Modifiers are stored lowercased so they cannot influence the
+            // capitalisation of the rendered word; literal letters keep the
+            // user's case.
+            let mut word = self.build();
+            let outcome = method::apply(&mut word, ch, self.options.method);
+            let stored = if outcome == Outcome::Applied {
+                ch.to_ascii_lowercase()
+            } else {
+                ch
+            };
+            self.raw.push(stored);
             return self.emit();
         }
         // Non-letter keys may still be method modifiers (digits in VNI,
@@ -214,8 +224,9 @@ fn common_prefix_chars(a: &str, b: &str) -> usize {
 /// Copy the user's capitalisation onto the rendered word.
 ///
 /// Rules: no capitals → lowercase; all capitals (2+ letters) → uppercase;
-/// otherwise the first character is capitalised. Vietnamese uppercase is
-/// character-wise, so this is safe across the repertoire.
+/// first letter capitalised → capitalise the first rendered character;
+/// otherwise leave it alone. Vietnamese uppercase is character-wise, so this is
+/// safe across the repertoire.
 fn apply_case(raw: &[char], text: String) -> String {
     let letters: Vec<char> = raw
         .iter()
@@ -228,6 +239,9 @@ fn apply_case(raw: &[char], text: String) -> String {
     }
     if upper == letters.len() && letters.len() > 1 {
         return text.to_uppercase();
+    }
+    if !letters.first().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
+        return text;
     }
     let mut chars = text.chars();
     match chars.next() {
@@ -327,6 +341,16 @@ mod tests {
         assert!(e.key(' ').is_pass_through());
         assert!(!e.is_composing());
         assert_eq!(type_keys(&mut e, "as"), "á");
+    }
+
+    #[test]
+    fn modifiers_do_not_change_capitalisation() {
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "aS"), "á");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "bS"), "bs");
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "Ban"), "Ban");
     }
 
     #[test]

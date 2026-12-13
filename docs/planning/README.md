@@ -39,6 +39,7 @@ constraints, dependencies, or sequencing.
 | 20 | [Quality gates and criteria](20-criteria.md) | MVP, production-ready and long-term acceptance criteria |
 | 21 | [Open decisions](21-open-decisions.md) | What humans must decide, and by when |
 | 22 | [Implementation status](22-implementation-status.md) | What is actually built, tested, deviating, and next |
+| 24 | [Cookbook](24-cookbook.md) | Step-by-step recipes: transcript, method rule, CLI, adapter, CI triage |
 | — | [References](references.md) | Every source, with date accessed |
 
 Reading order for an implementer: **05 → 07 → 08 → 09 → 14 → 15**. Reading order for a reviewer:
