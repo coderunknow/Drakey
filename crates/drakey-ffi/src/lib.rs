@@ -312,6 +312,20 @@ mod tests {
     }
 
     #[test]
+    fn invalid_unicode_scalar_passes_through_without_panicking() {
+        let engine = drakey_engine_new(method_id::TELEX, tone_style_id::OLD);
+        assert!(!engine.is_null());
+        // U+D800 is a surrogate, not a valid Unicode scalar value.
+        // SAFETY: live handle created above.
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 0xd800) },
+            action_kind::PASS_THROUGH
+        );
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_engine_free(engine) };
+    }
+
+    #[test]
     fn enabled_state_is_controlled_through_the_abi() {
         let engine = drakey_engine_new(method_id::TELEX, tone_style_id::OLD);
         assert!(!engine.is_null());
