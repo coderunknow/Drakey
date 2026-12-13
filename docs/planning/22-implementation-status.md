@@ -42,7 +42,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 4 | ABI version, end-to-end typing over the ABI, null-pointer safety |
 | CLI unit tests | 8 | JSON reader, effect normalisation, percentiles |
-| CLI integration (CI) | 5 commands | `check` over all transcripts, `replay` of the JSONL file, `bench` |
+| CLI integration (CI) | 8 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `--version` |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
@@ -58,7 +58,7 @@ is no platform adapter yet.
 | macOS IMK shell (T-112) | Not started | Same |
 | Fcitx 5 / IBus engines (T-113/T-114) | Not started | Same |
 | `drakey-session` (capabilities, secure fields) | Not started | Follows the first adapter |
-| Method files as TOML data (T-104) | Deferred | Methods are compiled-in tables for Phase 1; TOML loader + schema validation is the next increment |
+| Method files as TOML data (T-104) | Partly: methods are `MethodSpec` rule lists in code, run by one interpreter; the TOML reader + schema check is the next increment | No dependency-free TOML parser yet; the engine seam (`Engine::from_spec`) already exists |
 | `drakey-config` (profiles, per-app) | Not started | Next increment after the loader |
 | Dictionary / learning / suggestions | Not started | Post-1.0 (ADR-0008) |
 | Plugins (WASM) | Not started | Post-1.0 (ADR-0010) |
@@ -103,7 +103,7 @@ cargo run -p drakey-cli -- validate việt                  # → valid
 
 CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
-CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`) and an MSRV check on
+CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`, `--version`) and an MSRV check on
 Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run recorded in
 [`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md).
 
