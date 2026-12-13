@@ -322,3 +322,51 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod header_tests {
+    /// Every symbol the library exports, in the order of the header.
+    const EXPORTS: &[&str] = &[
+        "drakey_abi_version",
+        "drakey_engine_new",
+        "drakey_engine_free",
+        "drakey_engine_key",
+        "drakey_engine_backspace",
+        "drakey_engine_escape",
+        "drakey_engine_reset",
+        "drakey_engine_before",
+        "drakey_engine_text",
+        "drakey_engine_preview",
+    ];
+
+    /// Function names the public header declares (`name(` after `drakey_`).
+    fn declared(header: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        for (index, _) in header.match_indices("drakey_") {
+            let rest = header.get(index..).unwrap_or_default();
+            let end = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let name = rest.get(..end).unwrap_or_default();
+            let after = rest.get(end..).unwrap_or_default();
+            if after.starts_with('(') && name != "drakey_" {
+                names.push(name.to_string());
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn header_and_library_agree() {
+        let header = include_str!("../include/drakey.h");
+        let mut names = declared(header);
+        names.sort();
+        names.dedup();
+        let mut expected: Vec<String> = EXPORTS.iter().map(|name| (*name).to_string()).collect();
+        expected.sort();
+        assert_eq!(
+            names, expected,
+            "include/drakey.h and the exported ABI drifted; update both"
+        );
+    }
+}
