@@ -1,11 +1,11 @@
 # Evidence: PR #2 CI and CLI end-to-end gates
 
-**Date:** 2026-12-13 UTC · **Latest tested commit:** `ee7191bf18e5bdd9072c9abb9c2f6c3aec86397c` · **Branch:** `arena/e70ad434-drakey`
+**Date:** 2026-12-13 UTC · **Latest tested commit:** `2be6262156d9192f01d0c67da1852acd8e3c4734` · **Branch:** `arena/e70ad434-drakey`
 
 | Event | Run | Result |
 |---|---:|---|
-| push | [49122017371](https://github.com/coderunknow/Drakey/actions/runs/49122017371) | success |
-| pull_request | [49122022302](https://github.com/coderunknow/Drakey/actions/runs/49122022302) | success |
+| push | [49122451176](https://github.com/coderunknow/Drakey/actions/runs/49122451176) | success |
+| pull_request | [49122457000](https://github.com/coderunknow/Drakey/actions/runs/49122457000) | success |
 
 ## Gates
 
