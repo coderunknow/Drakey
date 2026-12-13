@@ -23,7 +23,7 @@ encoding can be produced by any method. This separation is the product thesis.
 
 | Method | Tone keys | Shape keys | `đ` | Remove tone | Notes |
 |---|---|---|---|---|---|
-| **Telex** | `s`=sắc, `f`=huyền, `r`=hỏi, `x`=ngã, `j`=nặng | `aa`=â, `ee`=ê, `oo`=ô, `aw`=ă, `ow`=ơ, `uw`=ư, `w`=ư standalone, `[`=ơ, `]`=ư | `dd` | `z` | Default method. **[F]** |
+| **Telex** | `s`=sắc, `f`=huyền, `r`=hỏi, `x`=ngã, `j`=nặng | `aa`=â, `ee`=ê, `oo`=ô, `aw`=ă, `ow`=ơ, `uw`=ư, `w`=ư standalone, `[`=ơ, `]`=ư | `dd` | `z` (tone **and** shapes) | Default method. **[F]** |
 | **Simple Telex** | same | same **except**: a leading `w` stays `w` (W only converts after U/O/A), and `[`/`]` are not special | `dd` | `z` | UniKey 4.6 RC2 behaviour. **[F]** |
 | **VNI** | `1`..`5` (sắc, huyền, hỏi, ngã, nặng) | `6`=â/ê/ô, `7`=ơ/ư, `8`=ă | `9` after `d` | `0` | Familiar to VNI typists; digits must not leak when used as modifiers. **[F]** |
 | **VIQR** | `'`=sắc, `` ` ``=huyền, `?`=hỏi, `~`=ngã, `.`=nặng | `^`=â/ê/ô, `+`=ơ/ư, `(`=ă | `dd` | `0` | Escape char `\`. `VIQR*` variant uses `*` for horn. **[F]** |

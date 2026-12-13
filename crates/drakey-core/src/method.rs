@@ -154,6 +154,15 @@ fn stroke_d(word: &mut Word) -> Outcome {
     }
 }
 
+fn remove_tone(word: &mut Word) -> Outcome {
+    if word.tone() == Tone::None {
+        Outcome::Literal
+    } else {
+        word.set_tone(Tone::None);
+        Outcome::Applied
+    }
+}
+
 fn remove_all(word: &mut Word) -> Outcome {
     if word.has_diacritics() {
         word.clear_diacritics();
@@ -252,14 +261,7 @@ fn vni(word: &mut Word, ch: char) -> Outcome {
         },
         '8' => shape_last(word, &['a'], Shape::Breve),
         '9' => stroke_d(word),
-        '0' => {
-            if word.tone() == Tone::None {
-                Outcome::Literal
-            } else {
-                word.set_tone(Tone::None);
-                Outcome::Applied
-            }
-        }
+        '0' => remove_tone(word),
         _ => Outcome::Literal,
     }
 }
@@ -277,6 +279,7 @@ fn viqr(word: &mut Word, ch: char) -> Outcome {
             None => shape_last(word, &['o', 'u'], Shape::Horn),
         },
         '(' => shape_last(word, &['a'], Shape::Breve),
+        '0' => remove_tone(word),
         'd' => stroke_d(word),
         _ => Outcome::Literal,
     }
@@ -335,6 +338,18 @@ mod tests {
         assert_eq!(render("a8", Method::Vni), "ă");
         assert_eq!(render("hoa2", Method::Vni), "hòa");
         assert_eq!(render("hoa20", Method::Vni), "hoa");
+    }
+
+    #[test]
+    fn zero_removes_the_tone_only() {
+        // VNI and VIQR: `0` strips the tone, the shape stays (`việt` → `viêt`).
+        for method in [Method::Vni, Method::Viqr] {
+            let mut word = feed("vieejt", Method::Telex);
+            assert_eq!(word.render(ToneStyle::Old), "việt");
+            assert_eq!(apply(&mut word, '0', method), Outcome::Applied);
+            assert_eq!(word.render(ToneStyle::Old), "viêt");
+            assert_eq!(apply(&mut word, '0', method), Outcome::Literal);
+        }
     }
 
     #[test]

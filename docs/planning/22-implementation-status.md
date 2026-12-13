@@ -69,15 +69,17 @@ is no platform adapter yet.
 | Methods are TOML data from day one (ADR-0006) | Rules live in `drakey-core` as data-shaped code (`Method` + tables); TOML loader is the next task | Keeps Phase 1 dependency-free; the rule interpreter is already data-driven, so the loader is a serialization task, not an architecture change |
 | `serde`/`toml`/`unicode-normalization` in v1 | Not needed yet | Zero-copy composition table makes normalization unnecessary for NFC output; revisit when the config/method loaders land |
 | C ABI with `DrakeySession`/`DrakeyHost` and JSON effects | Simpler engine-scoped ABI returning engine-owned UTF-8 | No adapter exists yet; the session layer arrives with the first adapter (T-109/T-110). The header is versioned, so this is an additive change |
+| VIQR escape character `\` | Not implemented: `\` ends the word like any other punctuation | Documented in [08 §2](08-spec-methods.md) but needs engine-key state; tracked with T-104 |
 | Slack/UniKey behavioural oracle before committing semantics | Not yet recorded | Requires a Windows/macOS machine and native input capture; the engine documents provisional repeat/backspace policies instead |
 
 **Provisional semantics — do not ship as "matches UniKey":**
 
 1. Repeating a tone key removes the tone (`ass` → `a`), repeating a shape key removes the shape.
+   `z` (Telex) clears *all* diacritics; `0` (VNI, VIQR) clears only the tone.
 2. Leading `w` is `ư` in Telex, literal in Simple Telex.
 3. `uo` + horn key shapes both letters (`dư-ơ` → `dươ`), which is required for `được`, `người`.
 4. Backspace deletes one raw key and re-renders the word (`pop_key` policy).
-5. Escape restores the literal keys typed.
+5. Escape restores the literal keys typed, case included.
 
 Each of these is a one-line policy change once the recorder in [15 §4](15-test-benchmark.md) produces
 transcripts.
