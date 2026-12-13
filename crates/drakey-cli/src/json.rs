@@ -221,8 +221,7 @@ impl Parser {
                                     return Err("invalid low surrogate".to_string());
                                 }
                                 0x10000
-                                    + (((first as u32 - 0xD800) << 10)
-                                        | (second as u32 - 0xDC00))
+                                    + (((first as u32 - 0xD800) << 10) | (second as u32 - 0xDC00))
                             }
                             0xDC00..=0xDFFF => return Err("unexpected low surrogate".to_string()),
                             _ => first as u32,

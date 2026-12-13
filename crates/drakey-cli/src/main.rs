@@ -118,7 +118,9 @@ fn parse_options(args: &[String]) -> Result<(Options, Vec<String>), String> {
             style_seen = true;
             index += 2;
         } else if arg.starts_with('-') {
-            return Err(format!("unknown option {arg:?}; use `--` before literal arguments"));
+            return Err(format!(
+                "unknown option {arg:?}; use `--` before literal arguments"
+            ));
         } else {
             positional.push(arg.to_string());
             index += 1;
@@ -243,6 +245,20 @@ fn check_json(checked: usize, failures: usize) -> String {
     format!("{{\"checked\":{checked},\"failures\":{failures}}}")
 }
 
+fn parse_tsv_row(line: &str) -> Result<Option<(&str, &str)>, &'static str> {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    if line.trim().is_empty() || line.trim_start().starts_with('#') {
+        return Ok(None);
+    }
+    let mut fields = line.split('\t');
+    let keys = fields.next().unwrap_or_default();
+    let expected = fields.next().ok_or("missing expected column")?;
+    if fields.next().is_some() {
+        return Err("unexpected extra TSV column");
+    }
+    Ok(Some((keys, expected)))
+}
+
 fn cmd_check(args: &[String]) -> ExitCode {
     let (wants_json, filtered) = extract_flag(args, "--json");
     let (options, positional) = match parse_options(&filtered) {
@@ -268,22 +284,15 @@ fn cmd_check(args: &[String]) -> ExitCode {
             }
         };
         for (line_no, raw) in data.lines().enumerate() {
-            let line = raw.strip_suffix('\r').unwrap_or(raw);
-            if line.trim().is_empty() || line.trim_start().starts_with('#') {
-                continue;
-            }
-            let mut fields = line.split('\t');
-            let keys = fields.next().unwrap_or_default();
-            let Some(expected) = fields.next() else {
-                eprintln!("{path}:{}: missing expected column", line_no + 1);
-                total_failures += 1;
-                continue;
+            let (keys, expected) = match parse_tsv_row(raw) {
+                Ok(Some(row)) => row,
+                Ok(None) => continue,
+                Err(error) => {
+                    eprintln!("{path}:{}: {error}", line_no + 1);
+                    total_failures += 1;
+                    continue;
+                }
             };
-            if fields.next().is_some() {
-                eprintln!("{path}:{}: unexpected extra TSV column", line_no + 1);
-                total_failures += 1;
-                continue;
-            }
             let mut engine = Engine::new(options);
             let actual = type_into(&mut engine, keys);
             total_checked += 1;
@@ -521,9 +530,19 @@ fn percentile(sorted: &[f64], fraction: f64) -> f64 {
     sorted.get(index).copied().unwrap_or(0.0)
 }
 
+const DEFAULT_BENCH_ITERS: usize = 20_000;
+const MAX_BENCH_ITERS: usize = 100_000;
+
+fn parse_bench_iterations(value: &str) -> Result<usize, &'static str> {
+    match value.parse::<usize>() {
+        Ok(parsed) if (1..=MAX_BENCH_ITERS).contains(&parsed) => Ok(parsed),
+        _ => Err("benchmark iteration count is out of range"),
+    }
+}
+
 fn cmd_bench(args: &[String]) -> ExitCode {
-    const DEFAULT_ITERS: usize = 20_000;
-    const MAX_ITERS: usize = 100_000;
+    const DEFAULT_ITERS: usize = DEFAULT_BENCH_ITERS;
+    const MAX_ITERS: usize = MAX_BENCH_ITERS;
 
     // Bound the per-key sample allocation and reject invalid values instead of
     // silently falling back to a different benchmark configuration.
@@ -560,11 +579,9 @@ fn cmd_bench(args: &[String]) -> ExitCode {
                     }
                 }
             } else {
-                match value.parse::<usize>() {
-                    Ok(parsed) if (1..=MAX_ITERS).contains(&parsed) => {
-                        requested_iters = Some(parsed);
-                    }
-                    _ => {
+                match parse_bench_iterations(value) {
+                    Ok(parsed) => requested_iters = Some(parsed),
+                    Err(_) => {
                         eprintln!("error: --iters must be between 1 and {MAX_ITERS}");
                         return ExitCode::FAILURE;
                     }
@@ -589,11 +606,9 @@ fn cmd_bench(args: &[String]) -> ExitCode {
                 eprintln!("error: duplicate option --iters");
                 return ExitCode::FAILURE;
             }
-            match value.parse::<usize>() {
-                Ok(parsed) if (1..=MAX_ITERS).contains(&parsed) => {
-                    requested_iters = Some(parsed);
-                }
-                _ => {
+            match parse_bench_iterations(value) {
+                Ok(parsed) => requested_iters = Some(parsed),
+                Err(_) => {
                     eprintln!("error: --iters must be between 1 and {MAX_ITERS}");
                     return ExitCode::FAILURE;
                 }
@@ -762,11 +777,9 @@ mod tests {
         assert!(parse_options(&["--method".to_string(), "nope".to_string()]).is_err());
         assert!(parse_options(&["--tone-style=legacy".to_string()]).is_err());
         assert!(parse_options(&["--bogus".to_string()]).is_err());
-        assert!(parse_options(&[
-            "--method=telex".to_string(),
-            "--method=vni".to_string(),
-        ])
-        .is_err());
+        assert!(
+            parse_options(&["--method=telex".to_string(), "--method=vni".to_string(),]).is_err()
+        );
     }
 
     #[test]
@@ -788,24 +801,16 @@ mod tests {
 
     #[test]
     fn checker_rejects_empty_and_whitespace_extra_tsv_columns() {
-        let filename = format!("drakey-extra-column-{}.tsv", std::process::id());
-        let path = std::env::temp_dir().join(filename);
-        std::fs::write(&path, "a\ta\t\nb\tb\t \n").expect("write temporary transcript");
-        let args = vec![path.to_string_lossy().into_owned()];
-        assert_eq!(cmd_check(&args), std::process::ExitCode::FAILURE);
-        std::fs::remove_file(path).expect("remove temporary transcript");
+        assert_eq!(parse_tsv_row("a\ta\t"), Err("unexpected extra TSV column"));
+        assert_eq!(parse_tsv_row("b\tb\t "), Err("unexpected extra TSV column"));
+        assert_eq!(parse_tsv_row("ok\tok"), Ok(Some(("ok", "ok"))));
     }
 
     #[test]
     fn bench_rejects_unsafe_iteration_counts() {
-        assert_eq!(
-            cmd_bench(&["--iters".to_string(), "0".to_string()]),
-            std::process::ExitCode::FAILURE
-        );
-        assert_eq!(
-            cmd_bench(&["--iters=100001".to_string()]),
-            std::process::ExitCode::FAILURE
-        );
+        assert!(parse_bench_iterations("0").is_err());
+        assert!(parse_bench_iterations("100001").is_err());
+        assert_eq!(parse_bench_iterations("20000"), Ok(20_000));
     }
 
     #[test]

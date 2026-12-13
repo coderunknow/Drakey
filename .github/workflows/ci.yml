@@ -131,8 +131,7 @@ jobs:
           SOURCE_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           set -euo pipefail
-          baseline=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-            -f "branch=$SOURCE_BRANCH" -f per_page=100 \
+          baseline=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=$SOURCE_BRANCH&per_page=100" \
             --jq '.workflow_runs[] | select(.conclusion == "success") | .head_sha' \
             | grep -v "^$CANDIDATE_SHA$" | head -n 1 || true)
           if [ -z "$baseline" ]; then
@@ -145,6 +144,7 @@ jobs:
         with:
           ref: ${{ steps.baseline.outputs.baseline_sha }}
           path: baseline
+          fetch-depth: 0
           persist-credentials: false
       - name: Check out candidate
         uses: actions/checkout@v4
