@@ -240,7 +240,11 @@ fn apply_case(raw: &[char], text: String) -> String {
     if upper == letters.len() && letters.len() > 1 {
         return text.to_uppercase();
     }
-    if !letters.first().map(|c| c.is_ascii_uppercase()).unwrap_or(false) {
+    if !letters
+        .first()
+        .map(|c| c.is_ascii_uppercase())
+        .unwrap_or(false)
+    {
         return text;
     }
     let mut chars = text.chars();
