@@ -548,11 +548,14 @@ impl Session {
 
     /// Compose in a preedit window: the document is untouched until the end.
     fn key_preedit(&mut self, ch: char) -> Outcome {
+        // The engine closes the token when a key ends it, so the composed text
+        // is read before the key is offered.
+        let composed = self.engine.text();
         let action = self.engine.key(ch);
         match action {
             Action::PassThrough => {
                 // The token ended: commit it and let the key through.
-                let effects = self.commit_preedit();
+                let effects = self.commit_preedit(composed);
                 Outcome {
                     consumed: false,
                     effects,
@@ -605,7 +608,8 @@ impl Session {
     /// Commit whatever the session owes the document.
     fn commit(&mut self) -> Vec<Effect> {
         if self.is_preedit() {
-            self.commit_preedit()
+            let text = self.engine.text();
+            self.commit_preedit(text)
         } else {
             self.engine.reset();
             Vec::new()
@@ -613,8 +617,7 @@ impl Session {
     }
 
     /// Put the preedit string into the document.
-    fn commit_preedit(&mut self) -> Vec<Effect> {
-        let text = self.engine.text();
+    fn commit_preedit(&mut self, text: String) -> Vec<Effect> {
         self.engine.reset();
         if text.is_empty() {
             Vec::new()
@@ -626,9 +629,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        AppPolicy, Capabilities, Effect, Options, Outcome, Session, SessionEvent, Status,
-    };
+    use super::{AppPolicy, Capabilities, Effect, Options, Outcome, Session, SessionEvent, Status};
 
     fn session() -> Session {
         Session::new(Options::default())
