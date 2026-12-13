@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   checks: write
+  pull-requests: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -72,10 +73,13 @@ jobs:
         run: |
           report="$RUNNER_TEMP/ci-report.md"
           [ -s "$report" ] || exit 0
-          id=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" --paginate \
-                 --jq '.check_runs[] | select(.name | startswith("test (")) | select(.status != "completed") | .id' | head -1)
-          [ -n "$id" ] || exit 0
-          head -c 60000 "$report" > "$RUNNER_TEMP/ci-report-small.md"
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$id" \
-            -F 'output[title]=CI failure details' \
-            -F "output[summary]=@$RUNNER_TEMP/ci-report-small.md"
+          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --json number --jq '.[0].number' 2>/dev/null)
+          [ -n "$pr" ] || exit 0
+          {
+            echo "### CI failure: ${{ matrix.os }}"
+            echo
+            echo "Commit: $GITHUB_SHA"
+            echo
+            cat "$report"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
