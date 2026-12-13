@@ -41,7 +41,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 4 | ABI version, end-to-end typing over the ABI, null-pointer safety |
-| CLI unit tests | 16 | strict JSON grammar/Unicode, replay expectation validation, JSON summaries, option and benchmark bounds |
+| CLI unit tests | 17 | strict JSON grammar/Unicode/range, replay expectation validation, JSON summaries, option and benchmark bounds |
 | CLI integration (CI) | 15 invocations | `check` ×4 methods, replay, p99-gated bench, type/method/check/bench JSON, invalid-option rejection, literal dash input, invalid-iteration rejection, version |
 
 Behaviour evidence, with the exact inputs and limits, is in

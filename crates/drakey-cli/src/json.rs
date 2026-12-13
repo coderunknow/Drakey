@@ -305,7 +305,7 @@ pub fn parse(text: &str) -> Result<Json, String> {
     let value = parser.parse_value(0)?;
     parser.skip_whitespace();
     if parser.pos != parser.chars.len() {
-        return Err(format!("trailing data at byte offset {}", parser.pos));
+        return Err(format!("trailing data at character offset {}", parser.pos));
     }
     Ok(value)
 }
@@ -363,6 +363,8 @@ mod tests {
         assert!(parse("{}x").is_err());
         assert!(parse(r#"{"a":"unterminated}"#).is_err());
         assert!(parse("[] []").is_err());
+        let error = parse("\"é\"x").expect_err("trailing data");
+        assert!(error.contains("character offset 3"), "{error}");
     }
 
     #[test]

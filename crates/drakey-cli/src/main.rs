@@ -727,8 +727,8 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_json, describe, expected_effects, methods_json, parse_bench_iterations,
-        parse_options, parse_tsv_row, percentile, type_into,
+        bench_json, check_json, describe, expected_effects, extract_flag, methods_json,
+        parse_bench_iterations, parse_options, parse_tsv_row, percentile, type_into,
     };
     use drakey_core::{Action, Engine, Options};
 
@@ -789,6 +789,14 @@ mod tests {
             parsed.map(|(_, positional)| positional),
             Ok(vec!["--not-an-option".to_string()])
         );
+    }
+
+    #[test]
+    fn json_flag_after_separator_stays_literal() {
+        let args = ["--json".to_string(), "--".to_string(), "--json".to_string()];
+        let (enabled, remaining) = extract_flag(&args, "--json");
+        assert!(enabled);
+        assert_eq!(remaining, vec!["--".to_string(), "--json".to_string()]);
     }
 
     #[test]
