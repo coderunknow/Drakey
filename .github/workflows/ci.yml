@@ -1,0 +1,110 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: toolchain
+        shell: bash
+        run: rustc --version && cargo --version
+      - name: checks
+        shell: bash
+        run: |
+          set +e
+          report="$RUNNER_TEMP/ci-report.md"
+          : > "$report"
+          fail=0
+          all="$RUNNER_TEMP/all.log"
+          : > "$all"
+          run_check() {
+            name="$1"; shift
+            out=$("$@" 2>&1)
+            rc=$?
+            { echo "== $name (exit $rc)"; printf '%s\n' "$out"; } >> "$all"
+            if [ "$rc" -ne 0 ]; then
+              fail=1
+              echo "FAILED: $name (exit $rc)"
+              {
+                echo "## $name (exit $rc)"
+                echo '```'
+                printf '%s\n' "$out" | head -400
+                echo '```'
+              } >> "$report"
+            else
+              echo "ok: $name"
+            fi
+          }
+          run_check fmt cargo fmt --all -- --check
+          run_check clippy cargo clippy --workspace --all-targets -- -D warnings
+          run_check test cargo test --workspace --all-targets
+          run_check doc cargo doc --workspace --no-deps
+          run_check cli-check-telex cargo run --quiet -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
+          run_check cli-check-simple cargo run --quiet -p drakey-cli -- check --method simple-telex crates/drakey-core/tests/data/simple-telex.tsv
+          run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
+          run_check cli-check-viqr cargo run --quiet -p drakey-cli -- check --method viqr crates/drakey-core/tests/data/viqr.tsv
+          run_check cli-replay cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+          run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
+          run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
+          run_check cli-version cargo run --quiet -p drakey-cli -- --version
+          run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q "\"p99_us\":"'
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            # Enforce the declared MSRV on one runner.
+            run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'
+          fi
+          exit "$fail"
+      - name: publish failure details
+        if: failure() && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set +e
+          report="$RUNNER_TEMP/ci-report.md"
+          {
+            echo "### CI failure: ${{ matrix.os }}"
+            echo
+            echo "Commit: $GITHUB_SHA"
+            echo
+            if [ -s "$report" ]; then
+              cat "$report"
+            else
+              echo "(no report written; tail of the raw log follows)"
+              echo '```'
+              tail -80 "$RUNNER_TEMP/all.log" 2>/dev/null || echo "no log"
+              echo '```'
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.json"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"

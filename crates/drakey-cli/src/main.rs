@@ -1,0 +1,502 @@
+//! `drakey` command line: type, check, replay, benchmark and validate.
+//!
+//! Used by CI and by contributors as the fastest feedback loop; the engine is
+//! identical to the one the OS adapters call.
+
+mod json;
+
+use std::process::ExitCode;
+use std::time::Instant;
+
+use drakey_core::{Action, Engine, Method, Options, ToneStyle};
+
+const USAGE: &str = "\
+drakey — Vietnamese input engine tools
+
+USAGE:
+  drakey type [--method M] [--tone-style S] [--json] <keys>
+  drakey check <transcript.tsv>...
+  drakey replay <transcript.jsonl> [--method M] [--tone-style S]
+  drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
+  drakey validate <word>
+  drakey methods
+  drakey --version | --help
+
+METHODS: telex, simple-telex, vni, viqr
+STYLES:  old, new
+
+TSV format:    keys<TAB>expected        (one word per line, `#` comment)
+JSONL format:  {\"seq\":1,\"key\":{\"ch\":\"v\"},\"expect\":{...}}
+               see docs/planning/15-test-benchmark.md §3.";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(command) = args.first() else {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    };
+    let rest = args.get(1..).unwrap_or(&[]);
+    match command.as_str() {
+        "type" => cmd_type(rest),
+        "check" => cmd_check(rest),
+        "replay" => cmd_replay(rest),
+        "bench" => cmd_bench(rest),
+        "validate" => cmd_validate(rest),
+        "methods" => {
+            for method in [
+                Method::Telex,
+                Method::SimpleTelex,
+                Method::Vni,
+                Method::Viqr,
+            ] {
+                println!("{}", method.id());
+            }
+            ExitCode::SUCCESS
+        }
+        "-V" | "--version" | "version" => {
+            println!("drakey {}", drakey_core::version());
+            ExitCode::SUCCESS
+        }
+        "-h" | "--help" | "help" => {
+            println!("drakey {}\n\n{USAGE}", drakey_core::version());
+            ExitCode::SUCCESS
+        }
+        other => {
+            eprintln!("unknown command: {other}\n\n{USAGE}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn set_method(options: &mut Options, value: &str) {
+    match Method::parse(value) {
+        Some(method) => options.method = method,
+        None => eprintln!("warning: unknown method {value:?}, keeping default"),
+    }
+}
+
+fn set_style(options: &mut Options, value: &str) {
+    match value {
+        "new" => options.tone_style = ToneStyle::New,
+        "old" => options.tone_style = ToneStyle::Old,
+        _ => eprintln!("warning: unknown tone style {value:?}, keeping default"),
+    }
+}
+
+fn parse_options(args: &[String]) -> (Options, Vec<String>) {
+    let mut options = Options::default();
+    let mut positional = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args.get(index).map(String::as_str).unwrap_or_default();
+        if let Some(value) = arg.strip_prefix("--method=") {
+            set_method(&mut options, value);
+            index += 1;
+        } else if arg == "--method" {
+            match args.get(index + 1) {
+                Some(value) => {
+                    set_method(&mut options, value);
+                    index += 2;
+                }
+                None => index += 1,
+            }
+        } else if let Some(value) = arg.strip_prefix("--tone-style=") {
+            set_style(&mut options, value);
+            index += 1;
+        } else if arg == "--tone-style" {
+            match args.get(index + 1) {
+                Some(value) => {
+                    set_style(&mut options, value);
+                    index += 2;
+                }
+                None => index += 1,
+            }
+        } else {
+            positional.push(arg.to_string());
+            index += 1;
+        }
+    }
+    (options, positional)
+}
+
+fn apply_action(buffer: &mut String, action: &Action) {
+    match action {
+        Action::PassThrough => {}
+        Action::Replace { before, text } => {
+            let keep = buffer.chars().count().saturating_sub(*before);
+            let kept: String = buffer.chars().take(keep).collect();
+            *buffer = kept;
+            buffer.push_str(text);
+        }
+    }
+}
+
+fn type_into(engine: &mut Engine, keys: &str) -> String {
+    let mut buffer = String::new();
+    for ch in keys.chars() {
+        let action = engine.key(ch);
+        match &action {
+            Action::PassThrough => buffer.push(ch),
+            Action::Replace { .. } => apply_action(&mut buffer, &action),
+        }
+    }
+    buffer
+}
+
+fn cmd_type(args: &[String]) -> ExitCode {
+    let wants_json = args.iter().any(|arg| arg == "--json");
+    let filtered: Vec<String> = args
+        .iter()
+        .filter(|arg| arg.as_str() != "--json")
+        .cloned()
+        .collect();
+    let (options, positional) = parse_options(&filtered);
+    let keys = positional.join(" ");
+    let mut engine = Engine::new(options);
+    if wants_json {
+        // NDJSON: one line per key, for adapter debugging and diffing.
+        for ch in keys.chars() {
+            let action = engine.key(ch);
+            let (kind, before, text) = match &action {
+                Action::PassThrough => ("pass", 0, String::new()),
+                Action::Replace { before, text } => ("replace", *before, text.clone()),
+            };
+            println!(
+                "{{\"key\":\"{}\",\"action\":\"{kind}\",\"before\":{before},\"text\":\"{}\",\"word\":\"{}\"}}",
+                json::escape(&ch.to_string()),
+                json::escape(&text),
+                json::escape(&engine.text())
+            );
+        }
+        return ExitCode::SUCCESS;
+    }
+    println!("{}", type_into(&mut engine, &keys));
+    ExitCode::SUCCESS
+}
+
+fn cmd_check(args: &[String]) -> ExitCode {
+    let (options, positional) = parse_options(args);
+    if positional.is_empty() {
+        eprintln!("usage: drakey check <transcript.tsv>...");
+        return ExitCode::FAILURE;
+    }
+    let mut total_checked = 0usize;
+    let mut total_failures = 0usize;
+    for path in &positional {
+        let data = match std::fs::read_to_string(path) {
+            Ok(data) => data,
+            Err(err) => {
+                eprintln!("error: cannot read {path}: {err}");
+                total_failures += 1;
+                continue;
+            }
+        };
+        for (line_no, raw) in data.lines().enumerate() {
+            let line = raw.trim_end();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut fields = line.split('\t');
+            let keys = fields.next().unwrap_or_default();
+            let Some(expected) = fields.next() else {
+                eprintln!("{path}:{}: missing expected column", line_no + 1);
+                total_failures += 1;
+                continue;
+            };
+            let mut engine = Engine::new(options);
+            let actual = type_into(&mut engine, keys);
+            total_checked += 1;
+            if actual != expected {
+                eprintln!(
+                    "{path}:{}: {keys:?} => {actual:?}, expected {expected:?}",
+                    line_no + 1
+                );
+                total_failures += 1;
+            }
+        }
+    }
+    if total_failures == 0 {
+        println!("ok: {total_checked} transcripts");
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("{total_failures} of {total_checked} transcripts failed");
+        ExitCode::FAILURE
+    }
+}
+
+/// One observed effect, normalised for comparison: `(kind, deleted, text)`.
+type Effect = (String, usize, String);
+
+fn describe(action: &Action) -> Vec<Effect> {
+    match action {
+        Action::PassThrough => vec![("pass".to_string(), 0, String::new())],
+        Action::Replace { before, text } if *before == 0 => {
+            vec![("insert".to_string(), 0, text.clone())]
+        }
+        Action::Replace { before, text } => {
+            vec![("replace".to_string(), *before, text.clone())]
+        }
+    }
+}
+
+fn expected_effects(value: &json::Json) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    let Some(items) = value.get("effects").and_then(json::Json::as_array) else {
+        return effects;
+    };
+    for item in items {
+        let kind = item
+            .get("t")
+            .and_then(json::Json::as_str)
+            .unwrap_or("")
+            .to_string();
+        let deleted = item.get("del").and_then(json::Json::as_u64).unwrap_or(0) as usize;
+        let text = item
+            .get("text")
+            .and_then(json::Json::as_str)
+            .unwrap_or("")
+            .to_string();
+        effects.push((kind, deleted, text));
+    }
+    effects
+}
+
+fn cmd_replay(args: &[String]) -> ExitCode {
+    let (options, positional) = parse_options(args);
+    let Some(path) = positional.first() else {
+        eprintln!("usage: drakey replay <transcript.jsonl>");
+        return ExitCode::FAILURE;
+    };
+    let data = match std::fs::read_to_string(path) {
+        Ok(data) => data,
+        Err(err) => {
+            eprintln!("error: cannot read {path}: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut engine = Engine::new(options);
+    let mut checked = 0usize;
+    let mut failures = 0usize;
+    for (line_no, raw) in data.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let position = line_no + 1;
+        let document = match json::parse(line) {
+            Ok(value) => value,
+            Err(err) => {
+                eprintln!("{path}:{position}: invalid JSON: {err}");
+                failures += 1;
+                continue;
+            }
+        };
+        let ch = document
+            .get("key")
+            .and_then(|key| key.get("ch"))
+            .and_then(json::Json::as_str)
+            .and_then(|s| s.chars().next());
+        let Some(ch) = ch else {
+            eprintln!("{path}:{position}: missing key.ch");
+            failures += 1;
+            continue;
+        };
+        let action = engine.key(ch);
+        let actual = describe(&action);
+        checked += 1;
+        let Some(expect) = document.get("expect") else {
+            continue;
+        };
+        if let Some(consumed) = expect.get("consumed").and_then(json::Json::as_bool) {
+            let actual_consumed = actual
+                .first()
+                .map(|(kind, _, _)| kind != "pass")
+                .unwrap_or(false);
+            if consumed != actual_consumed {
+                eprintln!("{path}:{position}: consumed={actual_consumed}, expected {consumed}");
+                failures += 1;
+                continue;
+            }
+        }
+        if let Some(expected_text) = expect.get("text").and_then(json::Json::as_str) {
+            let current = engine.text();
+            if current != expected_text {
+                eprintln!("{path}:{position}: text {current:?}, expected {expected_text:?}");
+                failures += 1;
+                continue;
+            }
+        }
+        let expected = expected_effects(expect);
+        if !expected.is_empty() && expected != actual {
+            eprintln!("{path}:{position}: key {ch:?} effects {actual:?}, expected {expected:?}");
+            failures += 1;
+        }
+    }
+    if failures == 0 {
+        println!("ok: {checked} keys replayed");
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("{failures} of {checked} keys failed");
+        ExitCode::FAILURE
+    }
+}
+
+/// Machine-readable benchmark summary: one line, stable field names.
+fn bench_json(method: &str, keys: usize, total_ms: f64, pct: [f64; 4], checksum: usize) -> String {
+    let [p50, p90, p99, max] = pct;
+    format!(
+        "{{\"method\":\"{}\",\"keys\":{keys},\"total_ms\":{total_ms:.3},\"p50_us\":{p50:.3},\"p90_us\":{p90:.3},\"p99_us\":{p99:.3},\"max_us\":{max:.3},\"checksum\":{checksum}}}",
+        json::escape(method)
+    )
+}
+
+fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let index = ((sorted.len() as f64 - 1.0) * fraction).round() as usize;
+    sorted.get(index).copied().unwrap_or(0.0)
+}
+
+fn cmd_bench(args: &[String]) -> ExitCode {
+    // `--max-p99-us` is a regression gate: fail if the p99 exceeds it.
+    let mut limit: Option<f64> = None;
+    let mut as_json = false;
+    let mut filtered: Vec<String> = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args.get(index).map(String::as_str).unwrap_or_default();
+        if arg == "--max-p99-us" {
+            limit = args
+                .get(index + 1)
+                .and_then(|value| value.parse::<f64>().ok());
+            index += 2;
+        } else if let Some(value) = arg.strip_prefix("--max-p99-us=") {
+            limit = value.parse::<f64>().ok();
+            index += 1;
+        } else if arg == "--json" {
+            as_json = true;
+            index += 1;
+        } else {
+            filtered.push(arg.to_string());
+            index += 1;
+        }
+    }
+    let (options, positional) = parse_options(&filtered);
+    let iters: usize = positional
+        .first()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(20_000);
+    let corpus = "vieejt nam hoaf khoer thuyr nguowif dduwowngf truwowngf";
+    let mut samples: Vec<f64> = Vec::with_capacity(iters.saturating_mul(corpus.len()));
+    let start = Instant::now();
+    let mut checksum = 0usize;
+    for _ in 0..iters {
+        let mut engine = Engine::new(options);
+        for ch in corpus.chars() {
+            let key_start = Instant::now();
+            let action = engine.key(ch);
+            samples.push(key_start.elapsed().as_secs_f64());
+            if let Action::Replace { text, .. } = action {
+                checksum = checksum.wrapping_add(text.len());
+            }
+        }
+    }
+    let elapsed = start.elapsed();
+    samples.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let keys = samples.len().max(1);
+    let p50 = percentile(&samples, 0.50) * 1e6;
+    let p90 = percentile(&samples, 0.90) * 1e6;
+    let p99 = percentile(&samples, 0.99) * 1e6;
+    let max = percentile(&samples, 1.0) * 1e6;
+    let total_ms = elapsed.as_secs_f64() * 1000.0;
+    if as_json {
+        println!(
+            "{}",
+            bench_json(
+                options.method.id(),
+                keys,
+                total_ms,
+                [p50, p90, p99, max],
+                checksum
+            )
+        );
+    } else {
+        println!("keys: {keys}");
+        println!("total: {total_ms:.3} ms");
+        println!("p50: {p50:.3} us");
+        println!("p90: {p90:.3} us");
+        println!("p99: {p99:.3} us");
+        println!("max: {max:.3} us");
+        println!("checksum: {checksum}");
+    }
+    match limit {
+        Some(limit) if p99 > limit => {
+            eprintln!("p99 {p99:.3} us exceeds the {limit:.3} us budget");
+            ExitCode::FAILURE
+        }
+        Some(limit) => {
+            println!("p99 within budget ({limit:.3} us)");
+            ExitCode::SUCCESS
+        }
+        None => ExitCode::SUCCESS,
+    }
+}
+
+fn cmd_validate(args: &[String]) -> ExitCode {
+    let Some(word) = args.first() else {
+        eprintln!("usage: drakey validate <word>");
+        return ExitCode::FAILURE;
+    };
+    let valid = drakey_core::Word::parse(word).is_valid_syllable();
+    println!("{word}: {}", if valid { "valid" } else { "invalid" });
+    if valid {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bench_json, describe, percentile, type_into};
+    use drakey_core::{Action, Engine, Options};
+
+    #[test]
+    fn type_into_matches_engine() {
+        let mut engine = Engine::new(Options::default());
+        assert_eq!(type_into(&mut engine, "vieejt"), "việt");
+    }
+
+    #[test]
+    fn describe_normalises_actions() {
+        assert_eq!(describe(&Action::PassThrough).len(), 1);
+        let insert = describe(&Action::Replace {
+            before: 0,
+            text: "a".to_string(),
+        });
+        assert_eq!(insert.first().map(|e| e.0.as_str()), Some("insert"));
+        let replace = describe(&Action::Replace {
+            before: 2,
+            text: "ệt".to_string(),
+        });
+        assert_eq!(replace.first().map(|e| e.0.as_str()), Some("replace"));
+    }
+
+    #[test]
+    fn bench_json_is_one_stable_line() {
+        let line = bench_json("telex", 100, 1.5, [1.0, 2.0, 3.0, 4.0], 42);
+        assert!(line.starts_with("{\"method\":\"telex\""));
+        assert!(line.contains("\"p99_us\":3.000"));
+        assert!(line.contains("\"checksum\":42"));
+        assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn percentiles_are_sane() {
+        let values = [1.0, 2.0, 3.0, 4.0, 5.0];
+        assert_eq!(percentile(&values, 0.0), 1.0);
+        assert_eq!(percentile(&values, 1.0), 5.0);
+        assert_eq!(percentile(&[], 0.5), 0.0);
+    }
+}

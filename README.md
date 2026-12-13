@@ -1,0 +1,50 @@
+# Drakey
+
+A Vietnamese input method engine: a Rust core with thin, native OS adapters. Offline only — typed text
+never leaves the device.
+
+**Status: engine core only (pre-alpha).** There is no Windows/macOS/Linux adapter yet, so there is
+nothing to install. What exists today is the portable engine plus its test and CI infrastructure:
+
+| Crate | What it does |
+|---|---|
+| `crates/drakey-core` | Telex, Simple Telex, VNI, VIQR; tone placement (old/new style); casing; inline composition; backspace/escape; syllable validation |
+| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / methods` |
+| `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) for the future OS adapters |
+
+No external dependencies; the core is `unsafe`-free. Details and honest gaps:
+[`docs/planning/22-implementation-status.md`](docs/planning/22-implementation-status.md).
+
+## Try it
+
+```bash
+cargo test --workspace
+cargo run -p drakey-cli -- type --method telex vieejt        # việt
+cargo run -p drakey-cli -- type --method vni d9u7o7ng2       # đường
+cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
+cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+cargo run -p drakey-cli -- bench --iters 20000
+cargo run -p drakey-cli -- validate nghiêng                 # valid
+cargo run -p drakey-cli -- --version
+```
+
+## Design in one paragraph
+
+The engine is a pure function of the raw keys typed for the current word, so backspace is exact (pop a
+key and re-render) and behaviour is replayable in tests. Each keystroke returns either *pass through* or
+*replace N characters before the caret with this text*, using the smallest possible edit. There is no
+daemon on the key path, no network code, and no global state. The planned OS integration uses Windows
+TSF, macOS InputMethodKit, IBus and Fcitx 5 — frameworks, not keyboard hooks.
+
+Architecture, specs, ADRs, roadmap and open questions live in [`docs/planning/`](docs/planning/README.md).
+
+## Privacy
+
+No telemetry, no cloud, no logging of text. The engine has no I/O at all; adapters are required to keep
+it that way. See [`docs/planning/16-privacy-security.md`](docs/planning/16-privacy-security.md) and
+[`SECURITY.md`](SECURITY.md).
+
+## Licence
+
+MIT. UniKey and other GPL-licensed IMEs are behavioural references only; no GPL code is copied. See
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
