@@ -48,6 +48,7 @@ fn random_keys_keep_the_host_and_engine_in_sync() {
             method,
             tone_style: ToneStyle::Old,
             enabled: true,
+            ..Options::default()
         });
         let mut host = String::new();
         for step in 0..20_000 {
