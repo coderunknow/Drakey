@@ -40,6 +40,7 @@ jobs:
       - name: checks
         shell: bash
         run: |
+          set +e
           report="$RUNNER_TEMP/ci-report.md"
           : > "$report"
           fail=0
@@ -72,6 +73,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
         run: |
+          set +e
           report="$RUNNER_TEMP/ci-report.md"
           [ -s "$report" ] || exit 0
           {
