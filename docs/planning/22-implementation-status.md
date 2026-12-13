@@ -40,7 +40,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method, interleaved backspace/Escape/style edits; host stays in sync and edits preserve committed prefix; word stays bounded |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
-| FFI tests | 6 | ABI version, end-to-end typing over the ABI, null-pointer safety, reject unknown method/style selectors |
+| FFI tests | 6 + C smoke | ABI version, end-to-end typing over the ABI, null-pointer safety, reject unknown method/style selectors; Linux compiles and executes a C consumer against the public header |
 | CLI unit tests | 17 | strict JSON grammar/Unicode/range, replay expectation validation, JSON summaries, option and benchmark bounds |
 | CLI integration (CI) | 16 invocations | `check` ×4 methods, deliberately wrong expectation rejection, replay, p99-gated bench, type/method/check/bench JSON, invalid-option rejection, literal dash input, invalid-iteration rejection, version |
 

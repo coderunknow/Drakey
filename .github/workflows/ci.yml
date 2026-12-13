@@ -87,6 +87,7 @@ jobs:
           run_check cli-version cargo run --quiet -p drakey-cli -- --version
           run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q "\"p99_us\":"'
           if [ "$RUNNER_OS" = "Linux" ]; then
+            run_check ffi-c-abi-smoke bash -c 'cargo build --quiet -p drakey-ffi && cc crates/drakey-ffi/tests/abi_smoke.c -I crates/drakey-ffi/include -L target/debug -ldrakey_ffi -Wl,-rpath,"$PWD/target/debug" -o "$RUNNER_TEMP/drakey-abi-smoke" && "$RUNNER_TEMP/drakey-abi-smoke"'
             # Enforce the declared MSRV on one runner.
             run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'
           fi
