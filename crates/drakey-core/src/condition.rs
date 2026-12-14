@@ -85,7 +85,11 @@ impl Condition {
 fn rime_bases(word: &Word) -> String {
     let letters = word.letters();
     match letters.iter().position(|letter| letter.is_vowel()) {
-        Some(first) => letters.iter().skip(first).map(|letter| letter.base).collect(),
+        Some(first) => letters
+            .iter()
+            .skip(first)
+            .map(|letter| letter.base)
+            .collect(),
         None => String::new(),
     }
 }

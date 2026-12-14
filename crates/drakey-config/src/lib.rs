@@ -781,7 +781,10 @@ mod tests {
         assert_eq!(loaded.config, Config::default());
         assert_eq!(loaded.warnings.len(), 1);
         assert!(
-            loaded.warnings.first().is_some_and(|w| w.contains("schema version 2")),
+            loaded
+                .warnings
+                .first()
+                .is_some_and(|w| w.contains("schema version 2")),
             "{:?}",
             loaded.warnings
         );

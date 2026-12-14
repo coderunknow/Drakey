@@ -547,7 +547,9 @@ fn vowel_list(value: &Value, position: usize) -> Result<Vec<char>, Error> {
         .iter()
         .map(|item| {
             let text = item.as_str().ok_or_else(|| {
-                Error::new(format!("rule {position}: 'last_vowel_in' must hold strings"))
+                Error::new(format!(
+                    "rule {position}: 'last_vowel_in' must hold strings"
+                ))
             })?;
             single_character(text).ok_or_else(|| {
                 Error::new(format!(
