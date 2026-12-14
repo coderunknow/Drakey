@@ -359,6 +359,10 @@ pub struct Session {
     /// The policy entries that a rule added, so clearing the rules removes
     /// only those and never an entry of the user's own policy.
     rule_apps: Vec<String>,
+    /// Commits the session owes the host but could not return yet: a setter
+    /// that changes the mode returns nothing, so the commit waits here and is
+    /// delivered with the next key, backspace, escape or event.
+    pending: Vec<Effect>,
     /// The method the session was created with; a rule may override it.
     base_method: Method,
     /// The session's model of the text at the caret.
@@ -398,6 +402,7 @@ impl Session {
             app: None,
             rules: Vec::new(),
             rule_apps: Vec::new(),
+            pending: Vec::new(),
             base_method: options.method,
             surrounding: None,
         }
@@ -413,10 +418,9 @@ impl Session {
     pub fn set_capabilities(&mut self, capabilities: Capabilities) {
         let before = self.mode();
         self.capabilities = capabilities;
-        // These setters return nothing, so a preedit the mode change leaves
-        // open is dropped here. The next key or focus event commits nothing
-        // for it: see the limitation in docs/planning/22-implementation-status.md.
-        let _ = self.drop_token_if_the_mode_changed(before);
+        // These setters return nothing: the commit waits in `pending`.
+        let effects = self.drop_token_if_the_mode_changed(before);
+        self.pending.extend(effects);
     }
 
     /// Set the inline-edit policy.
@@ -425,7 +429,8 @@ impl Session {
     pub fn set_inline_edit(&mut self, inline_edit: InlineEdit) {
         let before = self.mode();
         self.inline_edit = inline_edit;
-        let _ = self.drop_token_if_the_mode_changed(before);
+        let effects = self.drop_token_if_the_mode_changed(before);
+        self.pending.extend(effects);
     }
 
     /// Set the application policy (the preedit list).
@@ -434,7 +439,8 @@ impl Session {
     pub fn set_app_policy(&mut self, policy: AppPolicy) {
         let before = self.mode();
         self.policy = policy;
-        let _ = self.drop_token_if_the_mode_changed(before);
+        let effects = self.drop_token_if_the_mode_changed(before);
+        self.pending.extend(effects);
     }
 
     /// Sets the per-application rules.
@@ -644,17 +650,38 @@ impl Session {
     /// Offer a key to the session.
     pub fn key(&mut self, ch: char) -> Outcome {
         if self.secure {
-            return Outcome::idle(Status::Secure);
+            return self.with_pending(Outcome::idle(Status::Secure));
         }
-        match self.mode() {
+        let outcome = match self.mode() {
             Mode::Refuse => Outcome::idle(Status::Unsupported),
             Mode::Preedit => self.key_preedit(ch),
             Mode::Inline => self.key_inline(ch),
+        };
+        self.with_pending(outcome)
+    }
+
+    /// Puts the commits the host has not received in front of `outcome`.
+    ///
+    /// They are older than anything the outcome does, so they come first.
+    fn with_pending(&mut self, mut outcome: Outcome) -> Outcome {
+        if self.pending.is_empty() {
+            return outcome;
         }
+        let mut effects = std::mem::take(&mut self.pending);
+        effects.append(&mut outcome.effects);
+        outcome.effects = effects;
+        outcome
     }
 
     /// Delete one typed key.
     pub fn backspace(&mut self) -> Outcome {
+        let outcome = self.backspace_now();
+        self.with_pending(outcome)
+    }
+
+    /// The backspace itself; the commits the host is owed are added by
+    /// [`Session::backspace`].
+    fn backspace_now(&mut self) -> Outcome {
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
@@ -691,6 +718,12 @@ impl Session {
     /// deletion: if the host rewrote the text around the caret, the token is
     /// dropped instead of deleting text that is not ours.
     pub fn escape(&mut self) -> Outcome {
+        let outcome = self.escape_now();
+        self.with_pending(outcome)
+    }
+
+    /// The escape itself; see [`Session::escape`].
+    fn escape_now(&mut self) -> Outcome {
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
@@ -728,6 +761,12 @@ impl Session {
 
     /// Handle an event that is not a key.
     pub fn event(&mut self, event: SessionEvent) -> Outcome {
+        let outcome = self.event_now(event);
+        self.with_pending(outcome)
+    }
+
+    /// The event itself; see [`Session::event`].
+    fn event_now(&mut self, event: SessionEvent) -> Outcome {
         match event {
             SessionEvent::FocusIn { app } => {
                 // The focus change ends the open word first: a preedit that is
@@ -1401,6 +1440,63 @@ mod tests {
                 before: 4,
                 text: "e\u{0302}\u{0301}t".to_string()
             }]
+        );
+    }
+
+    #[test]
+    fn a_mode_change_commits_the_preedit_with_the_next_key() {
+        // The setter returns nothing, so the composed text is owed to the
+        // host: it arrives with the next key, before that key's own effect.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('v');
+        session.key('i');
+        // The host can delete now: the open preedit must not be lost.
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
+        let outcome = session.key('a');
+        assert_eq!(
+            outcome.effects.first(),
+            Some(&Effect::CommitPreedit {
+                text: "vi".to_string()
+            }),
+            "the composed text must reach the host"
+        );
+    }
+
+    #[test]
+    fn a_owed_commit_is_delivered_once() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('v');
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
+        let first = session.key('a');
+        assert!(first
+            .effects
+            .iter()
+            .any(|e| matches!(e, Effect::CommitPreedit { .. })));
+        let second = session.key('b');
+        assert!(
+            !second
+                .effects
+                .iter()
+                .any(|e| matches!(e, Effect::CommitPreedit { .. })),
+            "the commit must not be repeated"
         );
     }
 

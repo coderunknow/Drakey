@@ -187,9 +187,11 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   (`toml`); and the preedit findings in `session`: Escape commits the typed keys, the window shows the
   whole word, a method change commits the open preedit, and clearing rules removes only the entries they
   added. These fixes are verified by CI only; see the limitation below.
-  Still open: `set_capabilities`, `set_inline_edit` and `set_app_policy` return nothing, so a mode change
-  that leaves a preedit open drops it without committing; the C ABI has no effect for "clear preedit".
-  Both need an API change and are deferred.
+  A mode change from `set_capabilities`, `set_inline_edit` or `set_app_policy` commits the open
+  preedit later: those setters return nothing, so the commit is queued and delivered with the next key,
+  backspace, escape or event, exactly once. The host sees it late, not never. A host that never sends
+  another event keeps the text in the queue until it does; the C ABI has no effect for "clear preedit",
+  so an immediate commit needs an API change and is deferred.
 - **Corpus semantics are checked by hand, not by an oracle.** Each row's expected text is written from the
   standard spelling of the word; the engine and the Python model are checked against it.
 
