@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod condition;
 pub mod engine;
 pub mod letter;
 pub mod method;
@@ -18,6 +19,7 @@ pub mod syllable;
 pub mod tone;
 pub mod unicode;
 
+pub use condition::{Condition, Position};
 pub use engine::{Action, Engine, Options, DEFAULT_MAX_TOKEN_CHARS};
 pub use letter::{compose, decompose, is_vowel_base, Letter, Shape};
 pub use method::Method;

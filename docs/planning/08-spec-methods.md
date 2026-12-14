@@ -118,12 +118,12 @@ priority = 100
 | Field | Values | Meaning |
 |---|---|---|
 | `key` | one character | Trigger key, compared after layout resolution and case folding (case is remembered) |
-| `kind` | `tone`, `shape`, `insert`, `remove_tone`, `literal` | What happens |
+| `kind` | `tone`, `shape`, `insert`, `append`, `stroke`, `horn_pair`, `double`, `remove_tone`, `remove_all` | What happens. The escape key of a method is its `escape_char`, not a kind |
 | `tone` | `acute`,`grave`,`hook`,`tilde`,`dot` | For `kind = "tone"` |
 | `shape` | `circumflex`,`breve`,`horn`,`auto` | Target vowel shape; `auto` picks per base vowel |
 | `text` | string | For `kind = "insert"` |
 | `when` | condition object | Guard (see §3.2) |
-| `priority` | integer | Higher wins; ties are a **schema error** |
+| `priority` | integer | Higher wins. Two rules for one key with equal priority are a **schema error** only when neither has a `when` (§3.4) |
 
 ### 3.2 Condition expressions (closed set, no scripting)
 
@@ -138,6 +138,9 @@ priority = 100
 | `rime_in = ["uo","uoi",…]` | constrains the rime (advanced methods) |
 | `preceded_by = ["d"]` | for `đ` (VNI `9`, Telex `dd`) |
 | `all = [ … ]`, `any = [ … ]`, `not = { … }` | boolean composition (depth ≤ 4) |
+
+`last_vowel_in` is accepted on `shape` and `double` rules only, and `shape_absent_for` on `shape` rules
+only; the loader refuses any other use. The conditions of one `when` table all have to hold.
 
 Anything expressible only with a script is **out of scope** for method files; that is what plugins are
 for (post-1.0). This keeps method files auditable and deterministic.
@@ -165,6 +168,10 @@ The loader rejects a method file when:
 3. `id` collides with a built-in (user override requires `override = true`),
 4. conditions nest deeper than 4, or reference unknown fields,
 5. `text` is longer than 8 characters (modifiers are not macros).
+
+Rule 1 is the rule that applies; §3.2 says the same in short. A method file of a newer schema version is
+refused: a method has no meaningful default. The configuration file is the one that reads a newer schema
+with defaults and a warning ([ADR-0012](12-adrs.md)).
 
 User-authored methods live in `<config_dir>/methods/*.toml`, are validated with the same loader, and
 never execute code.

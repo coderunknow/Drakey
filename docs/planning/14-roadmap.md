@@ -29,9 +29,9 @@ one concern, tests included, docs updated.
 | T-107 composition state machine (inline only) | ✅ | `engine.rs` |
 | T-108 backspace/escape/repeat (provisional policies) | ✅ | `engine.rs` tests |
 | T-115 fuzz harness | ⚠️ property tests and a deterministic random-key soak; a release-mode soak runs in CI (1 M steps per method, seed from the run id). No `cargo-fuzz`, and the soak runs for well under the planned 10 minutes | `tests/properties.rs`, `tests/fuzz_smoke.rs`, `.github/workflows/fuzz.yml` |
-| T-104 TOML method loader | ✅ (schema subset; the condition vocabulary is narrower than the plan) | `crates/drakey-methods`, `data/methods/*.toml` |
-| T-109 session/capabilities | ✅ (crate, policy and C ABI; profiles and per-app methods are T-109b) | `crates/drakey-session`, `crates/drakey-ffi` |
-| T-201/T-202 configuration file and per-app rules | ✅ (schema 1, with named profiles; `method_dir` lists and checks a method directory; the implicit `<config_dir>/methods/` is still missing) | `crates/drakey-config`, `data/config/drakey.toml` |
+| T-104 TOML method loader | ✅ (schema with the full condition set of 08 §3.2, T-104b; the tie rule of 08 §3.4) | `crates/drakey-methods`, `data/methods/*.toml` |
+| T-109 session/capabilities | ✅ (crate, policy and C ABI; a per-app method is still a built-in method only) | `crates/drakey-session`, `crates/drakey-ffi` |
+| T-201/T-202 configuration file and per-app rules | ✅ (schema 1, with named profiles; a newer schema is read with defaults and a warning, ADR-0012; `method_dir` and the implicit `<config_dir>/methods/` (T-109b) list, check and supply method ids; no migration chain yet) | `crates/drakey-config`, `data/config/drakey.toml` |
 | T-001 repo hygiene | ⚠️ `GOVERNANCE.md`, `CODE_OF_CONDUCT.md`, issue and PR templates added; the owner and the conduct contact are not named (open) | repository root, `.github/` |
 | T-008 licence audit | ✅ no third-party code or crates; `THIRD-PARTY-NOTICES.md` says so | `THIRD-PARTY-NOTICES.md`, `deny.toml` |
 | T-210 diagnostics bundle | ⚠️ `drakey diagnose` (text-free report: versions, platform, self-test, config and method files); the duplicate-IME detection needs an OS adapter | `crates/drakey-cli/src/main.rs` |

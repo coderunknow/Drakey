@@ -147,12 +147,9 @@ pub(crate) fn shape_auto(word: &mut Word, bases: &[char]) -> Outcome {
     let Some(base) = word.letter(index).map(|letter| letter.base) else {
         return Outcome::Literal;
     };
-    let shape = match base {
-        'a' => Shape::Breve,
-        'e' => Shape::Circumflex,
-        'o' | 'u' => Shape::Horn,
-        // The loader only names these vowels; any other base takes no shape.
-        _ => return Outcome::Literal,
+    // Only the vowels `auto_shape` names take a shape; any other base is literal.
+    let Some(shape) = auto_shape(base) else {
+        return Outcome::Literal;
     };
     set_shape_at(word, index, shape)
 }
@@ -246,6 +243,18 @@ pub(crate) fn double_vowel(word: &mut Word, base: char) -> Outcome {
             set_shape_at(word, index, Shape::Circumflex)
         }
         _ => Outcome::Literal,
+    }
+}
+
+/// The shape a base vowel takes under `auto`: `a` a breve, `e` a circumflex,
+/// `o` and `u` a horn. Shared by the built-in `auto` and the spec rule, so the
+/// two cannot disagree.
+pub(crate) fn auto_shape(base: char) -> Option<Shape> {
+    match base {
+        'a' => Some(Shape::Breve),
+        'e' => Some(Shape::Circumflex),
+        'o' | 'u' => Some(Shape::Horn),
+        _ => None,
     }
 }
 

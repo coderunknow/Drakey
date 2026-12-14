@@ -12,7 +12,10 @@ is used, and the engine runs it exactly like a method that is compiled in.
 |---|---|
 | The four built-in methods have a file that describes them | `crates/drakey-methods/tests/built_in_equivalence.rs` |
 | A loaded method types every transcript row like the built-in one | the same file |
-| A file with an unknown field, an unknown condition or a tie between two rules is rejected | `crates/drakey-methods/src/lib.rs` (unit tests) |
+| A file with an unknown field, an unknown condition or a tie between two unconditioned rules is rejected | `crates/drakey-methods/src/lib.rs` (unit tests) |
+| The condition set of 08 §3.2 (`tone_absent`, `shape_absent_for`, `preceded_by`, `rime_in`, `all`/`any`/`not`) holds in the engine | `crates/drakey-core/src/condition.rs` (unit tests), `crates/drakey-methods/src/lib.rs` (unit tests) |
+| A rule whose condition does not hold leaves the key to the next rule; nesting deeper than 4 is refused | `crates/drakey-methods/src/lib.rs` (unit tests) |
+| A method id in the configuration names a file in `method_dir` or in `<config_dir>/methods/` | `crates/drakey-cli/src/main.rs` (unit tests) |
 | The TOML reader handles the subset the schema needs | `crates/drakey-methods/src/toml.rs` (unit tests) |
 | The command line can check and use a method file | `.github/workflows/ci.yml` (`cli-method-check`, `cli-method-type`) |
 
@@ -41,12 +44,11 @@ and that both type every transcript row of the corpus to the same text.
 
 ## What is not covered
 
-- The condition vocabulary of the plan
-  ([08 §3.2](../08-spec-methods.md)) is wider than the loader: `tone_absent`, `shape_absent_for`,
-  `preceded_by`, `rime_in` and the boolean composition (`all`/`any`/`not`) are **not** implemented. A
-  file that uses them is rejected with a message, never half-read.
-- The configuration names a method directory with `method_dir`; `drakey methods --config` lists and
-  checks its `*.toml` files. The implicit `<config_dir>/methods/` is not read: the directory must be named.
+- The condition set is the one of [08 §3.2](../08-spec-methods.md). The `literal` kind of the plan is
+  not a kind; the method's `escape_char` does that job.
+- `<config_dir>/methods/*.toml` is read implicitly (T-109b): `drakey methods --config` and
+  `drakey diagnose` list and check it, next to `method_dir` when both exist.
+- A method file of a newer schema version is refused, not read with defaults (08 §3.4).
 - The loader is strict by design: a file with a field the schema does not define is rejected. A
   future version may want a warning instead.
 

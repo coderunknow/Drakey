@@ -13,7 +13,10 @@ file, that the file is read strictly, and that the rules are data ([14 T-201/T-2
 | A file with every setting is read | unit test in `crates/drakey-config/src/lib.rs` |
 | The settings become engine options | unit test + integration test in `crates/drakey-config/tests/config.rs` |
 | A file without a schema is refused | unit test + integration test |
-| A file of an unknown schema version is refused | unit test + integration test |
+| A file of an older or unknown schema version is refused | unit test + integration test |
+| A newer schema version is read with the defaults and a warning (ADR-0012) | unit test `a_newer_schema_is_read_with_the_defaults_and_a_warning` |
+| A method id names a method file; a profile naming a built-in clears it | unit tests `an_unknown_method_name_is_a_method_id`, `a_profile_naming_a_built_in_clears_the_method_id` |
+| A method id is found in the implicit `methods/` directory | unit test `a_method_id_is_found_in_the_implicit_methods_directory` (`drakey-cli`) |
 | A file with an unknown field is refused | unit test |
 | An unknown method, tone style, policy or Unicode form is refused | unit tests |
 | A per-application rule overrides the method | integration test |
@@ -56,9 +59,9 @@ name = "Some Terminal"
 enabled = false           # the rules of the profile win over the ones of the file
 ```
 
-The schema version comes first and is checked before anything else is read: a file of an unknown
-version is refused, never half-understood. An unknown field is an error as well, so a typo in a
-setting cannot be silently ignored.
+The schema version comes first and is checked before anything else is read: a file of an older or
+unknown version is refused, never half-understood; a newer version is read with the defaults and a
+warning. An unknown field is an error as well, so a typo in a setting cannot be silently ignored.
 
 ## Reproduction
 
@@ -73,10 +76,9 @@ cargo test -p drakey-config
 
 ## What is not covered
 
-- The **user method directory** is partly done: the configuration names it with `method_dir`, and
-  `drakey methods --config` lists and checks its `*.toml` files. The directory is never implied (there
-  is no implicit `<config_dir>/methods/`), a profile cannot name one, and `drakey type` still takes a
-  single method file (`--method-file F`), not a name from the directory.
+- A method id in `method` names a file in `method_dir` or in the implicit `<config_dir>/methods/`
+  (T-109b); `drakey type --config` uses it. `--method-file F` still names one file explicitly. A
+  profile names a built-in method or a method file, not an id.
 - A profile has no inheritance and no condition of its own: it is a flat set of settings that is
   chosen by name.
 - The rules are read but not yet applied by an adapter: the session uses the preedit list and the
@@ -84,4 +86,6 @@ cargo test -p drakey-config
   job of the platform adapter, which does not exist yet.
 - The application list in `data/apps/preedit.toml` is still empty, and it stays empty until an
   application is observed to break the inline editing.
-- No migration framework: the schema version is checked, but there is only version 1.
+- No migration framework: the schema version is checked, but there is only version 1. A newer schema
+  is read with the defaults and a warning, not migrated.
+- ADR-0012 says unknown keys are ignored; the reader refuses them. That gap is open for the owner.

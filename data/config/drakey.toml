@@ -2,7 +2,8 @@
 #
 # Every setting has a default, so a file may hold only the settings that
 # differ. The file is read with `drakey config check <file>`; an unknown
-# field or an unknown schema version is an error, never a silent default.
+# field or an older schema version is an error, never a silent default. A
+# newer schema version is read with the defaults and a warning (ADR-0012).
 #
 # The application rules are data: an application is matched by name,
 # case-insensitively, and the list belongs to the user.

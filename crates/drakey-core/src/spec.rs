@@ -16,6 +16,7 @@
 
 use std::sync::OnceLock;
 
+use crate::condition::Condition;
 use crate::letter::Shape;
 use crate::method::{self, Method, Outcome};
 use crate::syllable::Word;
@@ -92,12 +93,19 @@ pub enum Rule {
         /// Shape of the appended letter.
         shape: Shape,
     },
+    /// A rule that fires only when its condition holds (`docs/planning/08-spec-methods.md` §3.2).
+    When {
+        /// The condition, checked on the word before the rule fires.
+        condition: Condition,
+        /// The rule the condition guards.
+        rule: Box<Rule>,
+    },
 }
 
 impl Rule {
     /// The key that fires this rule.
     #[must_use]
-    pub const fn key(&self) -> char {
+    pub fn key(&self) -> char {
         match self {
             Rule::Tone { key, .. }
             | Rule::Shape { key, .. }
@@ -109,6 +117,30 @@ impl Rule {
             | Rule::Untone { key }
             | Rule::Insert { key, .. }
             | Rule::Append { key, .. } => *key,
+            Rule::When { rule, .. } => rule.key(),
+        }
+    }
+
+    /// Build a rule that fires only when `condition` holds.
+    #[must_use]
+    pub fn when(condition: Condition, rule: Rule) -> Self {
+        Rule::When {
+            condition,
+            rule: Box::new(rule),
+        }
+    }
+
+    /// The vowel a shape rule would shape in `word`, with the shape it would give it.
+    fn target_shape(&self, word: &Word) -> Option<(usize, Shape)> {
+        match self {
+            Rule::Shape { shape, bases, .. } => word.last_vowel_of(bases).map(|i| (i, *shape)),
+            Rule::ShapeAuto { bases, .. } => {
+                let index = word.last_vowel_of(bases)?;
+                let base = word.letter(index)?.base;
+                method::auto_shape(base).map(|shape| (index, shape))
+            }
+            Rule::When { rule, .. } => rule.target_shape(word),
+            _ => None,
         }
     }
 
@@ -155,6 +187,13 @@ impl Rule {
             Rule::Insert { base, shape, .. } => {
                 if word.is_empty() && word.push_shaped(*base, *shape) {
                     Some(Outcome::Applied)
+                } else {
+                    None
+                }
+            }
+            Rule::When { condition, rule } => {
+                if condition.holds(word, rule.target_shape(word)) {
+                    rule.fire(word, typed)
                 } else {
                     None
                 }

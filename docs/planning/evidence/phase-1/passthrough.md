@@ -1,6 +1,8 @@
 # English passthrough (M4): model measurement
 
-**Status: not met.** M4 requires an English passthrough false-positive rate ≤ 0.5 % on 2,000 words.
+**Status: not met; a documented non-goal for the MVP** (owner decision, 2026-12-14). The measurement stays as evidence.
+
+**Status (measurement): not met.** M4 requires an English passthrough false-positive rate ≤ 0.5 % on 2,000 words.
 The measured rates below are far above that.
 
 ## What was measured
@@ -31,8 +33,9 @@ Telex examples: `of`→`ò`, `is`→`í`, `for`→`fỏ`, `with`→`ưith`, `as`
 Telex and Simple Telex turn tone and shape keys into Vietnamese marks whenever the letters form a
 valid-looking syllable. Many common English words do, so the engine composes them. Separating
 English from Vietnamese needs a word list (English or Vietnamese), and the MVP scope says "no
-dictionary" (`docs/planning/20-criteria.md` §1.1). M4 and that scope conflict. **This needs an owner
-decision** (D5 in `docs/planning/21-open-decisions.md` covers the word-list licence; the scope question is new), not a code change.
+dictionary" (`docs/planning/20-criteria.md` §1.1). M4 and that scope conflict. The owner decided on
+2026-12-14 that M4 is a documented non-goal for the MVP. A dictionary would need a licensed word list (D5 in
+`docs/planning/21-open-decisions.md`) and a new scope decision; no rule change is made to fake the rate.
 
 ## Reproduce
 

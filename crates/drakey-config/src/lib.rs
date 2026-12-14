@@ -23,9 +23,9 @@
 //! ```
 //!
 //! The file is read with the dependency-free TOML reader of `drakey-methods`.
-//! A file with an unknown schema version is refused instead of being
-//! half-understood, and an unknown field is an error: a typo in a setting
-//! must not be silently ignored.
+//! A file of a newer schema version is read with the defaults and a warning
+//! ([`Config::load`], ADR-0012); an older or unknown one is refused by [`Config::parse`].
+//! An unknown field is an error: a typo in a setting must not be silently ignored.
 //!
 //! The rules are data, never code: an application is matched by name,
 //! case-insensitively, and the list is user-owned.
@@ -91,6 +91,15 @@ pub struct Profile {
     pub rules: Vec<AppRule>,
 }
 
+/// A configuration file as read by [`Config::load`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loaded {
+    /// The settings to use.
+    pub config: Config,
+    /// Notes for the user, such as a newer schema read with the defaults.
+    pub warnings: Vec<String>,
+}
+
 /// A configuration file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -117,6 +126,12 @@ pub struct Config {
     /// Only the top level may set it: a profile names one method file, not a
     /// directory of them.
     pub method_dir: Option<String>,
+    /// The id of a method file, when the top-level `method` names no built-in method.
+    ///
+    /// The `type` command uses the file that defines the id, found in `method_dir`
+    /// or in the `methods` directory beside the configuration file. `method` keeps
+    /// the built-in default in that case. Profiles cannot name an id.
+    pub method_id: Option<String>,
     /// The rules that depend on the application in focus.
     pub rules: Vec<AppRule>,
     /// The named sets of settings.
@@ -135,6 +150,7 @@ impl Default for Config {
             max_token_chars: options.max_token_chars,
             method_file: None,
             method_dir: None,
+            method_id: None,
             rules: Vec::new(),
             profiles: Vec::new(),
         }
@@ -176,7 +192,11 @@ impl Config {
         for (key, value) in &document {
             match key.as_str() {
                 "schema" => {}
-                "method" => config.method = method_of(value)?,
+                "method" => {
+                    let (method, id) = top_method_of(value)?;
+                    config.method = method;
+                    config.method_id = id;
+                }
                 "tone_style" => config.tone_style = tone_style_of(value)?,
                 "inline_edit" => config.inline_edit = inline_edit_of(value)?,
                 "unicode" => config.unicode = unicode_of(value)?,
@@ -193,6 +213,31 @@ impl Config {
             }
         }
         Ok(config)
+    }
+
+    /// Read a configuration file, as the tools do.
+    ///
+    /// A file of a newer schema version is not refused: it is read with the
+    /// defaults, and the warning says so (ADR-0012). Everything else is read
+    /// exactly as [`Config::parse`] reads it.
+    pub fn load(text: &str) -> Result<Loaded, Error> {
+        let document = drakey_methods::toml::parse(text).map_err(|error| Error {
+            message: format!("invalid TOML: {error}"),
+        })?;
+        if let Some(schema) = document.get("schema").and_then(Value::as_integer) {
+            if schema > SCHEMA_VERSION {
+                return Ok(Loaded {
+                    config: Config::default(),
+                    warnings: vec![format!(
+                        "schema version {schema} is newer than {SCHEMA_VERSION}; the defaults are used"
+                    )],
+                });
+            }
+        }
+        Ok(Loaded {
+            config: Config::parse(text)?,
+            warnings: Vec::new(),
+        })
     }
 
     /// The engine options described by the file.
@@ -258,9 +303,10 @@ impl Config {
         let mut config = self.clone();
         if let Some(method) = profile.method {
             config.method = method;
-            // A built-in method replaces the method file of the file: only
-            // one method is active at a time.
+            // A built-in method replaces the method file, and the id of one,
+            // of the file: only one method is active at a time.
             config.method_file = None;
+            config.method_id = None;
         }
         if let Some(path) = &profile.method_file {
             config.method_file = Some(path.clone());
@@ -295,6 +341,32 @@ fn method_of(value: &Value) -> Result<Method, Error> {
     Method::parse(name).ok_or_else(|| Error {
         message: format!("unknown method {name:?}"),
     })
+}
+
+/// The top-level `method`: a built-in name, or the id of a method file.
+///
+/// An id is made of lowercase letters, digits, `-` and `_`. Whether a file
+/// defines it is checked where the file is read, not here.
+fn top_method_of(value: &Value) -> Result<(Method, Option<String>), Error> {
+    let name = value.as_str().ok_or_else(|| Error {
+        message: "'method' must be a string".to_string(),
+    })?;
+    if let Some(method) = Method::parse(name) {
+        return Ok((method, None));
+    }
+    let valid = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    if !valid {
+        return Err(Error {
+            message: format!(
+                "unknown method {name:?}: a method id uses lowercase letters, digits, '-' and '_'"
+            ),
+        });
+    }
+    Ok((Method::Telex, Some(name.to_string())))
 }
 
 /// The tone style of a value.
@@ -682,14 +754,40 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_method_is_refused() {
-        let error =
-            Config::parse("schema = 1\nmethod = \"telexs\"\n").expect_err("the file is refused");
-        assert!(
-            error.message.contains("telexs"),
-            "message was {:?}",
-            error.message
-        );
+    fn an_unknown_method_name_is_a_method_id() {
+        let config = Config::parse("schema = 1\nmethod = \"telexs\"\n").expect("the id is valid");
+        assert_eq!(config.method_id.as_deref(), Some("telexs"));
+    }
+
+    #[test]
+    fn an_invalid_method_id_is_refused() {
+        let error = Config::parse("schema = 1\nmethod = \"Telex Pro\"\n").expect_err("refused");
+        assert!(error.message.contains("method id"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_profile_naming_a_built_in_clears_the_method_id() {
+        let text = "schema = 1\nmethod = \"mine\"\n\n[[profile]]\nname = \"vni\"\nmethod = \"vni\"\n";
+        let config = Config::parse(text).expect("config");
+        assert_eq!(config.method_id.as_deref(), Some("mine"));
+        let applied = config.with_profile("vni").expect("profile");
+        assert_eq!(applied.method, Method::Vni);
+        assert_eq!(applied.method_id, None);
+    }
+
+    #[test]
+    fn a_newer_schema_is_read_with_the_defaults_and_a_warning() {
+        let loaded = Config::load("schema = 2\nmethod = \"vni\"\nnew_field = 1\n").expect("read");
+        assert_eq!(loaded.config, Config::default());
+        assert_eq!(loaded.warnings.len(), 1);
+        assert!(loaded.warnings[0].contains("schema version 2"), "{:?}", loaded.warnings);
+    }
+
+    #[test]
+    fn a_current_schema_loads_without_warnings() {
+        let loaded = Config::load("schema = 1\nmethod = \"viqr\"\n").expect("read");
+        assert_eq!(loaded.config.method, Method::Viqr);
+        assert!(loaded.warnings.is_empty());
     }
 
     #[test]

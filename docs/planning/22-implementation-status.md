@@ -51,7 +51,8 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   the host's text is normalised into the form the engine produces before it is compared.
 - `drakey_config::Config` reads the configuration file (schema 1): the method, the tone style, the
   inline policy, the Unicode form, the token limit and the per-application rules (name, enabled,
-  method override, preedit, reason). An unknown schema version or an unknown field is an error.
+  method override, preedit, reason). An older or unknown schema version and an unknown field are
+  errors. A newer schema version is read with the defaults and a warning (`Config::load`, ADR-0012).
 - A **profile** is a named set of settings in the configuration file: it changes the method, the
   tone style, the inline policy, the Unicode form or the token limit, and it may carry its own
   per-application rules, which win over the rules of the file. `drakey type --config F --profile P`
@@ -70,7 +71,8 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 150 | letter/tone tables, tone placement, methods, engine, casing, Unicode forms (61), TOML reader and loader (25), session (22), CLI (10), FFI (16), configuration (16) |
+| Unit tests (`src/`) | 205 | core 70 (engine 23, Unicode 13, methods 10, syllables 10, conditions 5, letters 4, specs 3, tone 1, crate root 1), session 35, methods 43 (loader 25, TOML reader 18), configuration 20, FFI 18, CLI 19 (incl. JSON reader 4) |
+| Integration tests (`tests/`) | 56 | configuration 19, session 8, core 27 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2), methods 2 |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
@@ -98,8 +100,8 @@ is no platform adapter yet.
 | macOS IMK shell (T-112) | Not started | Same |
 | Fcitx 5 / IBus engines (T-113/T-114) | Not started | Same |
 | `drakey-session` (capabilities, secure fields) | Done: the crate exists, the policy is implemented and the C ABI exposes it | The per-app *method* selection and the profile system still need `drakey-config` |
-| Method files as TOML data (T-104) | Done for the shipped methods: `drakey-methods` reads a file, checks it and builds a `MethodSpec`; `data/methods/*.toml` describes the four built-ins | The schema covers the rule kinds the engine has; the condition vocabulary is smaller than [08 §3.2](08-spec-methods.md) and rejects what it cannot express |
-| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds the engine settings, the per-application rules (name, enabled, method override, preedit) and the named profiles | The user method directory (`<config_dir>/methods/*.toml`) is still missing |
+| Method files as TOML data (T-104, T-104b) | Done for the shipped methods: `drakey-methods` reads a file, checks it and builds a `MethodSpec`; `data/methods/*.toml` describes the four built-ins | The schema covers the rule kinds the engine has and the whole condition set of [08 §3.2](08-spec-methods.md) (`when`, with `all`/`any`/`not` to depth 4); a condition the engine cannot express is a load error |
+| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds the engine settings, the per-application rules (name, enabled, method override, preedit) and the named profiles; a method id in `method` names a file in `method_dir` or the implicit `<config_dir>/methods/` (T-109b) | No migration chain yet (only schema 1 exists); a profile names a built-in method or a method file, not an id |
 | Dictionary / learning / suggestions | Not started | Post-1.0 (ADR-0008) |
 | Plugins (WASM) | Not started | Post-1.0 (ADR-0010) |
 | Installers, signing, updates | Not started | Phase 2+ |
@@ -169,13 +171,18 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   but there is no UniKey transcript comparison yet (T-116/T-117).
 - **Nucleus inventory is curated, not exhaustive.** Rare clusters can be rejected by
   `is_valid_syllable`; the list is in one place and easy to extend.
-- **English passthrough is not handled.** Telex and Simple Telex compose 52–55 % of common English words
-  (model measurement, [evidence](evidence/phase-1/passthrough.md)); M4 needs ≤ 0.5 %. Fixing it needs a
-  word list, which the MVP scope excludes. Open decision; the engine behaviour is unchanged.
-- **Newer config schema is refused, not read as defaults.** ADR-0012 and [05 §10](05-architecture.md)
-  say a newer-schema file reads as defaults with a warning, and a corrupt file reads as defaults with a
-  `.broken` copy. `drakey-config` refuses an unknown schema by design (its module docs say so), and no
-  migration chain exists yet (T-201 is partly done). Open decision: which behaviour the product uses.
+- **English passthrough is not handled (M4 is a documented non-goal for the MVP).** Telex and Simple
+  Telex compose 52–55 % of common English words (model measurement,
+  [evidence](evidence/phase-1/passthrough.md)); M4 needs ≤ 0.5 %. Fixing it needs a word list, which
+  the MVP scope excludes. The owner decided this on 2026-12-14; the measurement stays as evidence and
+  the engine behaviour is unchanged.
+- **Newer config schema: defaults and a warning (ADR-0012, owner decision 2026-12-14).** Implemented for
+  the configuration file. Open gaps against ADR-0012 and [05 §10](05-architecture.md):
+  (a) ADR-0012 says unknown keys are ignored; the reader refuses them, so a typo is caught. Kept as
+  written in the code until the owner decides; (b) a corrupt file reads as defaults with a `.broken`
+  copy: not implemented; (c) no migration chain exists yet (only schema 1). Method files of a newer
+  schema are refused, not read with defaults, because a method has no meaningful default; the `apps`
+  policy file (`drakey-session`) also refuses a newer schema and has no warning path yet.
 - **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
   reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
 - **Telex `w` after a consonant with no vowel stays literal** (`rw` is `rw`, not `rư`). The spec
@@ -226,13 +233,8 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 
 ## 6. Next tasks (in order)
 
-1. `T-104b` widen the condition vocabulary of the method schema to the whole of
-   [08 §3.2](08-spec-methods.md), so a method file can express what the engine can do.
-2. `T-109b` `drakey-config`: the implicit user method directory (`<config_dir>/methods/*.toml`). The
-   named one (`method_dir`, listed and checked by `drakey methods --config`) exists, as do the profiles
-   and the per-application rules of schema 1.
-3. `T-110` Windows TSF walking skeleton (needs hardware; the largest remaining unknown).
-4. `T-116` differential harness against `bamboo-core` (dev-dependency) plus the recording tool.
-5. `T-006` corpus generator: full syllable inventory from the letter model, not hand lists. The
+1. `T-110` Windows TSF walking skeleton (needs hardware; the largest remaining unknown).
+2. `T-116` differential harness against `bamboo-core` (dev-dependency) plus the recording tool.
+3. `T-006` corpus generator: full syllable inventory from the letter model, not hand lists. The
    generated *character* inventory exists (`crates/drakey-core/tests/inventory.rs`); the syllable
    inventory and the English corpus do not.

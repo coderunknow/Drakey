@@ -25,7 +25,7 @@ USAGE:
   drakey config check <config.toml>...
   drakey config show <config.toml> [--profile P]
   drakey apps <policy.toml>
-  drakey methods [--config F]   (with a config: also the method files of its method_dir)
+  drakey methods [--config F]   (with a config: also the method files of its method_dir and of its methods directory)
   drakey diagnose [--config F]  (text-free report for a bug report: no typed text, no full paths)
   drakey --version | --help
 
@@ -259,8 +259,22 @@ fn cmd_type(args: &[String]) -> ExitCode {
                     .iter()
                     .any(|arg| arg == "--method" || arg.starts_with("--method="));
                 if method_file.is_none() && !method_on_command_line {
-                    if let Some(named) = config.method_file.as_deref() {
-                        method_file = Some(resolve_against(path, named));
+                    match (config.method_file.as_deref(), config.method_id.as_deref()) {
+                        (Some(_), Some(_)) => {
+                            eprintln!("error: {path}: use a method id or a method_file, not both");
+                            return ExitCode::FAILURE;
+                        }
+                        (Some(named), None) => {
+                            method_file = Some(resolve_against(path, named));
+                        }
+                        (None, Some(id)) => match method_file_for_id(path, &config, id) {
+                            Ok(found) => method_file = Some(found),
+                            Err(message) => {
+                                eprintln!("error: {path}: {message}");
+                                return ExitCode::FAILURE;
+                            }
+                        },
+                        (None, None) => {}
                     }
                 }
             }
@@ -682,27 +696,26 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
     match load_config(&path) {
         Ok(config) => {
             println!("config {name}: ok");
-            if let Some(named) = config.method_dir.as_deref() {
-                let dir = resolve_against(&path, named);
+            let mut files = Vec::new();
+            for dir in config_method_dirs(&path, &config) {
                 match method_files(&dir) {
-                    Ok(files) => {
-                        let mut failed = 0usize;
-                        for file in &files {
-                            let checked = std::fs::read_to_string(file)
-                                .map(|text| check_method_text(&text, false).1.is_none());
-                            if !matches!(checked, Ok(true)) {
-                                failed += 1;
-                            }
-                        }
-                        println!("method files: {} checked, {failed} failing", files.len());
-                        problems += failed;
-                    }
+                    Ok(found) => files.extend(found),
                     Err(_) => {
-                        println!("method files: the method_dir cannot be read");
+                        println!("method files: the method directory {dir} cannot be read");
                         problems += 1;
                     }
                 }
             }
+            let mut failed = 0usize;
+            for file in &files {
+                let checked = std::fs::read_to_string(file)
+                    .map(|text| check_method_text(&text, false).1.is_none());
+                if !matches!(checked, Ok(true)) {
+                    failed += 1;
+                }
+            }
+            println!("method files: {} checked, {failed} failing", files.len());
+            problems += failed;
         }
         Err(_) => {
             println!("config {name}: invalid");
@@ -745,22 +758,23 @@ fn cmd_methods(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let Some(named) = config.method_dir.as_deref() else {
-        eprintln!("note: {path} sets no method_dir");
+    let dirs = config_method_dirs(&path, &config);
+    if dirs.is_empty() {
+        eprintln!("note: {path} sets no method_dir and has no methods directory");
         return ExitCode::SUCCESS;
-    };
-    let dir = resolve_against(&path, named);
-    let files = match method_files(&dir) {
-        Ok(files) => files,
-        Err(message) => {
-            eprintln!("error: {message}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if files.is_empty() {
-        eprintln!("note: {dir} holds no method files");
     }
     let mut failures = 0usize;
+    let mut files = Vec::new();
+    for dir in &dirs {
+        match method_files(dir) {
+            Ok(found) if found.is_empty() => eprintln!("note: {dir} holds no method files"),
+            Ok(found) => files.extend(found),
+            Err(message) => {
+                eprintln!("error: {message}");
+                failures += 1;
+            }
+        }
+    }
     for file in &files {
         let text = match std::fs::read_to_string(file) {
             Ok(text) => text,
@@ -784,6 +798,48 @@ fn cmd_methods(args: &[String]) -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// The directories of method files a configuration names: its `method_dir`, then
+/// the `methods` directory beside the file when that exists (spec 08 §3).
+fn config_method_dirs(config_path: &str, config: &drakey_config::Config) -> Vec<String> {
+    let mut dirs = Vec::new();
+    if let Some(named) = config.method_dir.as_deref() {
+        dirs.push(resolve_against(config_path, named));
+    }
+    let implicit = resolve_against(config_path, "methods");
+    if std::path::Path::new(&implicit).is_dir() && !dirs.contains(&implicit) {
+        dirs.push(implicit);
+    }
+    dirs
+}
+
+/// The method file that defines the method `id`.
+///
+/// The configured `method_dir` is searched first, then the `methods` directory
+/// beside the configuration file. Files that do not load are skipped here;
+/// `drakey methods --config` reports them.
+fn method_file_for_id(
+    config_path: &str,
+    config: &drakey_config::Config,
+    id: &str,
+) -> Result<String, String> {
+    for dir in config_method_dirs(config_path, config) {
+        for file in method_files(&dir)? {
+            let Some(file_text) = file.to_str() else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            if let Ok(method) = drakey_methods::load(&text) {
+                if method.id == id {
+                    return Ok(file_text.to_string());
+                }
+            }
+        }
+    }
+    Err(format!("no method file defines the method {id:?}"))
 }
 
 /// The method files of a directory, in name order.
@@ -891,7 +947,11 @@ fn resolve_against(config_path: &str, named: &str) -> String {
 /// Reads a configuration file.
 fn load_config(path: &str) -> Result<drakey_config::Config, String> {
     let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
-    drakey_config::Config::parse(&text).map_err(|err| format!("{path}: {err}"))
+    let loaded = drakey_config::Config::load(&text).map_err(|err| format!("{path}: {err}"))?;
+    for warning in &loaded.warnings {
+        eprintln!("warning: {path}: {warning}");
+    }
+    Ok(loaded.config)
 }
 
 /// `drakey config check|show <file>...`: read a configuration file and
@@ -979,6 +1039,9 @@ fn cmd_config_show(args: &[String]) -> ExitCode {
     };
     println!("schema: {}", config.schema);
     println!("method: {}", config.method.id());
+    if let Some(id) = &config.method_id {
+        println!("method_id: {id}");
+    }
     if let Some(method_file) = &config.method_file {
         println!("method_file: {}", resolve_against(path, method_file));
     }
@@ -1052,8 +1115,8 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_method_text, describe, method_paths, percentile, resolve_against,
-        self_test, type_into, type_lines,
+        bench_json, check_method_text, describe, method_file_for_id, method_paths, percentile,
+        resolve_against, self_test, type_into, type_lines,
     };
     use drakey_core::{Action, Engine, Options};
 
@@ -1166,6 +1229,31 @@ mod tests {
         let (lines, failure) = check_method_text(CLEAN_METHOD, true);
         assert!(failure.is_none());
         assert!(!lines.iter().any(|line| line.starts_with("warning: ")));
+    }
+
+    #[test]
+    fn a_method_id_is_found_in_the_implicit_methods_directory() {
+        let root = std::env::temp_dir().join(format!("drakey-id-{}", std::process::id()));
+        let methods = root.join("methods");
+        std::fs::create_dir_all(&methods).expect("directory");
+        let file = methods.join("mine.toml");
+        std::fs::write(
+            &file,
+            "schema = 1\nid = \"mine\"\n\n[[rule]]\nkey = \"z\"\nkind = \"remove_all\"\n",
+        )
+        .expect("write");
+        let config = drakey_config::Config::parse("schema = 1\nmethod = \"mine\"\n").expect("config");
+        let config_path = root.join("drakey.toml");
+        let found = method_file_for_id(config_path.to_str().expect("utf-8"), &config, "mine");
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(found.expect("found"), file.to_str().expect("utf-8"));
+    }
+
+    #[test]
+    fn a_method_id_with_no_file_is_an_error() {
+        let config = drakey_config::Config::parse("schema = 1\nmethod = \"nobody\"\n").expect("config");
+        let error = method_file_for_id("/nonexistent-drakey/drakey.toml", &config, "nobody");
+        assert!(error.expect_err("no file").contains("nobody"));
     }
 
     #[test]

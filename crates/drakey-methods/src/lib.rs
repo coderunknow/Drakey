@@ -25,6 +25,7 @@ use drakey_core::letter::{decompose, Shape};
 use drakey_core::method::Method;
 use drakey_core::spec::{MethodSpec, Rule};
 use drakey_core::tone::Tone;
+use drakey_core::{Condition, Position};
 
 use crate::toml::Value;
 
@@ -171,6 +172,7 @@ struct SourceRule {
     key: char,
     priority: i64,
     kind: Kind,
+    condition: Option<Condition>,
 }
 
 /// Read a method file and turn it into a spec.
@@ -259,11 +261,13 @@ fn from_document(document: &BTreeMap<String, Value>) -> Result<MethodFile, Error
         sources.push(SourceRule::parse(table, index + 1)?);
     }
 
-    // Two rules for the same key with the same priority are ambiguous: the
-    // schema forbids the tie.
+    // Two rules for the same key with the same priority are ambiguous when
+    // neither has a condition that could tell them apart (spec §3.4). With a
+    // condition the file order decides, as it does for a tie in priority.
     for (index, rule) in sources.iter().enumerate() {
         for other in sources.iter().skip(index + 1) {
-            if rule.key == other.key && rule.priority == other.priority {
+            let unguarded = rule.condition.is_none() && other.condition.is_none();
+            if unguarded && rule.key == other.key && rule.priority == other.priority {
                 return Err(Error::new(format!(
                     "the rules for the key {:?} have the same priority {}; give them different priorities",
                     rule.key, rule.priority
@@ -328,7 +332,7 @@ impl SourceRule {
                 .cloned()
                 .ok_or_else(|| Error::new(format!("rule {position}: 'when' must be a table")))?,
         };
-        let bases = conditions(&kind_text, &when, position)?;
+        let (bases, condition) = conditions(&kind_text, &when, position)?;
 
         let kind = match kind_text.as_str() {
             "tone" => {
@@ -415,11 +419,26 @@ impl SourceRule {
             key,
             priority,
             kind,
+            condition,
         })
     }
 
-    /// Turn the rule into the rules the engine interprets.
+    /// Turn the rule into the rules the engine interprets. The condition guards
+    /// every rule the kind makes, so it is applied after the expansion.
     fn expand(&self, rules: &mut Vec<Rule>, warnings: &mut Vec<String>) {
+        let first = rules.len();
+        self.expand_kind(rules, warnings);
+        if let Some(condition) = &self.condition {
+            let guarded: Vec<Rule> = rules
+                .drain(first..)
+                .map(|rule| Rule::when(condition.clone(), rule))
+                .collect();
+            rules.extend(guarded);
+        }
+    }
+
+    /// The rules of the kind, before any condition is applied.
+    fn expand_kind(&self, rules: &mut Vec<Rule>, warnings: &mut Vec<String>) {
         match &self.kind {
             Kind::Tone { tone } => {
                 if is_vowel(self.key) {
@@ -483,73 +502,205 @@ fn takes(base: char, shape: Shape) -> bool {
     )
 }
 
-/// Check the conditions of a rule and return the vowel list, if it has one.
+/// The deepest nesting of `all`, `any` and `not` (`docs/planning/08-spec-methods.md` §3.4).
+const MAX_CONDITION_DEPTH: usize = 4;
+
+/// Read the `when` table of a rule.
 ///
-/// Only the conditions the engine can express are accepted; anything else is
-/// an error, so a file is never silently interpreted differently.
+/// `last_vowel_in` names the vowels a shape or double rule may take, so it is
+/// returned apart. Every other field is a condition, and the conditions of a
+/// table must all hold. An unknown field is an error, so a file is never read
+/// differently from what it says.
 fn conditions(
     kind: &str,
     when: &BTreeMap<String, Value>,
     position: usize,
-) -> Result<Option<Vec<char>>, Error> {
+) -> Result<(Option<Vec<char>>, Option<Condition>), Error> {
     let mut bases = None;
+    let mut parts: Vec<Condition> = Vec::new();
     for (name, value) in when {
-        match (kind, name.as_str()) {
-            ("tone", "has_vowel") | ("shape", "has_vowel") | ("double", "has_vowel") => {
-                require_true(value, position, name)?;
-            }
-            ("insert", "no_letters") => require_true(value, position, name)?,
-            ("remove_tone", "tone_present") => require_true(value, position, name)?,
-            ("insert", "position") => {
-                let text = value.as_str().ok_or_else(|| {
-                    Error::new(format!("rule {position}: 'position' must be a string"))
-                })?;
-                if text != "start" {
-                    return Err(Error::new(format!(
-                        "rule {position}: the position {text:?} is not supported; only 'start' is"
-                    )));
-                }
-            }
-            ("shape", "last_vowel_in") | ("double", "last_vowel_in") => {
-                let items = value.as_array().ok_or_else(|| {
-                    Error::new(format!("rule {position}: 'last_vowel_in' must be an array"))
-                })?;
-                let mut list: Vec<char> = Vec::new();
-                for item in items {
-                    let text = item.as_str().ok_or_else(|| {
-                        Error::new(format!(
-                            "rule {position}: 'last_vowel_in' must hold strings"
-                        ))
-                    })?;
-                    let ch = single_character(text).ok_or_else(|| {
-                        Error::new(format!(
-                            "rule {position}: 'last_vowel_in' must hold single characters, not {text:?}"
-                        ))
-                    })?;
-                    list.push(ch);
-                }
-                bases = Some(list);
-            }
-            _ => {
+        if name == "last_vowel_in" {
+            if !matches!(kind, "shape" | "double") {
                 return Err(Error::new(format!(
-                    "rule {position}: the condition {name:?} is not supported for a {kind:?} rule"
+                    "rule {position}: the condition \"last_vowel_in\" is not supported for a {kind:?} rule"
                 )));
             }
+            bases = Some(vowel_list(value, position)?);
+        } else {
+            parts.push(condition_of(kind, name, value, position, 1)?);
         }
     }
-    Ok(bases)
+    let condition = if parts.len() > 1 {
+        Some(Condition::All(parts.into_boxed_slice()))
+    } else {
+        parts.pop()
+    };
+    Ok((bases, condition))
 }
 
-fn require_true(value: &Value, position: usize, name: &str) -> Result<(), Error> {
-    match value.as_boolean() {
-        Some(true) => Ok(()),
-        Some(false) => Err(Error::new(format!(
-            "rule {position}: the condition {name:?} cannot be false in this version"
-        ))),
-        None => Err(Error::new(format!(
-            "rule {position}: the condition {name:?} must be a boolean"
-        ))),
+/// The single characters of a `last_vowel_in` array.
+fn vowel_list(value: &Value, position: usize) -> Result<Vec<char>, Error> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| Error::new(format!("rule {position}: 'last_vowel_in' must be an array")))?;
+    items
+        .iter()
+        .map(|item| {
+            let text = item.as_str().ok_or_else(|| {
+                Error::new(format!("rule {position}: 'last_vowel_in' must hold strings"))
+            })?;
+            single_character(text).ok_or_else(|| {
+                Error::new(format!(
+                    "rule {position}: 'last_vowel_in' must hold single characters, not {text:?}"
+                ))
+            })
+        })
+        .collect()
+}
+
+/// Read one condition. `depth` is the nesting of the table that holds it; the
+/// rule's own table is 1.
+fn condition_of(
+    kind: &str,
+    name: &str,
+    value: &Value,
+    position: usize,
+    depth: usize,
+) -> Result<Condition, Error> {
+    match name {
+        "has_vowel" => Ok(Condition::HasVowel(boolean(value, position, name)?)),
+        "no_letters" => Ok(Condition::NoLetters(boolean(value, position, name)?)),
+        "tone_present" => Ok(Condition::TonePresent(boolean(value, position, name)?)),
+        "tone_absent" => Ok(Condition::TonePresent(!boolean(value, position, name)?)),
+        "shape_absent_for" => {
+            if kind != "shape" {
+                return Err(Error::new(format!(
+                    "rule {position}: the condition \"shape_absent_for\" is only for a shape rule"
+                )));
+            }
+            Ok(Condition::ShapeAbsentFor(boolean(value, position, name)?))
+        }
+        "position" => {
+            let text = value
+                .as_str()
+                .ok_or_else(|| Error::new(format!("rule {position}: 'position' must be a string")))?;
+            let place = match text {
+                "start" => Position::Start,
+                "end" => Position::End,
+                "any" => Position::Any,
+                other => {
+                    return Err(Error::new(format!(
+                        "rule {position}: unknown position {other:?}; expected start, end or any"
+                    )));
+                }
+            };
+            Ok(Condition::Position(place))
+        }
+        "rime_in" => {
+            let mut rimes = Vec::new();
+            for text in strings(value, position, name)? {
+                if text.is_empty() || !text.chars().all(|ch| ch.is_ascii_lowercase()) {
+                    return Err(Error::new(format!(
+                        "rule {position}: 'rime_in' holds lowercase base letters, not {text:?}"
+                    )));
+                }
+                rimes.push(text);
+            }
+            Ok(Condition::RimeIn(rimes.into_boxed_slice()))
+        }
+        "preceded_by" => {
+            let mut letters = Vec::new();
+            for text in strings(value, position, name)? {
+                let letter = single_character(&text)
+                    .filter(char::is_ascii_lowercase)
+                    .ok_or_else(|| {
+                        Error::new(format!(
+                            "rule {position}: 'preceded_by' holds single lowercase letters, not {text:?}"
+                        ))
+                    })?;
+                letters.push(letter);
+            }
+            Ok(Condition::PrecededBy(letters.into_boxed_slice()))
+        }
+        "all" | "any" | "not" => {
+            if depth > MAX_CONDITION_DEPTH {
+                return Err(Error::new(format!(
+                    "rule {position}: conditions nest deeper than {MAX_CONDITION_DEPTH}"
+                )));
+            }
+            if name == "not" {
+                let table = value
+                    .as_table()
+                    .ok_or_else(|| Error::new(format!("rule {position}: 'not' must be a table")))?;
+                let inner = table_condition(kind, table, position, depth + 1)?;
+                return Ok(Condition::Not(Box::new(inner)));
+            }
+            let items = value.as_array().ok_or_else(|| {
+                Error::new(format!("rule {position}: {name:?} must be an array of tables"))
+            })?;
+            let mut list = Vec::new();
+            for item in items {
+                let table = item.as_table().ok_or_else(|| {
+                    Error::new(format!("rule {position}: {name:?} must hold tables"))
+                })?;
+                list.push(table_condition(kind, table, position, depth + 1)?);
+            }
+            let list = list.into_boxed_slice();
+            Ok(if name == "all" {
+                Condition::All(list)
+            } else {
+                Condition::Any(list)
+            })
+        }
+        other => Err(Error::new(format!("rule {position}: unknown condition {other:?}"))),
     }
+}
+
+/// Read the table inside `all`, `any` or `not`: all of its conditions must hold.
+fn table_condition(
+    kind: &str,
+    table: &BTreeMap<String, Value>,
+    position: usize,
+    depth: usize,
+) -> Result<Condition, Error> {
+    let mut parts: Vec<Condition> = Vec::new();
+    for (name, value) in table {
+        if name == "last_vowel_in" {
+            return Err(Error::new(format!(
+                "rule {position}: 'last_vowel_in' cannot appear inside all, any or not"
+            )));
+        }
+        parts.push(condition_of(kind, name, value, position, depth)?);
+    }
+    match parts.len() {
+        0 => Err(Error::new(format!(
+            "rule {position}: a table inside all, any or not is empty"
+        ))),
+        1 => Ok(parts.swap_remove(0)),
+        _ => Ok(Condition::All(parts.into_boxed_slice())),
+    }
+}
+
+/// The strings of an array condition value.
+fn strings(value: &Value, position: usize, name: &str) -> Result<Vec<String>, Error> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| Error::new(format!("rule {position}: {name:?} must be an array")))?;
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| Error::new(format!("rule {position}: {name:?} must hold strings")))
+        })
+        .collect()
+}
+
+/// The value of a boolean condition.
+fn boolean(value: &Value, position: usize, name: &str) -> Result<bool, Error> {
+    value.as_boolean().ok_or_else(|| {
+        Error::new(format!("rule {position}: the condition {name:?} must be a boolean"))
+    })
 }
 
 /// Reject fields the schema does not define.
@@ -882,10 +1033,96 @@ id = "x"
 key = "s"
 kind = "tone"
 tone = "acute"
-when = { has_vowel = true, rime_in = ["uo"] }
+when = { has_vowel = true, frobnicate = ["uo"] }
 "#;
         let error = load(method).expect_err("error");
-        assert!(error.message.contains("rime_in"), "{}", error.message);
+        assert!(error.message.contains("frobnicate"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_condition_must_hold_for_the_rule_to_fire() {
+        let method = r#"
+schema = 1
+id = "x"
+
+[[rule]]
+key = "z"
+kind = "tone"
+tone = "acute"
+when = { position = "end" }
+"#;
+        assert_eq!(type_with(method, "z"), "z");
+        assert_eq!(type_with(method, "az"), "á");
+    }
+
+    #[test]
+    fn conditions_compose_with_all_and_not() {
+        let method = r#"
+schema = 1
+id = "x"
+
+[[rule]]
+key = "s"
+kind = "tone"
+tone = "acute"
+when = { all = [ { has_vowel = true }, { not = { tone_present = true } } ] }
+"#;
+        assert_eq!(type_with(method, "s"), "s");
+        assert_eq!(type_with(method, "as"), "á");
+    }
+
+    #[test]
+    fn a_rime_condition_reads_the_base_letters() {
+        let method = r#"
+schema = 1
+id = "x"
+
+[[rule]]
+key = "s"
+kind = "tone"
+tone = "acute"
+when = { rime_in = ["uo"] }
+"#;
+        assert_eq!(type_with(method, "bas"), "bas");
+        let shaped = type_with(method, "tuos");
+        assert!(shaped.contains('ó'), "{shaped}");
+    }
+
+    #[test]
+    fn four_nested_combinators_load_and_five_are_refused() {
+        let four = r#"
+schema = 1
+id = "x"
+
+[[rule]]
+key = "s"
+kind = "tone"
+tone = "acute"
+when = { all = [ { all = [ { any = [ { not = { has_vowel = true } } ] } ] } ] }
+"#;
+        assert!(load(four).is_ok());
+        let five = four.replace(
+            "{ not = { has_vowel = true } }",
+            "{ all = [ { not = { has_vowel = true } } ] }",
+        );
+        let error = load(&five).expect_err("error");
+        assert!(error.message.contains("deeper than 4"), "{}", error.message);
+    }
+
+    #[test]
+    fn shape_absent_for_is_only_for_a_shape_rule() {
+        let method = r#"
+schema = 1
+id = "x"
+
+[[rule]]
+key = "s"
+kind = "tone"
+tone = "acute"
+when = { shape_absent_for = true }
+"#;
+        let error = load(method).expect_err("error");
+        assert!(error.message.contains("shape_absent_for"), "{}", error.message);
     }
 
     #[test]
@@ -905,6 +1142,26 @@ kind = "remove_all"
 "#;
         let error = load(method).expect_err("error");
         assert!(error.message.contains("priority"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_tie_with_a_condition_is_resolved_by_file_order() {
+        let method = r#"
+schema = 1
+id = "x"
+
+[[rule]]
+key = "s"
+kind = "tone"
+tone = "acute"
+when = { has_vowel = true }
+
+[[rule]]
+key = "s"
+kind = "tone"
+tone = "grave"
+"#;
+        assert_eq!(type_with(method, "as"), "á");
     }
 
     #[test]
