@@ -232,6 +232,26 @@ impl fmt::Display for PolicyError {
 impl std::error::Error for PolicyError {}
 
 impl AppPolicy {
+    /// Read a policy as the tools do.
+    ///
+    /// A file of a newer schema version is read as an empty policy, with a
+    /// warning: the defaults, as ADR-0012 says for the configuration. Everything
+    /// else is read exactly as [`AppPolicy::parse`] reads it.
+    pub fn load(text: &str) -> Result<(AppPolicy, Vec<String>), PolicyError> {
+        let document = drakey_methods::toml::parse(text).map_err(|error| PolicyError {
+            message: format!("invalid TOML: {error}"),
+        })?;
+        let newer = document
+            .get("schema")
+            .and_then(|value| value.as_integer())
+            .filter(|schema| *schema > 1);
+        if let Some(schema) = newer {
+            let warning = format!("schema version {schema} is newer than 1; the defaults are used");
+            return Ok((AppPolicy::default(), vec![warning]));
+        }
+        Ok((AppPolicy::parse(text)?, Vec::new()))
+    }
+
     /// Read a policy from the TOML file format.
     ///
     /// ```toml
@@ -1432,6 +1452,18 @@ mod tests {
                 text: "e\u{0302}\u{0301}t".to_string()
             }]
         );
+    }
+
+    #[test]
+    fn a_newer_policy_schema_is_read_as_empty_with_a_warning() {
+        let (policy, warnings) =
+            AppPolicy::load("schema = 2\n[[app]]\nname = \"Editor\"\n").expect("read");
+        assert!(policy.entries().is_empty());
+        assert_eq!(warnings.len(), 1);
+        let (policy, warnings) =
+            AppPolicy::load("schema = 1\n[[app]]\nname = \"Editor\"\n").expect("read");
+        assert_eq!(policy.entries().len(), 1);
+        assert!(warnings.is_empty());
     }
 
     #[test]

@@ -766,8 +766,10 @@ pub unsafe extern "C" fn drakey_session_set_app_policy(
             .to_string_lossy()
             .into_owned()
     };
-    match AppPolicy::parse(&text) {
-        Ok(policy) => {
+    // A newer schema is applied as the defaults. The ABI has no warning
+    // channel, so the warning is dropped here; the CLI reports it.
+    match AppPolicy::load(&text) {
+        Ok((policy, _warnings)) => {
             let effects = handle.inner.set_app_policy(policy);
             handle.record_effects(effects);
             handle.error = CString::default();
@@ -1200,7 +1202,7 @@ mod tests {
     #[test]
     fn a_session_reports_a_rejected_policy() {
         let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
-        let policy = CString::new("schema = 99").unwrap();
+        let policy = CString::new("schema = 0").unwrap();
         // SAFETY: live handle created above.
         let code = unsafe { drakey_session_set_app_policy(session, policy.as_ptr()) };
         assert_eq!(code, 1);
@@ -1212,6 +1214,17 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         assert!(message.contains("schema"), "message was {message:?}");
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_reads_a_newer_policy_as_the_defaults() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        let policy = CString::new("schema = 99").unwrap();
+        // SAFETY: live handle created above.
+        let code = unsafe { drakey_session_set_app_policy(session, policy.as_ptr()) };
+        assert_eq!(code, 0);
         // SAFETY: freeing the handle we created.
         unsafe { drakey_session_free(session) };
     }

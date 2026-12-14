@@ -1081,8 +1081,11 @@ fn cmd_apps(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match drakey_session::AppPolicy::parse(&text) {
-        Ok(policy) => {
+    match drakey_session::AppPolicy::load(&text) {
+        Ok((policy, warnings)) => {
+            for warning in &warnings {
+                eprintln!("warning: {path}: {warning}");
+            }
             println!("{path}: ok: {} applications", policy.entries().len());
             for entry in policy.entries() {
                 match &entry.reason {
