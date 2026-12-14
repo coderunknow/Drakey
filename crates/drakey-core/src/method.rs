@@ -136,6 +136,25 @@ pub(crate) fn shape_last(word: &mut Word, bases: &[char], shape: Shape) -> Outco
     }
 }
 
+/// Shape the rightmost vowel in `bases` with the shape its base takes.
+///
+/// The vowel is chosen first, so a later vowel is never passed over for an
+/// earlier one that happens to take the same rule.
+pub(crate) fn shape_auto(word: &mut Word, bases: &[char]) -> Outcome {
+    let Some(index) = word.last_vowel_of(bases) else {
+        return Outcome::Literal;
+    };
+    let Some(base) = word.letter(index).map(|letter| letter.base) else {
+        return Outcome::Literal;
+    };
+    let shape = match base {
+        'a' => Shape::Breve,
+        'e' => Shape::Circumflex,
+        _ => Shape::Horn,
+    };
+    set_shape_at(word, index, shape)
+}
+
 /// `uo` + horn ⇒ `ươ`; this is the one case where a single key shapes two
 /// letters, and it is required for very common words (`được`, `người`).
 pub(crate) fn horn_pair(word: &mut Word) -> Option<Outcome> {

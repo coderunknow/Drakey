@@ -40,6 +40,15 @@ pub enum Rule {
         /// Vowel bases the rule accepts.
         bases: Box<[char]>,
     },
+    /// Shape the rightmost vowel in `bases`, with the shape that vowel takes
+    /// (`a` breve, `o` and `u` horn, `e` circumflex). One rule, so the
+    /// rightmost vowel wins across bases: `aow` gives `aơ`, not `ă`.
+    ShapeAuto {
+        /// Key that fires the rule.
+        key: char,
+        /// Vowel bases the rule accepts.
+        bases: Box<[char]>,
+    },
     /// Shape the `uo` pair as a whole (`ươ`), then fall through.
     HornPair {
         /// Key that fires the rule.
@@ -92,6 +101,7 @@ impl Rule {
         match self {
             Rule::Tone { key, .. }
             | Rule::Shape { key, .. }
+            | Rule::ShapeAuto { key, .. }
             | Rule::HornPair { key }
             | Rule::Stroke { key }
             | Rule::Double { key }
@@ -112,6 +122,13 @@ impl Rule {
         Rule::Shape { key, shape, bases }
     }
 
+    /// Build an `auto` shape rule: each base takes its own shape.
+    #[must_use]
+    pub fn shape_auto(key: char, bases: impl IntoIterator<Item = char>) -> Self {
+        let bases: Box<[char]> = bases.into_iter().collect::<Vec<char>>().into_boxed_slice();
+        Rule::ShapeAuto { key, bases }
+    }
+
     /// Try the rule; `None` means "not applicable, try the next one".
     ///
     /// `typed` is the key as the user typed it. Rule matching is
@@ -126,6 +143,7 @@ impl Rule {
         match self {
             Rule::Tone { tone, .. } => applied(method::set_tone(word, *tone)),
             Rule::Shape { shape, bases, .. } => applied(method::shape_last(word, bases, *shape)),
+            Rule::ShapeAuto { bases, .. } => applied(method::shape_auto(word, bases)),
             Rule::HornPair { .. } => method::horn_pair(word),
             Rule::Stroke { .. } => applied(method::stroke_d(word, typed.is_ascii_uppercase())),
             Rule::Double { .. } => {
@@ -215,8 +233,7 @@ pub fn telex() -> &'static MethodSpec {
                 },
                 Rule::Clear { key: 'z' },
                 Rule::HornPair { key: 'w' },
-                Rule::shape('w', Shape::Breve, ['a']),
-                Rule::shape('w', Shape::Horn, ['o', 'u']),
+                Rule::shape_auto('w', ['a', 'o', 'u']),
                 Rule::Insert {
                     key: 'w',
                     base: 'u',
@@ -398,6 +415,20 @@ mod tests {
     use crate::method::Outcome;
     use crate::syllable::{ToneStyle, Word};
     use crate::tone::Tone;
+
+    #[test]
+    fn an_auto_shape_takes_the_rightmost_vowel() {
+        // `w` after `ao` shapes the `o`: the breve of the earlier `a` must not
+        // win just because it is listed first.
+        let spec = MethodSpec::new("auto", vec![Rule::shape_auto('w', ['a', 'o', 'u'])]);
+        let mut word = Word::new();
+        for ch in ['a', 'o'] {
+            word.push(ch);
+        }
+        assert_eq!(interpret(&mut word, 'w', &spec), Outcome::Applied);
+        assert_eq!(word.letter(0).map(|l| l.shape), Some(Shape::Plain));
+        assert_eq!(word.letter(1).map(|l| l.shape), Some(Shape::Horn));
+    }
 
     #[test]
     fn a_spec_built_at_runtime_behaves_like_a_built_in_one() {
