@@ -1372,8 +1372,12 @@ mod tests {
     #[test]
     fn a_method_change_commits_the_open_preedit() {
         // The window must not keep text that is no longer composed when the
-        // method changes under it.
+        // method changes under it. The application must be in focus, or its
+        // rule does not apply and the method does not change.
         let mut session = session();
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
         session.set_capabilities(Capabilities {
             delete_before: false,
             preedit: true,
@@ -1494,34 +1498,6 @@ mod tests {
         let outcome = session.key('e');
         match outcome.effects.as_slice() {
             [Effect::Preedit { text }] => assert_eq!(text, "vie"),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_method_change_commits_the_open_preedit_first() {
-        let mut session = session();
-        session.event(SessionEvent::FocusIn {
-            app: Some("Editor".to_string()),
-        });
-        session.set_capabilities(Capabilities {
-            delete_before: false,
-            preedit: true,
-            surrounding_text: false,
-        });
-        session.key('v');
-        session.key('i');
-        // The engine would close the word under the new method, so the
-        // composed text must reach the host before the change.
-        let effects = session.add_app_rule(AppRule {
-            name: "Editor".to_string(),
-            enabled: true,
-            method: Some(Method::Vni),
-            preedit: false,
-            reason: None,
-        });
-        match effects.as_slice() {
-            [Effect::CommitPreedit { text }] => assert_eq!(text, "vi"),
             other => panic!("{other:?}"),
         }
     }
