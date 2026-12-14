@@ -14,9 +14,12 @@
 | Commit | Run | Result |
 |---|---|---|
 | `6a1250e` | ci push 49317759133 | success on `ubuntu-latest`, `windows-latest`, `macos-latest`, `windows-11-arm`, and the cross-target check |
+| `eb64818` | ci push 49423527241 | success on `ubuntu-latest`, `windows-latest`, `macos-latest`, `windows-11-arm`, and the cross-target check; `fmt`, `deny`, `fuzz` and `bench` also success on this head (push and pull_request) |
 
-- `windows-11-arm` (Phase 0 criterion 1) passed on this run, its first. It stays non-blocking
-  (`continue-on-error`) until it has passed on its own more than once.
+- `windows-11-arm` (Phase 0 criterion 1) has now passed on two runs: `6a1250e` (49317759133) and
+  `eb64818` (49423527241). The rule in this file was "non-blocking until it has passed more than once".
+  That condition is met. The job is still `continue-on-error`; removing that is a change the owner
+  should make on purpose, not a side effect of this evidence.
 - The cross-target check compiles `i686-pc-windows-msvc`, `aarch64-pc-windows-msvc`,
   `x86_64-apple-darwin` and `aarch64-apple-darwin`. A compile is not a run on those platforms.
 
@@ -60,7 +63,7 @@ Runners: `ubuntu-latest`, `windows-latest`, `macos-latest` (GitHub-hosted, stabl
 
 | # | Criterion ([14](../../14-roadmap.md) Phase 0) | State | Evidence |
 |---|---|---|---|
-| 1 | CI green on `ubuntu-latest`, `windows-latest`, `windows-11-arm`, `macos-latest` | Met on three blocking runners and once on `windows-11-arm`; that runner is non-blocking until proven | run 49317759133 |
+| 1 | CI green on `ubuntu-latest`, `windows-latest`, `windows-11-arm`, `macos-latest` | Met on three blocking runners, and on `windows-11-arm` twice (`6a1250e`, `eb64818`); that runner is still `continue-on-error` | run 49317759133 |
 | 2 | `cargo-deny` enforces the licence allowlist; zero forbidden licences | Met: the `deny` workflow is green; the workspace has no third-party dependency | `deny` workflow runs |
 | 3 | The golden harness fails when a known-bad expectation is inserted | Met | `a_known_bad_expectation_is_reported` (`crates/drakey-core/tests/transcripts.rs`) |
 | 4 | D1–D7 resolved and recorded in [21](../../21-open-decisions.md) | **Owner.** Not done by the agent | — |

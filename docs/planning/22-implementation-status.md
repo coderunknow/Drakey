@@ -71,19 +71,19 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 208 | core 70 (engine 23, Unicode 13, methods 10, syllables 10, conditions 5, letters 4, specs 3, tone 1, crate root 1), session 37, methods 43 (loader 25, TOML reader 18), configuration 20, FFI 19, CLI 19 (incl. JSON reader 4) |
+| Unit tests (`src/`) | 218 | core 71 (engine 24, Unicode 13, methods 10, syllables 10, conditions 5, letters 4, specs 3, tone 1, crate root 1), session 41, methods 43 (loader 25, TOML reader 18), configuration 24, FFI 20, CLI 19 (incl. JSON reader 4). Counted from the `#[test]` attributes in the committed files; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
-| Session tests | 22 | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, the per-application rules, a host simulation |
+| Session tests | 41 unit + 8 integration | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, the per-application rules, a host simulation |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
 | Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
-| FFI tests | 16 | ABI version, typing over the ABI, the session over the ABI, the session status, the application policy, the application rules, null-pointer safety |
-| CLI unit tests | 10 | JSON reader, effect normalisation, percentiles, the Unicode form |
-| Configuration tests | 16 + 11 | the shipped file, the settings, the rules, the rules applied to a session, the profiles, the refused files (11 unit, 11 integration) |
+| FFI tests | 20 | ABI version, typing over the ABI, the session over the ABI, the session status, the application policy, the application rules, null-pointer safety |
+| CLI unit tests | 19 | JSON reader, effect normalisation, percentiles, the Unicode form |
+| Configuration tests | 24 unit + 21 integration | the shipped file, the settings, the rules, the rules applied to a session, the profiles, the refused files (11 unit, 11 integration) |
 | CLI integration (CI) | 18 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --stdin` (one word per line, with the rejected `--stdin` plus keys), `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show` |
 
 Behaviour evidence, with the exact inputs and limits, is in

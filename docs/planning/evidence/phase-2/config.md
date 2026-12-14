@@ -19,6 +19,10 @@ file, that the file is read strictly, and that the rules are data ([14 T-201/T-2
 | A method id names a method file; a profile naming a built-in clears it | unit tests `an_unknown_method_name_is_a_method_id`, `a_profile_naming_a_built_in_clears_the_method_id` |
 | A method id is found in the implicit `methods/` directory | unit test `a_method_id_is_found_in_the_implicit_methods_directory` (`drakey-cli`) |
 | A file with an unknown field is refused | unit test |
+| A method id obeys the method loader's rule (`drakey_methods::is_valid_method_id`) | unit test `a_method_id_obeys_the_loader_rule` |
+| `method` and `method_file` at the top level together are valid: the file is read instead of the built-in | the shipped file (`data/config/drakey.toml`) and unit test `the_file_may_name_the_method_file` |
+| A profile that names a method file does not inherit the file's method id | unit test `a_profile_with_a_method_file_does_not_inherit_the_id` |
+| A non-string `reason` is refused, in the configuration and in the policy | unit test `a_non_string_reason_is_refused` |
 | An unknown method, tone style, policy or Unicode form is refused | unit tests |
 | A per-application rule overrides the method | integration test |
 | A per-application rule can switch the engine off | integration test |
@@ -91,3 +95,6 @@ cargo test -p drakey-config
   is read with the defaults and a warning, not migrated.
 - ADR-0012 says unknown keys are ignored; the reader refuses them. That gap is open for the owner.
 - The C ABI has no warning channel: a host that sets a newer policy gets the defaults without a message.
+- A newer schema is read with the defaults only when the file parses. The reader does not support TOML
+  dates or times, so a newer file that uses one is still refused, not read with the defaults. ADR-0012's
+  unknown-keys question covers this too and is an owner decision.

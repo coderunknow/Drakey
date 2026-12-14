@@ -24,7 +24,7 @@ have been measured on reference hardware, so none are claimed.
 | Determinism, bounded growth, English passthrough | `tests/properties.rs` (5 tests) | same keys ⇒ same actions |
 | Real syllables validate | `tests/orthography.rs` (4 tests) | 40 words valid, 8 impossible spellings rejected |
 | Robustness under random typing | `tests/fuzz_smoke.rs` (2 tests) | 20k keys × 4 methods: host text always ends with the pending word, no unbounded growth |
-| C ABI | `crates/drakey-ffi/src/lib.rs` (4 tests) | ABI version, end-to-end typing, null safety, header/ABI agreement |
+| C ABI | `crates/drakey-ffi/src/lib.rs` (20 tests in the file) | ABI version, end-to-end typing, null safety, header/ABI agreement; the rest cover the session and the policy over the ABI |
 
 ## 2. Invariants and how they are enforced
 
