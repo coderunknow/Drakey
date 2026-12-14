@@ -179,13 +179,17 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 - **The CI failure at `a665add` has no confirmed root cause.** The annotations carried only a blank
   tail and the job logs were not retrievable. The method-file checks were rewritten and the next
   commits passed on all three systems; the cause was not isolated.
-- **Review findings still open (CodeRabbit, 2026-12-14, 21 findings on `6250c5a`).** Fixed: the
-  `--method` precedence (`cli`), the TOML nesting bound (`methods`), the model's pass-through key, and
-  the repeat-to-cancel text. Open, not yet verified against a test: Unicode canonical order and `đ`
-  normalisation (`drakey-core/src/unicode.rs`); rule-conflict normalisation, `double` and `shape = "auto"`
-  vowel selection (`drakey-methods/src/lib.rs`); duplicate and interleaved TOML declarations
-  (`drakey-methods/src/toml.rs`); and nine preedit, mode-change, Escape and surrounding-text findings in
-  `drakey-session/src/lib.rs`. The full list is in the PR review comments.
+- **Review findings (CodeRabbit on `6250c5a`, 21 findings).** Fixed in code, each with a regression
+  test: the `--method` precedence (`cli`); the TOML nesting bound (`methods`); the model's pass-through
+  key; the repeat-to-cancel text; NFD/NFC of `đ` and the canonical mark order (`core`); uppercase rule
+  keys, `shape = "auto"` choosing the rightmost vowel, and the impossible `double` and fixed-shape rules
+  (`methods`); empty `[[rule]]` headers, interleaved `[[profile]]` entries and duplicate inline keys
+  (`toml`); and the preedit findings in `session`: Escape commits the typed keys, the window shows the
+  whole word, a method change commits the open preedit, and clearing rules removes only the entries they
+  added. These fixes are verified by CI only; see the limitation below.
+  Still open: `set_capabilities`, `set_inline_edit` and `set_app_policy` return nothing, so a mode change
+  that leaves a preedit open drops it without committing; the C ABI has no effect for "clear preedit".
+  Both need an API change and are deferred.
 - **Corpus semantics are checked by hand, not by an oracle.** Each row's expected text is written from the
   standard spelling of the word; the engine and the Python model are checked against it.
 
