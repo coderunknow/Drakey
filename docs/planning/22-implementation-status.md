@@ -71,8 +71,8 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 205 | core 70 (engine 23, Unicode 13, methods 10, syllables 10, conditions 5, letters 4, specs 3, tone 1, crate root 1), session 35, methods 43 (loader 25, TOML reader 18), configuration 20, FFI 18, CLI 19 (incl. JSON reader 4) |
-| Integration tests (`tests/`) | 56 | configuration 19, session 8, core 27 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2), methods 2 |
+| Unit tests (`src/`) | 207 | core 70 (engine 23, Unicode 13, methods 10, syllables 10, conditions 5, letters 4, specs 3, tone 1, crate root 1), session 36, methods 43 (loader 25, TOML reader 18), configuration 20, FFI 19, CLI 19 (incl. JSON reader 4) |
+| Integration tests (`tests/`) | 60 | configuration 21 (incl. seeded reader robustness 2), session 8, core 27 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
@@ -182,7 +182,8 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   written in the code until the owner decides; (b) a corrupt file reads as defaults with a `.broken`
   copy: not implemented; (c) no migration chain exists yet (only schema 1). Method files of a newer
   schema are refused, not read with defaults, because a method has no meaningful default; the `apps`
-  policy file (`drakey-session`) also refuses a newer schema and has no warning path yet.
+  policy file (`drakey-session`) reads a newer schema as the defaults too: the CLI prints the warning, but
+  the C ABI has no warning channel, so a host gets the defaults without a message (open).
 - **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
   reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
 - **Telex `w` after a consonant with no vowel stays literal** (`rw` is `rw`, not `rư`). The spec

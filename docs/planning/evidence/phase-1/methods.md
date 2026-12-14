@@ -18,6 +18,7 @@ is used, and the engine runs it exactly like a method that is compiled in.
 | A method id in the configuration names a file in `method_dir` or in `<config_dir>/methods/` | `crates/drakey-cli/src/main.rs` (unit tests) |
 | The TOML reader handles the subset the schema needs | `crates/drakey-methods/src/toml.rs` (unit tests) |
 | The command line can check and use a method file | `.github/workflows/ci.yml` (`cli-method-check`, `cli-method-type`) |
+| The loader returns a method or an error for any file (5 000 seeded generated files); an accepted method builds an engine and types without a panic | `crates/drakey-methods/tests/loader_robustness.rs` |
 
 ## Reproduction
 

@@ -14,7 +14,8 @@ file, that the file is read strictly, and that the rules are data ([14 T-201/T-2
 | The settings become engine options | unit test + integration test in `crates/drakey-config/tests/config.rs` |
 | A file without a schema is refused | unit test + integration test |
 | A file of an older or unknown schema version is refused | unit test + integration test |
-| A newer schema version is read with the defaults and a warning (ADR-0012) | unit test `a_newer_schema_is_read_with_the_defaults_and_a_warning` |
+| A newer schema version is read with the defaults and a warning (ADR-0012) | unit test `a_newer_schema_is_read_with_the_defaults_and_a_warning`; the policy file the same way: `AppPolicy::load` (session unit test) and the C ABI (`a_session_reads_a_newer_policy_as_the_defaults`) |
+| The configuration and policy readers return a value or an error for any file (5 000 seeded generated files each) | `crates/drakey-config/tests/robustness.rs` |
 | A method id names a method file; a profile naming a built-in clears it | unit tests `an_unknown_method_name_is_a_method_id`, `a_profile_naming_a_built_in_clears_the_method_id` |
 | A method id is found in the implicit `methods/` directory | unit test `a_method_id_is_found_in_the_implicit_methods_directory` (`drakey-cli`) |
 | A file with an unknown field is refused | unit test |
@@ -89,3 +90,4 @@ cargo test -p drakey-config
 - No migration framework: the schema version is checked, but there is only version 1. A newer schema
   is read with the defaults and a warning, not migrated.
 - ADR-0012 says unknown keys are ignored; the reader refuses them. That gap is open for the owner.
+- The C ABI has no warning channel: a host that sets a newer policy gets the defaults without a message.
