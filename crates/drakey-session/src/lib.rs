@@ -325,6 +325,16 @@ impl AppPolicy {
         });
     }
 
+    /// Removes an application from the list. Returns false when it was not
+    /// there.
+    pub fn remove_app(&mut self, name: &str) -> bool {
+        let wanted = name.trim().to_lowercase();
+        let before = self.entries.len();
+        self.entries
+            .retain(|entry| entry.name.to_lowercase() != wanted);
+        self.entries.len() != before
+    }
+
     /// True when the application must compose in a preedit window.
     #[must_use]
     pub fn requires_preedit(&self, app: &str) -> bool {
@@ -346,6 +356,9 @@ pub struct Session {
     app: Option<String>,
     /// The per-application rules, applied when the focus changes.
     rules: Vec<AppRule>,
+    /// The policy entries that a rule added, so clearing the rules removes
+    /// only those and never an entry of the user's own policy.
+    rule_apps: Vec<String>,
     /// The method the session was created with; a rule may override it.
     base_method: Method,
     /// The session's model of the text at the caret.
@@ -384,6 +397,7 @@ impl Session {
             secure: false,
             app: None,
             rules: Vec::new(),
+            rule_apps: Vec::new(),
             base_method: options.method,
             surrounding: None,
         }
@@ -399,7 +413,10 @@ impl Session {
     pub fn set_capabilities(&mut self, capabilities: Capabilities) {
         let before = self.mode();
         self.capabilities = capabilities;
-        self.drop_token_if_the_mode_changed(before);
+        // These setters return nothing, so a preedit the mode change leaves
+        // open is dropped here. The next key or focus event commits nothing
+        // for it: see the limitation in docs/planning/22-implementation-status.md.
+        let _ = self.drop_token_if_the_mode_changed(before);
     }
 
     /// Set the inline-edit policy.
@@ -408,7 +425,7 @@ impl Session {
     pub fn set_inline_edit(&mut self, inline_edit: InlineEdit) {
         let before = self.mode();
         self.inline_edit = inline_edit;
-        self.drop_token_if_the_mode_changed(before);
+        let _ = self.drop_token_if_the_mode_changed(before);
     }
 
     /// Set the application policy (the preedit list).
@@ -417,7 +434,7 @@ impl Session {
     pub fn set_app_policy(&mut self, policy: AppPolicy) {
         let before = self.mode();
         self.policy = policy;
-        self.drop_token_if_the_mode_changed(before);
+        let _ = self.drop_token_if_the_mode_changed(before);
     }
 
     /// Sets the per-application rules.
@@ -433,27 +450,33 @@ impl Session {
     ///
     /// The open word is dropped when the mode changes, exactly as when the
     /// capabilities or the policy change.
-    pub fn set_app_rules(&mut self, rules: Vec<AppRule>) {
+    pub fn set_app_rules(&mut self, rules: Vec<AppRule>) -> Vec<Effect> {
         self.rules = rules;
-        self.apply_rules();
+        self.apply_rules()
     }
 
     /// Adds one rule to the list and applies it.
     ///
     /// A rule for an application that is already on the list replaces the
     /// old one, so the list never holds two rules for the same application.
-    pub fn add_app_rule(&mut self, rule: AppRule) {
+    pub fn add_app_rule(&mut self, rule: AppRule) -> Vec<Effect> {
         let name = rule.name.trim().to_string();
         self.rules
             .retain(|old| !old.name.trim().eq_ignore_ascii_case(&name));
         self.rules.push(rule);
-        self.apply_rules();
+        self.apply_rules()
     }
 
     /// Removes every rule and applies the base settings again.
-    pub fn clear_app_rules(&mut self) {
+    ///
+    /// The policy entries that the rules added are removed too; an entry of
+    /// the user's own policy stays.
+    pub fn clear_app_rules(&mut self) -> Vec<Effect> {
         self.rules.clear();
-        self.apply_rules();
+        for name in std::mem::take(&mut self.rule_apps) {
+            self.policy.remove_app(&name);
+        }
+        self.apply_rules()
     }
 
     /// The rules of the session.
@@ -463,8 +486,17 @@ impl Session {
     }
 
     /// Applies the rule of the application in focus.
-    fn apply_rules(&mut self) {
+    ///
+    /// The open preedit is committed before the method changes: the engine
+    /// closes the word on a method change, and the window would otherwise
+    /// keep text that is no longer composed.
+    fn apply_rules(&mut self) -> Vec<Effect> {
         let before = self.mode();
+        let mut effects = Vec::new();
+        if self.is_preedit() {
+            let text = self.engine.text();
+            effects = self.commit_preedit(text);
+        }
         let mut options = self.engine.options();
         options.method = self.base_method;
         options.enabled = true;
@@ -490,15 +522,29 @@ impl Session {
         self.engine.set_options(options);
         if let Some((name, reason)) = preedit {
             self.policy.add_app(&name, reason.as_deref());
+            if !self.rule_apps.iter().any(|app| app == &name) {
+                self.rule_apps.push(name);
+            }
         }
-        self.drop_token_if_the_mode_changed(before);
+        effects.extend(self.drop_token_if_the_mode_changed(before));
+        effects
     }
 
     /// Drops the open word when the composition mode changed under it.
-    fn drop_token_if_the_mode_changed(&mut self, before: Mode) {
-        if before != self.mode() {
+    ///
+    /// A preedit the host shows is not in the document, so it is committed
+    /// when the mode leaves preedit; the commit is returned as an effect.
+    fn drop_token_if_the_mode_changed(&mut self, before: Mode) -> Vec<Effect> {
+        if before == self.mode() {
+            return Vec::new();
+        }
+        if before == Mode::Preedit {
+            let text = self.engine.text();
+            self.commit_preedit(text)
+        } else {
             self.engine.reset();
             self.surrounding = None;
+            Vec::new()
         }
     }
 
@@ -535,9 +581,13 @@ impl Session {
                     return self.abandon();
                 }
                 if self.is_preedit() {
+                    // The window shows the whole composed text: `text` is
+                    // only the part of it that changed.
                     Outcome {
                         consumed: true,
-                        effects: vec![Effect::Preedit { text }],
+                        effects: vec![Effect::Preedit {
+                            text: self.engine.text(),
+                        }],
                         status: Status::Ok,
                     }
                 } else {
@@ -644,6 +694,20 @@ impl Session {
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
+        if self.is_preedit() {
+            // Nothing is in the document yet: the literal keys are committed
+            // from the window, which closes. The keys are read before the
+            // escape clears them.
+            let literal = self.engine.raw_keys();
+            return match self.engine.escape() {
+                Action::PassThrough => Outcome::idle(Status::Ok),
+                Action::Replace { .. } => Outcome {
+                    consumed: true,
+                    effects: self.commit_preedit(literal),
+                    status: Status::Ok,
+                },
+            };
+        }
         let previous = self.engine.text();
         let action = self.engine.escape();
         match action {
@@ -652,19 +716,11 @@ impl Session {
                 if before > 0 && !self.surrounding_ends_with(&previous) {
                     return self.abandon();
                 }
-                if self.is_preedit() {
-                    Outcome {
-                        consumed: true,
-                        effects: vec![Effect::Preedit { text }],
-                        status: Status::Ok,
-                    }
-                } else {
-                    self.apply_write(before, &text);
-                    Outcome {
-                        consumed: true,
-                        effects: vec![Effect::Replace { before, text }],
-                        status: Status::Ok,
-                    }
+                self.apply_write(before, &text);
+                Outcome {
+                    consumed: true,
+                    effects: vec![Effect::Replace { before, text }],
+                    status: Status::Ok,
                 }
             }
         }
@@ -674,11 +730,22 @@ impl Session {
     pub fn event(&mut self, event: SessionEvent) -> Outcome {
         match event {
             SessionEvent::FocusIn { app } => {
+                // The focus change ends the open word first: a preedit that is
+                // still composed is committed to the application it belongs to.
+                let mut effects = Vec::new();
+                if self.is_preedit() {
+                    let text = self.engine.text();
+                    effects = self.commit_preedit(text);
+                }
                 self.app = app;
                 self.engine.reset();
                 self.surrounding = None;
-                self.apply_rules();
-                Outcome::idle(Status::Ok)
+                effects.extend(self.apply_rules());
+                Outcome {
+                    consumed: false,
+                    effects,
+                    status: Status::Ok,
+                }
             }
             SessionEvent::FocusOut => {
                 let effects = self.commit();
@@ -1200,6 +1267,134 @@ mod tests {
         assert!(session.is_preedit());
         // The method of the engine changed.
         assert_eq!(session.engine().options().method, Method::Vni);
+    }
+
+    #[test]
+    fn escape_in_a_preedit_commits_the_literal_keys() {
+        // The window shows the composed text; Escape must put the keys the
+        // user typed into the document and close the window.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('a');
+        session.key('a');
+        assert_eq!(session.snapshot().text, "â");
+        let outcome = session.escape();
+        assert!(outcome.consumed);
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::CommitPreedit {
+                text: "aa".to_string()
+            }]
+        );
+        assert!(session.snapshot().raw_keys.is_empty());
+    }
+
+    #[test]
+    fn the_preedit_window_shows_the_whole_word_not_the_changed_part() {
+        // `vieejt` ends in `t`, which only changes the tail of the render; the
+        // window must still show the whole word.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        for ch in "vieej".chars() {
+            session.key(ch);
+        }
+        let outcome = session.key('t');
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Preedit {
+                text: "việt".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_method_change_commits_the_open_preedit() {
+        // The window must not keep text that is no longer composed when the
+        // method changes under it.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('v');
+        session.key('i');
+        let effects = session.set_app_rules(vec![AppRule {
+            name: "Editor".to_string(),
+            enabled: true,
+            method: Some(Method::Vni),
+            preedit: true,
+            reason: None,
+        }]);
+        assert_eq!(
+            effects,
+            vec![Effect::CommitPreedit {
+                text: "vi".to_string()
+            }]
+        );
+        assert!(session.snapshot().raw_keys.is_empty());
+    }
+
+    #[test]
+    fn clearing_the_rules_removes_only_the_entries_they_added() {
+        let mut session = session();
+        session.set_app_policy(AppPolicy::parse("[[app]]\nname = \"Notes\"\n").expect("policy"));
+        session.set_app_rules(vec![AppRule {
+            name: "Editor".to_string(),
+            enabled: true,
+            method: None,
+            preedit: true,
+            reason: None,
+        }]);
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        assert!(session.is_preedit());
+        session.clear_app_rules();
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        assert!(!session.is_preedit(), "the rule's preedit entry must go");
+        session.event(SessionEvent::FocusIn {
+            app: Some("Notes".to_string()),
+        });
+        assert!(session.is_preedit(), "the user's own entry must stay");
+    }
+
+    #[test]
+    fn an_nfd_replacement_counts_code_points_not_letters() {
+        // The host deletes code points: `việt` in NFD is six of them, so
+        // replacing the tone with a new one deletes the whole cluster.
+        let mut session = session();
+        session.set_unicode_form(UnicodeForm::Nfd);
+        session.key('v');
+        session.key('i');
+        session.key('e');
+        session.key('e');
+        session.key('j');
+        session.key('t');
+        session.event(SessionEvent::SurroundingText(Some(
+            "vie\u{0323}\u{0302}t".to_string(),
+        )));
+        let outcome = session.key('s');
+        assert!(outcome.consumed);
+        // `vi` is shared; the letter `e` with its dot and circumflex (4 code
+        // points: `e`, U+0323, U+0302, `t`) is replaced by the new letter.
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Replace {
+                before: 4,
+                text: "e\u{0302}\u{0301}t".to_string()
+            }]
+        );
     }
 
     #[test]

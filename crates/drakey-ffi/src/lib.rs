@@ -417,16 +417,22 @@ fn status_code(status: Status) -> u32 {
 
 impl DrakeySession {
     /// Records the outcome of a key or an event.
-    ///
-    /// The session emits at most one effect per key, so the loop below keeps
-    /// the first effect it sees.
     fn record(&mut self, outcome: Outcome) -> i32 {
         self.consumed = outcome.consumed;
         self.status = status_code(outcome.status);
+        self.record_effects(outcome.effects)
+    }
+
+    /// Records the effects of an operation that returns no outcome.
+    ///
+    /// The C ABI carries one effect per call, so the first one is kept. The
+    /// session emits at most one commit per operation; the rule change is the
+    /// only operation that can emit one without a key.
+    fn record_effects(&mut self, effects: Vec<Effect>) -> i32 {
         self.before = 0;
         self.text = CString::default();
         self.kind = session_effect::PASS_THROUGH;
-        if let Some(effect) = outcome.effects.into_iter().next() {
+        if let Some(effect) = effects.into_iter().next() {
             match effect {
                 Effect::Replace { before, text } => {
                     self.kind = session_effect::REPLACE;
@@ -782,9 +788,17 @@ pub unsafe extern "C" fn drakey_session_clear_app_rules(session: *mut DrakeySess
     // SAFETY: non-null and, by contract, a live session handle.
     let handle = unsafe { &mut *session };
     let outcome = catch_unwind(AssertUnwindSafe(|| handle.inner.clear_app_rules()));
-    if outcome.is_err() {
-        handle.status = session_status::ERROR;
-        handle.error = to_cstring("the rules could not be cleared".to_string());
+    match outcome {
+        Ok(effects) => {
+            // The open preedit (if any) was committed by the rule change; the
+            // host must receive that commit, so it is recorded like a key.
+            handle.record_effects(effects);
+            handle.error = CString::default();
+        }
+        Err(_) => {
+            handle.status = session_status::ERROR;
+            handle.error = to_cstring("the rules could not be cleared".to_string());
+        }
     }
 }
 
@@ -865,7 +879,8 @@ pub unsafe extern "C" fn drakey_session_add_app_rule(
         reason,
     };
     match catch_unwind(AssertUnwindSafe(|| handle.inner.add_app_rule(rule))) {
-        Ok(()) => {
+        Ok(effects) => {
+            handle.record_effects(effects);
             handle.error = CString::default();
             1
         }
