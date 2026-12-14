@@ -442,9 +442,7 @@ impl SourceRule {
             }),
             Kind::Shape { choice, bases } => {
                 let choice = *choice;
-                let list = bases
-                    .clone()
-                    .unwrap_or_else(|| choice.default_bases());
+                let list = bases.clone().unwrap_or_else(|| choice.default_bases());
                 match choice {
                     ShapeChoice::Auto => rules.push(Rule::shape_auto(self.key, list)),
                     fixed => rules.push(Rule::shape(self.key, fixed.shape(), list)),
@@ -625,7 +623,6 @@ fn parse_letter(text: &str) -> Option<(char, Shape)> {
 #[cfg(test)]
 mod tests {
     use super::{load, Error};
-    use drakey_core::letter::Shape;
     use drakey_core::spec::Rule;
     use drakey_core::syllable::ToneStyle;
     use drakey_core::tone::Tone;

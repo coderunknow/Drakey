@@ -911,7 +911,10 @@ mod tests {
             .and_then(Value::as_array)
             .expect("rules");
         assert_eq!(rules.len(), 2);
-        assert_eq!(rules.first().and_then(Value::as_table).map(BTreeMap::len), Some(0));
+        assert_eq!(
+            rules.first().and_then(Value::as_table).map(BTreeMap::len),
+            Some(0)
+        );
     }
 
     #[test]
@@ -936,7 +939,10 @@ mod tests {
             .expect("profiles");
         assert_eq!(profiles.len(), 2, "both profiles must be kept");
         assert_eq!(
-            profiles.get(1).and_then(Value::as_table).and_then(|t| t.get("name")),
+            profiles
+                .get(1)
+                .and_then(Value::as_table)
+                .and_then(|t| t.get("name")),
             Some(&Value::String("two".to_string()))
         );
     }
