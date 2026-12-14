@@ -58,7 +58,10 @@ fn a_known_bad_expectation_is_reported() {
     let (checked, problems) = replay("negative", data, Method::Telex);
     assert_eq!(checked, 3);
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].contains("negative:3"), "{problems:?}");
+    assert!(
+        matches!(problems.as_slice(), [only] if only.contains("negative:3")),
+        "{problems:?}"
+    );
 }
 
 #[test]
