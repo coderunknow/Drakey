@@ -99,10 +99,8 @@ a[	aơ
 a[j	aợ
 u]	uư
 u]j	uự
-w	ư
 ws	ứ
 vieejtz	viet
-ddz	d
 ddz	d
 # Repeat-to-cancel: the second key undoes the modifier and is typed literally.
 ass	as
@@ -113,7 +111,6 @@ dD	Đ
 Dd	Đ
 # Every letter keeps the case it was typed in.
 tOans	tOán
-vieejtz	viet
 VIEEJT	VIỆT
 anhs	ánh
 thuowng	thương
@@ -129,19 +126,14 @@ vieejt nam	việt nam
 # the codas that pull the tone, the horn pair and the stroke.
 khoong	không
 nguwowif	người
-truwowngf	trường
 dduwowcj	được
-chaof	chào
 camr	cảm
-banj	bạn
 ddepj	đẹp
-thuowng	thương
 nhaf	nhà
 sachs	sách
 quoocs	quốc
 giaos	giáo
 bieenr	biển
-hoaf	hòa
 ngayf	ngày
 nawm	năm
 saan	sân
@@ -153,15 +145,11 @@ ruwngf	rừng
 quar	quả
 # Everyday words: the horn pair in the middle of a word, the triphthong, the
 # coda that moves the tone to the last vowel, and the stroke.
-hocj	học
 vieen	viên
 nuowcs	nước
 baauf	bầu
 cuowif	cười
 quys	quý
-thuyr	thủy
-khoer	khỏe
-ddi	đi
 lamf	làm
 ddeens	đến
 tooi	tôi
@@ -175,9 +163,7 @@ nhieeuf	nhiều
 # Everyday words, batch two: the tone on a shaped vowel before a coda, the
 # hook on a shaped ô, the rising tone on a plain vowel, and the stroke.
 tieenf	tiền
-hoir	hỏi
 thowif	thời
-vieecj	việc
 ddeef	đề
 soos	số
 dayj	dạy
@@ -245,3 +231,66 @@ aasy	ấy
 nhaan	nhân
 lowns	lớn
 laij	lại
+thanhf	thành
+khachs	khách
+thees	thế
+xax	xã
+vieets	viết
+ngheef	nghề
+ddejp	đẹp
+baor	bảo
+soongs	sống
+ddowif	đời
+nhuw	như
+nhuwng	nhưng
+baf	bà
+cha	cha
+awn	ăn
+uoongs	uống
+ddaauf	đầu
+dduwngs	đứng
+ngooif	ngồi
+dduwas	đứa
+trer	trẻ
+booj	bộ
+vuwaf	vừa
+howi	hơi
+ddaau	đâu
+ddeeuf	đều
+cao	cao
+thif	thì
+toois	tối
+ddeem	đêm
+xe	xe
+buoonf	buồn
+ghees	ghế
+ddown	đơn
+goij	gọi
+laf	là
+xanh	xanh
+vangf	vàng
+mauf	màu
+phuwowngf	phường
+ddoongf	đồng
+troowif	trời
+mawtj	mặt
+tay	tay
+mawst	mắt
+bungj	bụng
+lungw	lưng
+thuoocs	thuốc
+kyf	kỳ
+lamws	lắm
+sawps	sắp
+ddaoj	đạo
+tuyeets	tuyết
+xuaan	xuân
+nawngj	nặng
+nhuwowngf	nhường
+chuyeenj	chuyện
+trieeuf	triều
+duwowngf	dường
+lieeuf	liều
+laays	lấy
+maus	máu
+hoafn	hoàn

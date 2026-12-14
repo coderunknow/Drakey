@@ -10,12 +10,12 @@ have been measured on reference hardware, so none are claimed.
 
 | Behaviour | Where it is proven | Example input → output |
 |---|---|---|
-| Telex tones, shapes, `đ`, literals | `tests/data/telex.tsv` (40 rows), `method::tests` | `vieejt` → `việt`, `dduwowngf` → `đường` |
+| Telex tones, shapes, `đ`, literals | `tests/data/telex.tsv` (279 rows), `method::tests` | `vieejt` → `việt`, `dduwowngf` → `đường` |
 | Telex `w` fallbacks (`ươ`, `ă`, `ơ`, `ư`, literal) | telex rows + `spec_equivalence` | `thuowng` → `thương`, `aw` → `ă`, `w` → `ư` |
-| Simple Telex differences | `tests/data/simple-telex.tsv` (21 rows) | `thuowng` → `thương`; leading `w` stays `w` |
-| VNI digits 1–9 | `tests/data/vni.tsv` (22 rows) | `d9u7o7ng2` → `đường` |
+| Simple Telex differences | `tests/data/simple-telex.tsv` (82 rows) | `thuowng` → `thương`; leading `w` stays `w` |
+| VNI digits 1–9 | `tests/data/vni.tsv` (99 rows) | `d9u7o7ng2` → `đường` |
 | VNI/VIQR `0` removes the tone only | `tests/data/viqr.tsv`, `method::tests::zero_removes_the_tone_only` | `vie^.t0` → `viêt` |
-| VIQR punctuation, shapes, escape | `tests/data/viqr.tsv` (25 rows) | `vie^.t` → `việt`, `d\d` → `dd` |
+| VIQR punctuation, shapes, escape | `tests/data/viqr.tsv` (103 rows) | `vie^.t` → `việt`, `d\d` → `dd` |
 | Methods as data | `tests/spec_equivalence.rs` (3 tests) | every transcript row replayed through `MethodSpec` |
 | Casing | `engine::tests::{capitals_are_preserved, modifiers_do_not_change_capitalisation}` | `VIEEJT` → `VIỆT`, `aS` → `á`, `bS` → `bs` |
 | Backspace exactness | `engine::tests::backspace_rewinds_the_word_exactly`, property test | pop a key, re-render |
