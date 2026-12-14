@@ -61,6 +61,30 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// A named set of settings.
+///
+/// A profile is a small overlay on the settings of the file: it changes the
+/// method, the tone style, the inline policy, the Unicode form or the token
+/// limit, and it may add per-application rules. The rules of the profile win
+/// over the rules of the file for the same application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Profile {
+    /// The name of the profile; it is matched case-insensitively.
+    pub name: String,
+    /// The input method, if the profile changes it.
+    pub method: Option<Method>,
+    /// The tone style, if the profile changes it.
+    pub tone_style: Option<ToneStyle>,
+    /// The inline policy, if the profile changes it.
+    pub inline_edit: Option<InlineEdit>,
+    /// The Unicode form, if the profile changes it.
+    pub unicode: Option<UnicodeForm>,
+    /// The token limit, if the profile changes it.
+    pub max_token_chars: Option<usize>,
+    /// The per-application rules of the profile.
+    pub rules: Vec<AppRule>,
+}
+
 /// A configuration file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -78,6 +102,8 @@ pub struct Config {
     pub max_token_chars: usize,
     /// The rules that depend on the application in focus.
     pub rules: Vec<AppRule>,
+    /// The named sets of settings.
+    pub profiles: Vec<Profile>,
 }
 
 impl Default for Config {
@@ -91,6 +117,7 @@ impl Default for Config {
             unicode: options.unicode,
             max_token_chars: options.max_token_chars,
             rules: Vec::new(),
+            profiles: Vec::new(),
         }
     }
 }
@@ -136,6 +163,7 @@ impl Config {
                 "unicode" => config.unicode = unicode_of(value)?,
                 "max_token_chars" => config.max_token_chars = token_limit_of(value)?,
                 "app" => config.rules = rules_of(value)?,
+                "profile" => config.profiles = profiles_of(value)?,
                 other => {
                     return Err(Error {
                         message: format!("unknown field {other:?} in the configuration"),
@@ -183,6 +211,50 @@ impl Config {
         self.rules
             .iter()
             .find(|rule| rule.name.to_lowercase() == wanted)
+    }
+
+    /// The profile with that name, if there is one.
+    ///
+    /// The name is matched case-insensitively, like every name in Drakey.
+    #[must_use]
+    pub fn profile(&self, name: &str) -> Option<&Profile> {
+        let wanted = name.trim().to_lowercase();
+        self.profiles
+            .iter()
+            .find(|profile| profile.name.to_lowercase() == wanted)
+    }
+
+    /// The settings of the file with a profile applied.
+    ///
+    /// The profile changes the settings it names and leaves the others alone.
+    /// Its rules are added to the rules of the file and win for the same
+    /// application. An unknown profile is an error: a profile that is asked
+    /// for by name and does not exist must not be ignored.
+    pub fn with_profile(&self, name: &str) -> Result<Config, Error> {
+        let profile = self.profile(name).ok_or_else(|| Error {
+            message: format!("unknown profile {name:?}"),
+        })?;
+        let mut config = self.clone();
+        if let Some(method) = profile.method {
+            config.method = method;
+        }
+        if let Some(style) = profile.tone_style {
+            config.tone_style = style;
+        }
+        if let Some(policy) = profile.inline_edit {
+            config.inline_edit = policy;
+        }
+        if let Some(form) = profile.unicode {
+            config.unicode = form;
+        }
+        if let Some(limit) = profile.max_token_chars {
+            config.max_token_chars = limit;
+        }
+        for rule in &profile.rules {
+            config.rules.retain(|old| !old.name.eq_ignore_ascii_case(&rule.name));
+            config.rules.push(rule.clone());
+        }
+        Ok(config)
     }
 }
 
@@ -238,6 +310,81 @@ fn token_limit_of(value: &Value) -> Result<usize, Error> {
     }
     usize::try_from(number).map_err(|_| Error {
         message: format!("'max_token_chars' is too large: {number}"),
+    })
+}
+
+/// The profiles of a value.
+fn profiles_of(value: &Value) -> Result<Vec<Profile>, Error> {
+    let items = value.as_array().ok_or_else(|| Error {
+        message: "'profile' must be an array of tables".to_string(),
+    })?;
+    let mut profiles = Vec::new();
+    for item in items {
+        let table = item.as_table().ok_or_else(|| Error {
+            message: "every entry of 'profile' must be a table".to_string(),
+        })?;
+        profiles.push(profile_of(table)?);
+    }
+    Ok(profiles)
+}
+
+/// One profile.
+fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
+    for key in table.keys() {
+        if !matches!(
+            key.as_str(),
+            "name" | "method" | "tone_style" | "inline_edit" | "unicode" | "max_token_chars" | "app"
+        ) {
+            return Err(Error {
+                message: format!("unknown field {key:?} in a 'profile' entry"),
+            });
+        }
+    }
+    let name = table
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error {
+            message: "every entry of 'profile' needs a 'name'".to_string(),
+        })?
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        return Err(Error {
+            message: "the name of a 'profile' entry must not be empty".to_string(),
+        });
+    }
+    let method = match table.get("method") {
+        Some(value) => Some(method_of(value)?),
+        None => None,
+    };
+    let tone_style = match table.get("tone_style") {
+        Some(value) => Some(tone_style_of(value)?),
+        None => None,
+    };
+    let inline_edit = match table.get("inline_edit") {
+        Some(value) => Some(inline_edit_of(value)?),
+        None => None,
+    };
+    let unicode = match table.get("unicode") {
+        Some(value) => Some(unicode_of(value)?),
+        None => None,
+    };
+    let max_token_chars = match table.get("max_token_chars") {
+        Some(value) => Some(token_limit_of(value)?),
+        None => None,
+    };
+    let rules = match table.get("app") {
+        Some(value) => rules_of(value)?,
+        None => Vec::new(),
+    };
+    Ok(Profile {
+        name,
+        method,
+        tone_style,
+        inline_edit,
+        unicode,
+        max_token_chars,
+        rules,
     })
 }
 
@@ -385,6 +532,84 @@ mod tests {
             "message was {:?}",
             error.message
         );
+    }
+
+    #[test]
+    fn a_profile_changes_the_settings() {
+        let config = Config::parse(
+            "schema = 1\n\
+             method = \"telex\"\n\
+             \n\
+             [[profile]]\n\
+             name = \"vni\"\n\
+             method = \"vni\"\n\
+             max_token_chars = 12\n",
+        )
+        .expect("the file is valid");
+        let profile = config.profile("VNI").expect("the profile is found");
+        assert_eq!(profile.method, Some(Method::Vni));
+        let applied = config
+            .with_profile("vni")
+            .expect("the profile is applied");
+        assert_eq!(applied.method, Method::Vni);
+        assert_eq!(applied.max_token_chars, 12);
+        // The settings the profile does not name stay as they are.
+        assert_eq!(applied.tone_style, config.tone_style);
+    }
+
+    #[test]
+    fn a_profile_can_add_rules() {
+        let config = Config::parse(
+            "schema = 1\n\
+             \n\
+             [[app]]\n\
+             name = \"Editor\"\n\
+             preedit = true\n\
+             \n\
+             [[profile]]\n\
+             name = \"terminal\"\n\
+             \n\
+             [[profile.app]]\n\
+             name = \"Terminal\"\n\
+             enabled = false\n",
+        )
+        .expect("the file is valid");
+        let applied = config
+            .with_profile("terminal")
+            .expect("the profile is applied");
+        assert_eq!(applied.rules.len(), 2);
+        let rule = applied.rule_for("terminal").expect("the rule is found");
+        assert!(!rule.enabled);
+    }
+
+    #[test]
+    fn an_unknown_profile_is_refused() {
+        let config = Config::parse("schema = 1\n").expect("the file is valid");
+        let error = config
+            .with_profile("nope")
+            .expect_err("the profile is refused");
+        assert!(error.message.contains("nope"), "message was {:?}", error.message);
+    }
+
+    #[test]
+    fn a_profile_with_an_unknown_field_is_refused() {
+        let error = Config::parse(
+            "schema = 1\n\
+             \n\
+             [[profile]]\n\
+             name = \"x\"\n\
+             mothod = \"vni\"\n",
+        )
+        .expect_err("the file is refused");
+        assert!(error.message.contains("mothod"), "message was {:?}", error.message);
+    }
+
+    #[test]
+    fn a_profile_without_a_name_is_refused() {
+        let error =
+            Config::parse("schema = 1\n\n[[profile]]\nmethod = \"vni\"\n")
+                .expect_err("the file is refused");
+        assert!(error.message.contains("name"), "message was {:?}", error.message);
     }
 
     #[test]

@@ -108,6 +108,44 @@ fn a_rule_changes_the_session() {
 }
 
 #[test]
+fn a_profile_changes_the_settings_of_the_file() {
+    let config = Config::parse(
+        "schema = 1\n\
+         method = \"telex\"\n\
+         \n\
+         [[profile]]\n\
+         name = \"vni\"\n\
+         method = \"vni\"\n",
+    )
+    .expect("the file is valid");
+    let applied = config
+        .with_profile("VNI")
+        .expect("the profile is applied");
+    assert_eq!(applied.method, Method::Vni);
+    let options: Options = applied.options();
+    assert_eq!(options.method, Method::Vni);
+}
+
+#[test]
+fn an_unknown_profile_is_refused() {
+    let config = Config::parse(SHIPPED).expect("the shipped file is valid");
+    let error = config
+        .with_profile("nope")
+        .expect_err("the profile is refused");
+    assert!(error.message.contains("nope"), "message was {:?}", error.message);
+}
+
+#[test]
+fn the_shipped_file_has_a_profile() {
+    let config = Config::parse(SHIPPED).expect("the shipped file is valid");
+    assert_eq!(config.profiles.len(), 1);
+    let applied = config
+        .with_profile("vni")
+        .expect("the profile is applied");
+    assert_eq!(applied.method, Method::Vni);
+}
+
+#[test]
 fn a_file_without_a_schema_is_refused() {
     let error = Config::parse("method = \"telex\"\n").expect_err("the file is refused");
     assert!(error.message.contains("schema"));

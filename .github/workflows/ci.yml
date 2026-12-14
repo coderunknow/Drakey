@@ -91,6 +91,9 @@ jobs:
           run_check cli-app-policy cargo run --quiet -p drakey-cli -- apps data/apps/preedit.toml
           run_check cli-config-check cargo run --quiet -p drakey-cli -- config check data/config/drakey.toml
           run_check cli-config-show cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml
+          run_check cli-config-profile bash -c 'cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile vni | grep -q "^method: vni"'
+          run_check cli-config-unknown-profile bash -c '! cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile nope'
+          run_check cli-config-type-profile cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
           run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
           run_check cli-nfd cargo run --quiet -p drakey-cli -- type --nfd vieejt

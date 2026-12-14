@@ -14,14 +14,15 @@ const USAGE: &str = "\
 drakey — Vietnamese input engine tools
 
 USAGE:
-  drakey type [--method M] [--method-file F] [--config F] [--tone-style S] [--nfd] [--json] <keys>
+  drakey type [--method M] [--method-file F] [--config F] [--profile P] [--tone-style S]
+              [--nfd] [--json] <keys>
   drakey check <transcript.tsv>...
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
   drakey method check <method.toml>...
   drakey config check <config.toml>...
-  drakey config show <config.toml>
+  drakey config show <config.toml> [--profile P]
   drakey apps <policy.toml>
   drakey methods
   drakey --version | --help
@@ -184,6 +185,7 @@ fn cmd_type(args: &[String]) -> ExitCode {
     let wants_json = args.iter().any(|arg| arg == "--json");
     let mut method_file: Option<String> = None;
     let mut config_file: Option<String> = None;
+    let mut profile: Option<String> = None;
     let mut filtered: Vec<String> = Vec::new();
     let mut index = 0;
     while index < args.len() {
@@ -204,6 +206,14 @@ fn cmd_type(args: &[String]) -> ExitCode {
                 config_file = Some(value.clone());
             }
             index += 2;
+        } else if let Some(value) = arg.strip_prefix("--profile=") {
+            profile = Some(value.to_string());
+            index += 1;
+        } else if arg == "--profile" {
+            if let Some(value) = args.get(index + 1) {
+                profile = Some(value.clone());
+            }
+            index += 2;
         } else if arg == "--json" {
             index += 1;
         } else {
@@ -214,7 +224,21 @@ fn cmd_type(args: &[String]) -> ExitCode {
     let mut base = Options::default();
     if let Some(path) = config_file.as_deref() {
         match load_config(path) {
-            Ok(config) => base = config.options(),
+            Ok(config) => {
+                // A profile is a named set of settings of the file; the
+                // flags on the command line still win over both.
+                let config = match profile.as_deref() {
+                    Some(name) => match config.with_profile(name) {
+                        Ok(config) => config,
+                        Err(error) => {
+                            eprintln!("error: {path}: {error}");
+                            return ExitCode::FAILURE;
+                        }
+                    },
+                    None => config,
+                };
+                base = config.options();
+            }
             Err(message) => {
                 eprintln!("error: {message}");
                 return ExitCode::FAILURE;
@@ -624,12 +648,30 @@ fn cmd_config_check(args: &[String]) -> ExitCode {
     }
 }
 
-/// `drakey config show <file>`: print the settings the file describes.
+/// `drakey config show <file> [--profile <name>]`: print the settings the
+/// file describes.
 fn cmd_config_show(args: &[String]) -> ExitCode {
     let Some(path) = args.first() else {
-        eprintln!("usage: drakey config show <config.toml>");
+        eprintln!("usage: drakey config show <config.toml> [--profile <name>]");
         return ExitCode::FAILURE;
     };
+    let mut profile: Option<String> = None;
+    let mut index = 1;
+    while index < args.len() {
+        let arg = args.get(index).map(String::as_str).unwrap_or_default();
+        if let Some(value) = arg.strip_prefix("--profile=") {
+            profile = Some(value.to_string());
+            index += 1;
+        } else if arg == "--profile" {
+            if let Some(value) = args.get(index + 1) {
+                profile = Some(value.clone());
+            }
+            index += 2;
+        } else {
+            eprintln!("error: unknown option {arg:?}");
+            return ExitCode::FAILURE;
+        }
+    }
     let config = match load_config(path) {
         Ok(config) => config,
         Err(message) => {
@@ -637,12 +679,25 @@ fn cmd_config_show(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let config = match profile.as_deref() {
+        Some(name) => match config.with_profile(name) {
+            Ok(config) => config,
+            Err(error) => {
+                eprintln!("error: {path}: {error}");
+                return ExitCode::FAILURE;
+            }
+        },
+        None => config,
+    };
     println!("schema: {}", config.schema);
     println!("method: {}", config.method.id());
     println!("tone_style: {}", config.tone_style.name());
     println!("inline_edit: {}", config.inline_edit.name());
     println!("unicode: {}", config.unicode.name());
     println!("max_token_chars: {}", config.max_token_chars);
+    for entry in &config.profiles {
+        println!("profile: {}", entry.name);
+    }
     for rule in &config.rules {
         println!("app: {}", rule.name);
         println!("  enabled: {}", rule.enabled);

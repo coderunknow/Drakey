@@ -177,9 +177,10 @@ fn the_inventory_has_the_expected_size() {
 fn every_character_round_trips_through_the_forms() {
     for item in inventory() {
         let ch = item.character();
-        let decomposed = to_nfd(&ch);
-        assert_eq!(to_nfc(&decomposed), ch, "the round trip of {ch}");
-        assert_eq!(to_nfd(&to_nfc(&ch)), decomposed, "the round trip of {ch}");
+        let text = ch.to_string();
+        let decomposed = to_nfd(&text);
+        assert_eq!(to_nfc(&decomposed), text, "the round trip of {ch}");
+        assert_eq!(to_nfd(&to_nfc(&text)), decomposed, "the round trip of {ch}");
     }
 }
 
@@ -188,7 +189,11 @@ fn every_character_survives_the_word_model() {
     for item in inventory() {
         let ch = item.character();
         let word = Word::parse(&ch.to_string());
-        assert_eq!(word.render(ToneStyle::Old), ch, "the word model lost {ch}");
+        assert_eq!(
+            word.render(ToneStyle::Old),
+            ch.to_string(),
+            "the word model lost {ch}"
+        );
     }
 }
 
@@ -198,7 +203,7 @@ fn every_character_is_produced_by_the_method() {
         let ch = item.character();
         assert_eq!(
             type_keys(&item.keys, UnicodeForm::Nfc),
-            ch,
+            ch.to_string(),
             "the keys {:?} did not produce {ch}",
             item.keys
         );
@@ -211,7 +216,7 @@ fn every_character_is_produced_by_the_method_in_the_decomposed_form() {
         let ch = item.character();
         assert_eq!(
             type_keys(&item.keys, UnicodeForm::Nfd),
-            to_nfd(&ch),
+            to_nfd(&ch.to_string()),
             "the keys {:?} did not produce {ch}",
             item.keys
         );

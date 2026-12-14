@@ -27,3 +27,10 @@ max_token_chars = 32
 
 # The applications that need a preedit window. The list is empty until an
 # application is observed to break the inline editing.
+
+# A profile is a named set of settings. `drakey type --config drakey.toml
+# --profile vni` uses the settings of the profile instead of the ones above;
+# the flags on the command line still win over the file.
+[[profile]]
+name = "vni"
+method = "vni"
