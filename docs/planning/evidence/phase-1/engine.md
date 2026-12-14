@@ -10,7 +10,7 @@ have been measured on reference hardware, so none are claimed.
 
 | Behaviour | Where it is proven | Example input → output |
 |---|---|---|
-| Telex tones, shapes, `đ`, literals | `tests/data/telex.tsv` (279 rows), `method::tests` | `vieejt` → `việt`, `dduwowngf` → `đường` |
+| Telex tones, shapes, `đ`, literals | `tests/data/telex.tsv` (328 rows), `method::tests` | `vieejt` → `việt`, `dduwowngf` → `đường` |
 | Telex `w` fallbacks (`ươ`, `ă`, `ơ`, `ư`, literal) | telex rows + `spec_equivalence` | `thuowng` → `thương`, `aw` → `ă`, `w` → `ư` |
 | Simple Telex differences | `tests/data/simple-telex.tsv` (82 rows) | `thuowng` → `thương`; leading `w` stays `w` |
 | VNI digits 1–9 | `tests/data/vni.tsv` (99 rows) | `d9u7o7ng2` → `đường` |
