@@ -29,6 +29,8 @@ enum {
 };
 
 enum { DRAKEY_STYLE_OLD = 0, DRAKEY_STYLE_NEW = 1 };
+/* The method value of a rule that keeps the method of the session. */
+#define DRAKEY_APP_RULE_NO_METHOD 0xFFFFFFFFu
 enum { DRAKEY_PASS_THROUGH = 0, DRAKEY_REPLACE = 1 };
 
 /* Effect kinds returned by the session entry points. */
@@ -106,9 +108,9 @@ void drakey_session_clear_app_rules(DrakeySession *session);
 /* Add one per-application rule: 1 when it was added, 0 when it was refused.
  * The name is matched case-insensitively. `enabled` of zero switches the
  * Vietnamese engine off in that application. `method` is one of the
- * DRAKEY_METHOD_* values; DRAKEY_METHOD_TELEX means "no override". `preedit`
- * of one asks the session to compose in a preedit window there. `reason` may
- * be NULL. */
+ * DRAKEY_METHOD_* values; DRAKEY_APP_RULE_NO_METHOD keeps the method of the
+ * session. `preedit` of one asks the session to compose in a preedit window
+ * there. `reason` may be NULL. */
 int32_t drakey_session_add_app_rule(DrakeySession *session, const char *name,
                                      uint32_t enabled, uint32_t method,
                                      uint32_t preedit, const char *reason);

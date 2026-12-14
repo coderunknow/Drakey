@@ -35,6 +35,15 @@ pub mod method_id {
     pub const VIQR: u32 = 3;
 }
 
+/// Values used by the per-application rules of a session.
+pub mod app_rule_id {
+    /// The method value that means "the method of the session is kept".
+    ///
+    /// Every other value is a method of [`method_id`], so a rule can ask
+    /// for Telex explicitly, even when the session uses another method.
+    pub const NO_METHOD: u32 = u32::MAX;
+}
+
 /// Tone style selector values used by [`drakey_engine_new`].
 pub mod tone_style_id {
     /// Old style (`hòa`).
@@ -781,8 +790,8 @@ pub unsafe extern "C" fn drakey_session_clear_app_rules(session: *mut DrakeySess
 ///
 /// * `enabled` of zero switches the Vietnamese engine off in that
 ///   application, so the keys are passed through;
-/// * `method` is one of the [`method_id`] values; [`method_id::TELEX`] means
-///   "no override", because Telex is the default method of the session;
+/// * `method` is one of the [`method_id`] values;
+///   [`app_rule_id::NO_METHOD`] means "the method of the session is kept";
 /// * `preedit` of one asks the session to compose in a preedit window in
 ///   that application;
 /// * `reason` is a NUL-terminated UTF-8 string that says why the rule
@@ -837,7 +846,12 @@ pub unsafe extern "C" fn drakey_session_add_app_rule(
         method_id::SIMPLE_TELEX => Some(Method::SimpleTelex),
         method_id::VNI => Some(Method::Vni),
         method_id::VIQR => Some(Method::Viqr),
-        _ => None,
+        method_id::TELEX => Some(Method::Telex),
+        app_rule_id::NO_METHOD => None,
+        other => {
+            handle.error = to_cstring(format!("unknown method {other}"));
+            return 0;
+        }
     };
     let rule = AppRule {
         name,
@@ -1210,6 +1224,67 @@ mod tests {
         // SAFETY: live handle created above.
         let kind = unsafe { drakey_session_key(session, 'a' as u32) };
         assert_eq!(kind, session_effect::PASS_THROUGH);
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_rule_can_keep_the_method_of_the_session() {
+        // The session uses VNI, so the `s` key is an ordinary letter.
+        let session = drakey_session_new(method_id::VNI, tone_style_id::OLD);
+        let name = CString::new("Editor").unwrap();
+        // SAFETY: live handle created above.
+        let code = unsafe {
+            drakey_session_add_app_rule(
+                session,
+                name.as_ptr(),
+                1,
+                app_rule_id::NO_METHOD,
+                0,
+                ptr::null(),
+            )
+        };
+        assert_eq!(code, 1);
+        let app = CString::new("editor").unwrap();
+        // SAFETY: live handle created above.
+        unsafe {
+            drakey_session_focus_in(session, app.as_ptr());
+            drakey_session_key(session, 'e' as u32);
+            drakey_session_key(session, 's' as u32);
+        }
+        // SAFETY: the accessors only read the live handle.
+        assert_eq!(session_preview_of(session), "es");
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_rule_can_ask_for_telex() {
+        // The session uses VNI, but the rule asks for Telex, where the `s`
+        // key is the acute tone.
+        let session = drakey_session_new(method_id::VNI, tone_style_id::OLD);
+        let name = CString::new("Editor").unwrap();
+        // SAFETY: live handle created above.
+        let code = unsafe {
+            drakey_session_add_app_rule(
+                session,
+                name.as_ptr(),
+                1,
+                method_id::TELEX,
+                0,
+                ptr::null(),
+            )
+        };
+        assert_eq!(code, 1);
+        let app = CString::new("editor").unwrap();
+        // SAFETY: live handle created above.
+        unsafe {
+            drakey_session_focus_in(session, app.as_ptr());
+            drakey_session_key(session, 'e' as u32);
+            drakey_session_key(session, 's' as u32);
+        }
+        // SAFETY: the accessors only read the live handle.
+        assert_eq!(session_preview_of(session), "é");
         // SAFETY: freeing the handle we created.
         unsafe { drakey_session_free(session) };
     }

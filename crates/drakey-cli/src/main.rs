@@ -221,6 +221,10 @@ fn cmd_type(args: &[String]) -> ExitCode {
             index += 1;
         }
     }
+    if profile.is_some() && config_file.is_none() {
+        eprintln!("error: --profile needs a configuration file (--config)");
+        return ExitCode::FAILURE;
+    }
     let mut base = Options::default();
     if let Some(path) = config_file.as_deref() {
         match load_config(path) {
