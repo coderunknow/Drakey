@@ -173,6 +173,42 @@ fn the_file_may_name_the_method_file() {
 }
 
 #[test]
+fn the_file_may_name_a_method_directory() {
+    let config =
+        Config::parse("schema = 1\nmethod_dir = \"methods\"\n").expect("the file is valid");
+    assert_eq!(config.method_dir.as_deref(), Some("methods"));
+    assert_eq!(config.method_file, None, "a directory is not a file");
+}
+
+#[test]
+fn an_empty_method_directory_is_refused() {
+    let error =
+        Config::parse("schema = 1\nmethod_dir = \"  \"\n").expect_err("the file is refused");
+    assert!(
+        error.message.contains("method_dir"),
+        "message was {:?}",
+        error.message
+    );
+}
+
+#[test]
+fn a_profile_cannot_name_a_method_directory() {
+    // A profile names one method file; a directory of them belongs to the file.
+    let error = Config::parse(
+        "schema = 1\n\
+         [[profile]]\n\
+         name = \"mine\"\n\
+         method_dir = \"methods\"\n",
+    )
+    .expect_err("the profile is refused");
+    assert!(
+        error.message.contains("method_dir"),
+        "message was {:?}",
+        error.message
+    );
+}
+
+#[test]
 fn an_empty_method_file_is_refused() {
     let error =
         Config::parse("schema = 1\nmethod_file = \"  \"\n").expect_err("the file is refused");

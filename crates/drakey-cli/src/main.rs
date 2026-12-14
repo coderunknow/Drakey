@@ -25,7 +25,7 @@ USAGE:
   drakey config check <config.toml>...
   drakey config show <config.toml> [--profile P]
   drakey apps <policy.toml>
-  drakey methods
+  drakey methods [--config F]   (with a config: also the method files of its method_dir)
   drakey --version | --help
 
 METHODS: telex, simple-telex, vni, viqr
@@ -52,17 +52,7 @@ fn main() -> ExitCode {
         "method" => cmd_method(rest),
         "config" => cmd_config(rest),
         "apps" => cmd_apps(rest),
-        "methods" => {
-            for method in [
-                Method::Telex,
-                Method::SimpleTelex,
-                Method::Vni,
-                Method::Viqr,
-            ] {
-                println!("{}", method.id());
-            }
-            ExitCode::SUCCESS
-        }
+        "methods" => cmd_methods(rest),
         "-V" | "--version" | "version" => {
             println!("drakey {}", drakey_core::version());
             ExitCode::SUCCESS
@@ -629,6 +619,97 @@ fn check_method_text(text: &str, strict: bool) -> (Vec<String>, Option<String>) 
     }
 }
 
+/// `drakey methods [--config F]`: the built-in methods, then, when the
+/// configuration names a `method_dir`, every method file in it with its check.
+fn cmd_methods(args: &[String]) -> ExitCode {
+    let config_path = match args {
+        [] => None,
+        [flag, path] if flag == "--config" => Some(path.clone()),
+        _ => {
+            eprintln!("usage: drakey methods [--config F]");
+            return ExitCode::FAILURE;
+        }
+    };
+    for method in [
+        Method::Telex,
+        Method::SimpleTelex,
+        Method::Vni,
+        Method::Viqr,
+    ] {
+        println!("{}", method.id());
+    }
+    let Some(path) = config_path else {
+        return ExitCode::SUCCESS;
+    };
+    let config = match load_config(&path) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(named) = config.method_dir.as_deref() else {
+        eprintln!("note: {path} sets no method_dir");
+        return ExitCode::SUCCESS;
+    };
+    let dir = resolve_against(&path, named);
+    let files = match method_files(&dir) {
+        Ok(files) => files,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if files.is_empty() {
+        eprintln!("note: {dir} holds no method files");
+    }
+    let mut failures = 0usize;
+    for file in &files {
+        let text = match std::fs::read_to_string(file) {
+            Ok(text) => text,
+            Err(err) => {
+                eprintln!("{file}: cannot read the file: {err}");
+                failures += 1;
+                continue;
+            }
+        };
+        let (lines, failure) = check_method_text(&text, false);
+        for line in lines {
+            println!("{file}: {line}");
+        }
+        if let Some(reason) = failure {
+            eprintln!("{file}: {reason}");
+            failures += 1;
+        }
+    }
+    if failures == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// The method files of a directory, in name order.
+fn method_files(dir: &str) -> Result<Vec<String>, String> {
+    let entries = std::fs::read_dir(dir).map_err(|err| format!("cannot read {dir}: {err}"))?;
+    let paths: Vec<std::path::PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .collect();
+    Ok(method_paths(paths)
+        .into_iter()
+        .map(|path| path.display().to_string())
+        .collect())
+}
+
+/// Keeps the `.toml` paths and puts them in order. The extension is matched
+/// exactly: a file named `.TOML` is not a method file on every system.
+fn method_paths(mut paths: Vec<std::path::PathBuf>) -> Vec<std::path::PathBuf> {
+    paths.retain(|path| path.extension().and_then(|ext| ext.to_str()) == Some("toml"));
+    paths.sort();
+    paths
+}
+
 /// `drakey method check [--strict] <file>...`: read a method file and report
 /// what is wrong with it.
 fn cmd_method(args: &[String]) -> ExitCode {
@@ -875,7 +956,9 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{bench_json, check_method_text, describe, percentile, type_into, type_lines};
+    use super::{
+        bench_json, check_method_text, describe, method_paths, percentile, type_into, type_lines,
+    };
     use drakey_core::{Action, Engine, Options};
 
     #[test]
@@ -987,6 +1070,19 @@ mod tests {
         let (lines, failure) = check_method_text(CLEAN_METHOD, true);
         assert!(failure.is_none());
         assert!(!lines.iter().any(|line| line.starts_with("warning: ")));
+    }
+
+    #[test]
+    fn method_paths_keeps_the_toml_files_in_order() {
+        let paths = ["b.toml", "notes.txt", "a.toml", "c.TOML", "no-extension"]
+            .iter()
+            .map(|name| std::path::PathBuf::from(*name))
+            .collect();
+        let kept: Vec<String> = method_paths(paths)
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        assert_eq!(kept, vec!["a.toml".to_string(), "b.toml".to_string()]);
     }
 
     #[test]

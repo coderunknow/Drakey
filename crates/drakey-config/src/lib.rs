@@ -111,6 +111,12 @@ pub struct Config {
     /// The path is relative to the directory of the configuration file, so a
     /// configuration and the methods it uses can travel together.
     pub method_file: Option<String>,
+    /// The directory of method files, relative to the configuration file.
+    ///
+    /// `drakey methods --config` lists and checks every `*.toml` file in it.
+    /// Only the top level may set it: a profile names one method file, not a
+    /// directory of them.
+    pub method_dir: Option<String>,
     /// The rules that depend on the application in focus.
     pub rules: Vec<AppRule>,
     /// The named sets of settings.
@@ -128,6 +134,7 @@ impl Default for Config {
             unicode: options.unicode,
             max_token_chars: options.max_token_chars,
             method_file: None,
+            method_dir: None,
             rules: Vec::new(),
             profiles: Vec::new(),
         }
@@ -174,7 +181,8 @@ impl Config {
                 "inline_edit" => config.inline_edit = inline_edit_of(value)?,
                 "unicode" => config.unicode = unicode_of(value)?,
                 "max_token_chars" => config.max_token_chars = token_limit_of(value)?,
-                "method_file" => config.method_file = Some(path_of(value)?),
+                "method_file" => config.method_file = Some(path_of("method_file", value)?),
+                "method_dir" => config.method_dir = Some(path_of("method_dir", value)?),
                 "app" => config.rules = rules_of(value)?,
                 "profile" => config.profiles = profiles_of(value)?,
                 other => {
@@ -320,14 +328,14 @@ fn unicode_of(value: &Value) -> Result<UnicodeForm, Error> {
 }
 
 /// The path of a value.
-fn path_of(value: &Value) -> Result<String, Error> {
+fn path_of(key: &str, value: &Value) -> Result<String, Error> {
     let path = value.as_str().ok_or_else(|| Error {
-        message: "'method_file' must be a string".to_string(),
+        message: format!("'{key}' must be a string"),
     })?;
     let path = path.trim();
     if path.is_empty() {
         return Err(Error {
-            message: "'method_file' must not be empty".to_string(),
+            message: format!("'{key}' must not be empty"),
         });
     }
     Ok(path.to_string())
@@ -400,7 +408,7 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
         None => None,
     };
     let method_file = match table.get("method_file") {
-        Some(value) => Some(path_of(value)?),
+        Some(value) => Some(path_of("method_file", value)?),
         None => None,
     };
     if method.is_some() && method_file.is_some() {
