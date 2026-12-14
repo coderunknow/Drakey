@@ -594,6 +594,19 @@ fn rule_of(table: &BTreeMap<String, Value>) -> Result<AppRule, Error> {
     })
 }
 
+/// The `schema` of a file, read before the file is parsed in full.
+fn schema_version_of(text: &str) -> Option<i64> {
+    drakey_methods::toml::parse(text)
+        .ok()?
+        .get("schema")
+        .and_then(Value::as_integer)
+}
+
+/// The id rule of a method file, shared with the method loader.
+fn is_method_id(id: &str) -> bool {
+    drakey_methods::is_valid_method_id(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AppRule, Config, SCHEMA_VERSION};
@@ -904,17 +917,4 @@ mod tests {
         };
         assert_eq!(rule.name, "Editor");
     }
-}
-
-/// The `schema` of a file, read before the file is parsed in full.
-fn schema_version_of(text: &str) -> Option<i64> {
-    drakey_methods::toml::parse(text)
-        .ok()?
-        .get("schema")
-        .and_then(Value::as_integer)
-}
-
-/// The id rule of a method file, shared with the method loader.
-fn is_method_id(id: &str) -> bool {
-    drakey_methods::is_valid_method_id(id)
 }
