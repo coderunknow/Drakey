@@ -108,6 +108,8 @@ jobs:
             # Enforce the declared MSRV on one runner.
             run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'
           fi
+          # TEMPORARY canary: this check must fail the step. Reverted in the next commit.
+          run_check canary-must-fail bash -c 'exit 3'
           exit "$fail"
       - name: the configuration may name the method file
         shell: bash
