@@ -114,10 +114,7 @@ enum Kind {
     /// Shape the `uo` pair as a whole.
     HornPair,
     /// Double the last letter into a circumflex.
-    Double {
-        /// The vowels the rule accepts, if the file restricted them.
-        bases: Option<Vec<char>>,
-    },
+    Double,
     /// Remove the tone.
     RemoveTone,
     /// Remove every diacritic.
@@ -395,7 +392,7 @@ impl SourceRule {
                         )));
                     }
                 }
-                Kind::Double { bases }
+                Kind::Double
             }
             "remove_tone" => Kind::RemoveTone,
             "remove_all" => Kind::RemoveAll,
@@ -430,7 +427,7 @@ impl SourceRule {
             }
             Kind::Stroke => rules.push(Rule::Stroke { key: self.key }),
             Kind::HornPair => rules.push(Rule::HornPair { key: self.key }),
-            Kind::Double { .. } => rules.push(Rule::Double { key: self.key }),
+            Kind::Double => rules.push(Rule::Double { key: self.key }),
             Kind::RemoveTone => rules.push(Rule::Untone { key: self.key }),
             Kind::RemoveAll => rules.push(Rule::Clear { key: self.key }),
             Kind::Insert { base, shape } => rules.push(Rule::Insert {
