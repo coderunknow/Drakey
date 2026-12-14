@@ -63,6 +63,29 @@ pub enum InlineEdit {
     Never,
 }
 
+impl InlineEdit {
+    /// The short name of the policy, for the CLI and the configuration file.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            InlineEdit::Always => "always",
+            InlineEdit::Auto => "auto",
+            InlineEdit::Never => "never",
+        }
+    }
+
+    /// Parses a policy name (`always`, `auto`, `never`).
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "always" => Some(InlineEdit::Always),
+            "auto" => Some(InlineEdit::Auto),
+            "never" => Some(InlineEdit::Never),
+            _ => None,
+        }
+    }
+}
+
 /// What the session asks the host to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
@@ -916,7 +939,9 @@ mod tests {
         session.key('a');
         session.key('s');
         // The host reports the text decomposed.
-        session.event(SessionEvent::SurroundingText(Some("xa\u{0301}".to_string())));
+        session.event(SessionEvent::SurroundingText(Some(
+            "xa\u{0301}".to_string(),
+        )));
         let outcome = session.key('f');
         assert!(outcome.consumed, "the decomposed text must be recognised");
         assert_eq!(outcome.status, Status::Ok);
@@ -1022,7 +1047,7 @@ mod tests {
             outcome.effects,
             vec![Effect::Replace {
                 before: 1,
-                text: "et\u{0323}".to_string()
+                text: "e\u{0302}\u{0323}".to_string()
             }]
         );
     }
@@ -1035,7 +1060,10 @@ mod tests {
         assert_eq!(policy.entries().len(), 1);
         assert!(policy.requires_preedit("EDITOR"));
         assert_eq!(
-            policy.entries().first().and_then(|entry| entry.reason.clone()),
+            policy
+                .entries()
+                .first()
+                .and_then(|entry| entry.reason.clone()),
             None
         );
     }

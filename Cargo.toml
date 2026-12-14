@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/drakey-config",
     "crates/drakey-core",
     "crates/drakey-cli",
     "crates/drakey-ffi",

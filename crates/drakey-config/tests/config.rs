@@ -1,0 +1,96 @@
+//! The configuration file drives the engine and the session.
+//!
+//! These tests read the file the way an adapter does: the settings become
+//! engine options, the application rules become the preedit list and the
+//! per-application overrides.
+
+use drakey_config::Config;
+use drakey_core::{Method, Options, ToneStyle, UnicodeForm};
+use drakey_session::InlineEdit;
+
+/// The configuration file that ships with the project.
+const SHIPPED: &str = include_str!("../../../data/config/drakey.toml");
+
+#[test]
+fn the_shipped_file_is_valid() {
+    let config = Config::parse(SHIPPED).expect("the shipped file is valid");
+    assert_eq!(config.schema, 1);
+    assert_eq!(config.method, Method::Telex);
+    assert_eq!(config.tone_style, ToneStyle::Old);
+    assert_eq!(config.inline_edit, InlineEdit::Auto);
+    assert_eq!(config.unicode, UnicodeForm::Nfc);
+}
+
+#[test]
+fn the_settings_become_engine_options() {
+    let config = Config::parse("schema = 1\nmethod = \"vni\"\nmax_token_chars = 12\n")
+        .expect("the file is valid");
+    let options: Options = config.options();
+    assert_eq!(options.method, Method::Vni);
+    assert_eq!(options.max_token_chars, 12);
+    assert!(options.enabled);
+}
+
+#[test]
+fn an_application_rule_overrides_the_method() {
+    let config = Config::parse(
+        "schema = 1\n\
+         method = \"telex\"\n\
+         \n\
+         [[app]]\n\
+         name = \"Terminal\"\n\
+         method = \"vni\"\n",
+    )
+    .expect("the file is valid");
+    let rule = config.rule_for("terminal").expect("the rule is found");
+    assert_eq!(rule.method, Some(Method::Vni));
+    assert!(rule.enabled);
+}
+
+#[test]
+fn an_application_can_switch_the_engine_off() {
+    let config = Config::parse(
+        "schema = 1\n\
+         \n\
+         [[app]]\n\
+         name = \"Game\"\n\
+         enabled = false\n",
+    )
+    .expect("the file is valid");
+    let rule = config.rule_for("Game").expect("the rule is found");
+    assert!(!rule.enabled);
+}
+
+#[test]
+fn the_preedit_list_is_built_from_the_rules() {
+    let config = Config::parse(
+        "schema = 1\n\
+         \n\
+         [[app]]\n\
+         name = \"Editor\"\n\
+         preedit = true\n\
+         reason = \"rewrites the text\"\n",
+    )
+    .expect("the file is valid");
+    let policy = config.app_policy();
+    assert!(policy.requires_preedit("EDITOR"));
+    assert!(!policy.requires_preedit("Terminal"));
+    let entry = policy
+        .entries()
+        .first()
+        .expect("the entry is on the list");
+    assert_eq!(entry.name, "Editor");
+    assert_eq!(entry.reason.as_deref(), Some("rewrites the text"));
+}
+
+#[test]
+fn a_file_without_a_schema_is_refused() {
+    let error = Config::parse("method = \"telex\"\n").expect_err("the file is refused");
+    assert!(error.message.contains("schema"));
+}
+
+#[test]
+fn a_file_of_a_newer_schema_is_refused() {
+    let error = Config::parse("schema = 99\n").expect_err("the file is refused");
+    assert!(error.message.contains("99"));
+}

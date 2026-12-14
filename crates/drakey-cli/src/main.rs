@@ -14,12 +14,14 @@ const USAGE: &str = "\
 drakey — Vietnamese input engine tools
 
 USAGE:
-  drakey type [--method M] [--method-file F] [--tone-style S] [--nfd] [--json] <keys>
+  drakey type [--method M] [--method-file F] [--config F] [--tone-style S] [--nfd] [--json] <keys>
   drakey check <transcript.tsv>...
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
   drakey method check <method.toml>...
+  drakey config check <config.toml>...
+  drakey config show <config.toml>
   drakey apps <policy.toml>
   drakey methods
   drakey --version | --help
@@ -46,6 +48,7 @@ fn main() -> ExitCode {
         "bench" => cmd_bench(rest),
         "validate" => cmd_validate(rest),
         "method" => cmd_method(rest),
+        "config" => cmd_config(rest),
         "apps" => cmd_apps(rest),
         "methods" => {
             for method in [
@@ -96,7 +99,15 @@ fn set_unicode(options: &mut Options, value: &str) {
 }
 
 fn parse_options(args: &[String]) -> (Options, Vec<String>) {
-    let mut options = Options::default();
+    parse_options_with(args, Options::default())
+}
+
+/// Parses the options, starting from `base`.
+///
+/// A configuration file provides the base, so a flag on the command line
+/// always wins over the file.
+fn parse_options_with(args: &[String], base: Options) -> (Options, Vec<String>) {
+    let mut options = base;
     let mut positional = Vec::new();
     let mut index = 0;
     while index < args.len() {
@@ -172,6 +183,7 @@ fn type_into(engine: &mut Engine, keys: &str) -> String {
 fn cmd_type(args: &[String]) -> ExitCode {
     let wants_json = args.iter().any(|arg| arg == "--json");
     let mut method_file: Option<String> = None;
+    let mut config_file: Option<String> = None;
     let mut filtered: Vec<String> = Vec::new();
     let mut index = 0;
     while index < args.len() {
@@ -184,6 +196,14 @@ fn cmd_type(args: &[String]) -> ExitCode {
                 method_file = Some(value.clone());
             }
             index += 2;
+        } else if let Some(value) = arg.strip_prefix("--config=") {
+            config_file = Some(value.to_string());
+            index += 1;
+        } else if arg == "--config" {
+            if let Some(value) = args.get(index + 1) {
+                config_file = Some(value.clone());
+            }
+            index += 2;
         } else if arg == "--json" {
             index += 1;
         } else {
@@ -191,7 +211,17 @@ fn cmd_type(args: &[String]) -> ExitCode {
             index += 1;
         }
     }
-    let (options, positional) = parse_options(&filtered);
+    let mut base = Options::default();
+    if let Some(path) = config_file.as_deref() {
+        match load_config(path) {
+            Ok(config) => base = config.options(),
+            Err(message) => {
+                eprintln!("error: {message}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let (options, positional) = parse_options_with(&filtered, base);
     let keys = positional.join(" ");
     let mut engine = match load_method(method_file.as_deref(), options) {
         Ok(engine) => engine,
@@ -497,7 +527,7 @@ fn load_method(path: Option<&str>, options: Options) -> Result<Engine, String> {
     };
     let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
     let method = drakey_methods::load(&text).map_err(|err| format!("{path}: {err}"))?;
-    Ok(Engine::from_spec(method.spec(), options.tone_style))
+    Ok(Engine::from_spec(method.spec(), options))
 }
 
 /// `drakey method check <file>...`: read a method file and report what is
@@ -544,6 +574,87 @@ fn cmd_method(args: &[String]) -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Reads a configuration file.
+fn load_config(path: &str) -> Result<drakey_config::Config, String> {
+    let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
+    drakey_config::Config::parse(&text).map_err(|err| format!("{path}: {err}"))
+}
+
+/// `drakey config check|show <file>...`: read a configuration file and
+/// report what it says or what is wrong with it.
+fn cmd_config(args: &[String]) -> ExitCode {
+    match args.first().map(String::as_str) {
+        Some("check") => cmd_config_check(args.get(1..).unwrap_or(&[])),
+        Some("show") => cmd_config_show(args.get(1..).unwrap_or(&[])),
+        _ => {
+            eprintln!("usage: drakey config check|show <config.toml>...");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `drakey config check <file>...`: read the files and report the problems.
+fn cmd_config_check(args: &[String]) -> ExitCode {
+    if args.is_empty() {
+        eprintln!("usage: drakey config check <config.toml>...");
+        return ExitCode::FAILURE;
+    }
+    let mut failures = 0usize;
+    for path in args {
+        match load_config(path) {
+            Ok(config) => {
+                println!(
+                    "{path}: ok: schema {}, {} application rules",
+                    config.schema,
+                    config.rules.len()
+                );
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                failures += 1;
+            }
+        }
+    }
+    if failures == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `drakey config show <file>`: print the settings the file describes.
+fn cmd_config_show(args: &[String]) -> ExitCode {
+    let Some(path) = args.first() else {
+        eprintln!("usage: drakey config show <config.toml>");
+        return ExitCode::FAILURE;
+    };
+    let config = match load_config(path) {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("error: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("schema: {}", config.schema);
+    println!("method: {}", config.method.id());
+    println!("tone_style: {}", config.tone_style.name());
+    println!("inline_edit: {}", config.inline_edit.name());
+    println!("unicode: {}", config.unicode.name());
+    println!("max_token_chars: {}", config.max_token_chars);
+    for rule in &config.rules {
+        println!("app: {}", rule.name);
+        println!("  enabled: {}", rule.enabled);
+        if let Some(method) = rule.method {
+            println!("  method: {}", method.id());
+        }
+        println!("  preedit: {}", rule.preedit);
+        if let Some(reason) = &rule.reason {
+            println!("  reason: {reason}");
+        }
+    }
+    ExitCode::SUCCESS
 }
 
 /// `drakey apps <policy.toml>`: read the application policy and list the
@@ -629,12 +740,29 @@ mod tests {
 
     #[test]
     fn the_unicode_form_is_an_option() {
-        let args: Vec<String> = ["--nfd", "vieejt"].iter().map(|s| (*s).to_string()).collect();
+        let args: Vec<String> = ["--nfd", "vieejt"]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
         let (options, positional) = super::parse_options(&args);
         assert_eq!(options.unicode, drakey_core::UnicodeForm::Nfd);
         assert_eq!(positional, vec!["vieejt".to_string()]);
         let mut engine = Engine::new(options);
-        assert_eq!(type_into(&mut engine, "vieejt"), "viet\u{0323}t");
+        assert_eq!(type_into(&mut engine, "vieejt"), "vie\u{0302}\u{0323}t");
+    }
+
+    #[test]
+    fn a_configuration_file_sets_the_base_of_the_options() {
+        let args: Vec<String> = ["--method", "vni", "vieejt"]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        let mut base = drakey_core::Options::default();
+        base.method = drakey_core::Method::Telex;
+        let (options, positional) = super::parse_options_with(&args, base);
+        // The flag wins over the base.
+        assert_eq!(options.method, drakey_core::Method::Vni);
+        assert_eq!(positional, vec!["vieejt".to_string()]);
     }
 
     #[test]

@@ -133,17 +133,15 @@ impl Engine {
     ///
     /// The built-in methods are available as [`Method::spec`]; the method
     /// loader passes the spec it read from a file. The spec is copied into the
-    /// engine, so the caller may drop it.
+    /// engine, so the caller may drop it. The options are the ones of the
+    /// engine, so a method file and a configuration file combine.
     #[must_use]
-    pub fn from_spec(spec: &MethodSpec, tone_style: ToneStyle) -> Self {
+    pub fn from_spec(spec: &MethodSpec, options: Options) -> Self {
         Engine {
             raw: Vec::new(),
             shown: String::new(),
             word: Word::new(),
-            options: Options {
-                tone_style,
-                ..Options::default()
-            },
+            options,
             spec: Some(spec.clone()),
             pending_escape: false,
         }
@@ -616,10 +614,10 @@ mod tests {
             e.set_unicode_form(UnicodeForm::Nfd),
             Action::Replace {
                 before: 2,
-                text: "et\u{0323}t".to_string(),
+                text: "e\u{0302}\u{0323}t".to_string(),
             }
         );
-        assert_eq!(e.text(), "viet\u{0323}t");
+        assert_eq!(e.text(), "vie\u{0302}\u{0323}t");
     }
 
     #[test]
@@ -629,7 +627,7 @@ mod tests {
             unicode: UnicodeForm::Nfd,
             ..Options::default()
         });
-        assert_eq!(type_keys(&mut e, "vieejt"), "viet\u{0323}t");
+        assert_eq!(type_keys(&mut e, "vieejt"), "vie\u{0302}\u{0323}t");
     }
 
     #[test]

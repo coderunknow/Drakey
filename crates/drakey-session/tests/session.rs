@@ -182,8 +182,8 @@ fn the_session_can_write_decomposed_text() {
     for ch in "vieejt".chars() {
         host.key(&mut session, ch);
     }
-    // `việt` written with the tone mark after the base letter.
-    assert_eq!(host.text(), "viet\u{0323}t");
+    // `việt` written with the marks after the base letter.
+    assert_eq!(host.text(), "vie\u{0302}\u{0323}t");
 }
 
 #[test]

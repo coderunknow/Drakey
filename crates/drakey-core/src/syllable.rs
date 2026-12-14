@@ -19,6 +19,27 @@ pub enum ToneStyle {
     New,
 }
 
+impl ToneStyle {
+    /// The short name of the style, for the CLI and the configuration file.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            ToneStyle::Old => "old",
+            ToneStyle::New => "new",
+        }
+    }
+
+    /// Parses a style name (`old`, `new`).
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "old" | "cu" => Some(ToneStyle::Old),
+            "new" | "moi" => Some(ToneStyle::New),
+            _ => None,
+        }
+    }
+}
+
 /// A word being composed: ordered letters plus at most one tone.
 ///
 /// Every letter carries the case the user typed it in, so the rendering never

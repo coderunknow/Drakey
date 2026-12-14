@@ -12,6 +12,7 @@ name = "drakey"
 path = "src/main.rs"
 
 [dependencies]
+drakey-config = { path = "../drakey-config" }
 drakey-core = { path = "../drakey-core" }
 drakey-methods = { path = "../drakey-methods" }
 drakey-session = { path = "../drakey-session" }

@@ -1,0 +1,16 @@
+[package]
+name = "drakey-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Configuration file schema for Drakey: engine settings and per-application rules."
+
+[dependencies]
+drakey-core = { path = "../drakey-core" }
+drakey-methods = { path = "../drakey-methods" }
+drakey-session = { path = "../drakey-session" }
+
+[lints]
+workspace = true

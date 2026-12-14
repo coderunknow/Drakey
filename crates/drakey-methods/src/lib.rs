@@ -648,7 +648,7 @@ priority = 10
 
     fn type_with(method: &str, keys: &str) -> String {
         let file = load(method).expect("method");
-        let mut engine = Engine::from_spec(file.spec(), ToneStyle::Old);
+        let mut engine = Engine::from_spec(file.spec(), Options::default());
         let mut buffer = String::new();
         for ch in keys.chars() {
             match engine.key(ch) {
@@ -811,7 +811,7 @@ tone = "acute"
     #[test]
     fn a_loaded_method_keeps_the_engine_options() {
         let file = load(TELEX_LIKE).expect("method");
-        let engine = Engine::from_spec(file.spec(), ToneStyle::Old);
+        let engine = Engine::from_spec(file.spec(), Options::default());
         assert_eq!(engine.options().tone_style, ToneStyle::Old);
         let builtin = Engine::new(Options::default());
         assert_eq!(builtin.options().tone_style, ToneStyle::Old);

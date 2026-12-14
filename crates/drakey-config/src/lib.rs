@@ -1,0 +1,460 @@
+//! The Drakey configuration file, schema version 1.
+//!
+//! One file holds the settings of the engine and the rules that depend on
+//! the application in focus (`docs/planning/14-roadmap.md` T-201 and T-202):
+//!
+//! ```toml
+//! schema = 1
+//!
+//! method = "telex"
+//! tone_style = "old"
+//! inline_edit = "auto"
+//! unicode = "nfc"
+//! max_token_chars = 32
+//!
+//! [[app]]
+//! name = "Some Editor"
+//! preedit = true
+//! reason = "rewrites the text after a commit"
+//!
+//! [[app]]
+//! name = "Some Terminal"
+//! enabled = false
+//! ```
+//!
+//! The file is read with the dependency-free TOML reader of `drakey-methods`.
+//! A file with an unknown schema version is refused instead of being
+//! half-understood, and an unknown field is an error: a typo in a setting
+//! must not be silently ignored.
+//!
+//! The rules are data, never code: an application is matched by name,
+//! case-insensitively, and the list is user-owned.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use drakey_core::{Method, Options, ToneStyle, UnicodeForm};
+use drakey_methods::toml::Value;
+use drakey_session::{AppPolicy, InlineEdit};
+
+/// The schema version this loader reads.
+pub const SCHEMA_VERSION: i64 = 1;
+
+/// A problem in a configuration file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    /// What went wrong.
+    pub message: String,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The rule for one application.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppRule {
+    /// The application name; it is matched case-insensitively.
+    pub name: String,
+    /// False when the Vietnamese engine stays out of that application.
+    pub enabled: bool,
+    /// The method to use in that application, if it differs.
+    pub method: Option<Method>,
+    /// True when the application composes in a preedit window.
+    pub preedit: bool,
+    /// Why the rule exists, if the file says so.
+    pub reason: Option<String>,
+}
+
+/// A configuration file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    /// The schema version of the file.
+    pub schema: i64,
+    /// The input method.
+    pub method: Method,
+    /// Where the tone mark is written.
+    pub tone_style: ToneStyle,
+    /// When the session may edit the text inline.
+    pub inline_edit: InlineEdit,
+    /// The Unicode form of the composed text.
+    pub unicode: UnicodeForm,
+    /// The maximum number of raw keys in one token.
+    pub max_token_chars: usize,
+    /// The rules that depend on the application in focus.
+    pub rules: Vec<AppRule>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let options = Options::default();
+        Config {
+            schema: SCHEMA_VERSION,
+            method: options.method,
+            tone_style: options.tone_style,
+            inline_edit: InlineEdit::Auto,
+            unicode: options.unicode,
+            max_token_chars: options.max_token_chars,
+            rules: Vec::new(),
+        }
+    }
+}
+
+impl Config {
+    /// Reads a configuration file.
+    ///
+    /// ```toml
+    /// schema = 1
+    /// method = "vni"
+    ///
+    /// [[app]]
+    /// name = "Editor"
+    /// preedit = true
+    /// ```
+    pub fn parse(text: &str) -> Result<Config, Error> {
+        let document = drakey_methods::toml::parse(text).map_err(|error| Error {
+            message: format!("invalid TOML: {error}"),
+        })?;
+        let mut config = Config::default();
+        // The schema comes first: a file of an unknown version is refused
+        // instead of being read with the wrong meaning.
+        let schema = document
+            .get("schema")
+            .and_then(Value::as_integer)
+            .ok_or_else(|| Error {
+                message: "the file must set 'schema = 1'".to_string(),
+            })?;
+        if schema != SCHEMA_VERSION {
+            return Err(Error {
+                message: format!(
+                    "unsupported schema version {schema}; this loader reads version {SCHEMA_VERSION}"
+                ),
+            });
+        }
+        config.schema = schema;
+        for (key, value) in &document {
+            match key.as_str() {
+                "schema" => {}
+                "method" => config.method = method_of(value)?,
+                "tone_style" => config.tone_style = tone_style_of(value)?,
+                "inline_edit" => config.inline_edit = inline_edit_of(value)?,
+                "unicode" => config.unicode = unicode_of(value)?,
+                "max_token_chars" => config.max_token_chars = token_limit_of(value)?,
+                "app" => config.rules = rules_of(value)?,
+                other => {
+                    return Err(Error {
+                        message: format!("unknown field {other:?} in the configuration"),
+                    });
+                }
+            }
+        }
+        Ok(config)
+    }
+
+    /// The engine options described by the file.
+    #[must_use]
+    pub fn options(&self) -> Options {
+        Options {
+            method: self.method,
+            tone_style: self.tone_style,
+            unicode: self.unicode,
+            max_token_chars: self.max_token_chars,
+            ..Options::default()
+        }
+    }
+
+    /// The preedit list for the session, built from the rules.
+    ///
+    /// Only the applications that asked for a preedit window are on the
+    /// list; the other rules change the method or switch the engine off.
+    #[must_use]
+    pub fn app_policy(&self) -> AppPolicy {
+        let mut policy = AppPolicy::default();
+        for rule in &self.rules {
+            if rule.preedit {
+                policy.add_app(&rule.name, rule.reason.as_deref());
+            }
+        }
+        policy
+    }
+
+    /// The rule for an application, if there is one.
+    ///
+    /// The name is matched case-insensitively, like every application name in
+    /// Drakey.
+    #[must_use]
+    pub fn rule_for(&self, app: &str) -> Option<&AppRule> {
+        let wanted = app.trim().to_lowercase();
+        self.rules
+            .iter()
+            .find(|rule| rule.name.to_lowercase() == wanted)
+    }
+}
+
+/// The method of a value.
+fn method_of(value: &Value) -> Result<Method, Error> {
+    let name = value.as_str().ok_or_else(|| Error {
+        message: "'method' must be a string".to_string(),
+    })?;
+    Method::parse(name).ok_or_else(|| Error {
+        message: format!("unknown method {name:?}"),
+    })
+}
+
+/// The tone style of a value.
+fn tone_style_of(value: &Value) -> Result<ToneStyle, Error> {
+    let name = value.as_str().ok_or_else(|| Error {
+        message: "'tone_style' must be a string".to_string(),
+    })?;
+    ToneStyle::parse(name).ok_or_else(|| Error {
+        message: format!("unknown tone style {name:?}"),
+    })
+}
+
+/// The inline policy of a value.
+fn inline_edit_of(value: &Value) -> Result<InlineEdit, Error> {
+    let name = value.as_str().ok_or_else(|| Error {
+        message: "'inline_edit' must be a string".to_string(),
+    })?;
+    InlineEdit::parse(name).ok_or_else(|| Error {
+        message: format!("unknown inline-edit policy {name:?}"),
+    })
+}
+
+/// The Unicode form of a value.
+fn unicode_of(value: &Value) -> Result<UnicodeForm, Error> {
+    let name = value.as_str().ok_or_else(|| Error {
+        message: "'unicode' must be a string".to_string(),
+    })?;
+    UnicodeForm::parse(name).ok_or_else(|| Error {
+        message: format!("unknown Unicode form {name:?}"),
+    })
+}
+
+/// The token limit of a value.
+fn token_limit_of(value: &Value) -> Result<usize, Error> {
+    let number = value.as_integer().ok_or_else(|| Error {
+        message: "'max_token_chars' must be an integer".to_string(),
+    })?;
+    if !(1..=256).contains(&number) {
+        return Err(Error {
+            message: format!("'max_token_chars' must be between 1 and 256, got {number}"),
+        });
+    }
+    usize::try_from(number).map_err(|_| Error {
+        message: format!("'max_token_chars' is too large: {number}"),
+    })
+}
+
+/// The per-application rules of a value.
+fn rules_of(value: &Value) -> Result<Vec<AppRule>, Error> {
+    let items = value.as_array().ok_or_else(|| Error {
+        message: "'app' must be an array of tables".to_string(),
+    })?;
+    let mut rules = Vec::new();
+    for item in items {
+        let table = item.as_table().ok_or_else(|| Error {
+            message: "every entry of 'app' must be a table".to_string(),
+        })?;
+        rules.push(rule_of(table)?);
+    }
+    Ok(rules)
+}
+
+/// One per-application rule.
+fn rule_of(table: &BTreeMap<String, Value>) -> Result<AppRule, Error> {
+    for key in table.keys() {
+        if !matches!(
+            key.as_str(),
+            "name" | "enabled" | "method" | "preedit" | "reason"
+        ) {
+            return Err(Error {
+                message: format!("unknown field {key:?} in an 'app' entry"),
+            });
+        }
+    }
+    let name = table
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error {
+            message: "every entry of 'app' needs a 'name'".to_string(),
+        })?
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        return Err(Error {
+            message: "the name of an 'app' entry must not be empty".to_string(),
+        });
+    }
+    let enabled = match table.get("enabled") {
+        Some(value) => value.as_boolean().ok_or_else(|| Error {
+            message: "'enabled' must be a boolean".to_string(),
+        })?,
+        None => true,
+    };
+    let method = match table.get("method") {
+        Some(value) => Some(method_of(value)?),
+        None => None,
+    };
+    let preedit = match table.get("preedit") {
+        Some(value) => value.as_boolean().ok_or_else(|| Error {
+            message: "'preedit' must be a boolean".to_string(),
+        })?,
+        None => false,
+    };
+    let reason = table
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    Ok(AppRule {
+        name,
+        enabled,
+        method,
+        preedit,
+        reason,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppRule, Config, SCHEMA_VERSION};
+    use drakey_core::{Method, ToneStyle, UnicodeForm};
+    use drakey_session::InlineEdit;
+
+    #[test]
+    fn a_full_file_is_read() {
+        let config = Config::parse(
+            "schema = 1\n\
+             method = \"vni\"\n\
+             tone_style = \"new\"\n\
+             inline_edit = \"never\"\n\
+             unicode = \"nfd\"\n\
+             max_token_chars = 16\n\
+             \n\
+             [[app]]\n\
+             name = \"Editor\"\n\
+             preedit = true\n\
+             reason = \"rewrites the text\"\n",
+        )
+        .expect("the file is valid");
+        assert_eq!(config.schema, SCHEMA_VERSION);
+        assert_eq!(config.method, Method::Vni);
+        assert_eq!(config.tone_style, ToneStyle::New);
+        assert_eq!(config.inline_edit, InlineEdit::Never);
+        assert_eq!(config.unicode, UnicodeForm::Nfd);
+        assert_eq!(config.max_token_chars, 16);
+        assert_eq!(config.rules.len(), 1);
+        assert_eq!(config.rules[0].name, "Editor");
+        assert!(config.rules[0].preedit);
+        assert!(config.rules[0].enabled);
+        assert_eq!(config.rules[0].method, None);
+    }
+
+    #[test]
+    fn an_empty_file_keeps_the_defaults() {
+        let config = Config::parse("schema = 1\n").expect("the file is valid");
+        assert_eq!(config.method, Method::Telex);
+        assert_eq!(config.tone_style, ToneStyle::Old);
+        assert_eq!(config.inline_edit, InlineEdit::Auto);
+        assert_eq!(config.unicode, UnicodeForm::Nfc);
+        assert!(config.rules.is_empty());
+    }
+
+    #[test]
+    fn a_missing_schema_is_refused() {
+        let error = Config::parse("method = \"telex\"\n").expect_err("the file is refused");
+        assert!(error.message.contains("schema"), "message was {:?}", error.message);
+    }
+
+    #[test]
+    fn an_unknown_schema_is_refused() {
+        let error = Config::parse("schema = 2\n").expect_err("the file is refused");
+        assert!(
+            error.message.contains("schema version"),
+            "message was {:?}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn an_unknown_field_is_refused() {
+        let error = Config::parse("schema = 1\nmothod = \"telex\"\n")
+            .expect_err("the file is refused");
+        assert!(error.message.contains("mothod"), "message was {:?}", error.message);
+    }
+
+    #[test]
+    fn an_unknown_method_is_refused() {
+        let error = Config::parse("schema = 1\nmethod = \"telexs\"\n")
+            .expect_err("the file is refused");
+        assert!(error.message.contains("telexs"), "message was {:?}", error.message);
+    }
+
+    #[test]
+    fn the_rules_are_matched_case_insensitively() {
+        let config = Config::parse(
+            "schema = 1\n\
+             \n\
+             [[app]]\n\
+             name = \"Editor\"\n\
+             enabled = false\n\
+             method = \"vni\"\n",
+        )
+        .expect("the file is valid");
+        let rule = config.rule_for("EDITOR").expect("the rule is found");
+        assert!(!rule.enabled);
+        assert_eq!(rule.method, Some(Method::Vni));
+        assert!(config.rule_for("other").is_none());
+    }
+
+    #[test]
+    fn the_preedit_list_comes_from_the_rules() {
+        let config = Config::parse(
+            "schema = 1\n\
+             \n\
+             [[app]]\n\
+             name = \"Editor\"\n\
+             preedit = true\n",
+        )
+        .expect("the file is valid");
+        let policy = config.app_policy();
+        assert!(policy.requires_preedit("editor"));
+        assert!(!policy.requires_preedit("other"));
+    }
+
+    #[test]
+    fn the_options_follow_the_file() {
+        let config = Config::parse("schema = 1\nmethod = \"viqr\"\nmax_token_chars = 8\n")
+            .expect("the file is valid");
+        let options = config.options();
+        assert_eq!(options.method, Method::Viqr);
+        assert_eq!(options.max_token_chars, 8);
+    }
+
+    #[test]
+    fn a_rule_needs_a_name() {
+        let error = Config::parse("schema = 1\n\n[[app]]\npreedit = true\n")
+            .expect_err("the file is refused");
+        assert!(error.message.contains("name"), "message was {:?}", error.message);
+    }
+
+    #[test]
+    fn the_default_config_has_no_rules() {
+        let config = Config::default();
+        assert_eq!(config.schema, SCHEMA_VERSION);
+        assert!(config.rules.is_empty());
+        assert_eq!(config.rules.first(), None);
+        let rule = AppRule {
+            name: "Editor".to_string(),
+            enabled: true,
+            method: None,
+            preedit: false,
+            reason: None,
+        };
+        assert_eq!(rule.name, "Editor");
+    }
+}

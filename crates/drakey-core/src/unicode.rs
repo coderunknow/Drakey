@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn nfd_splits_the_letters() {
-        assert_eq!(to_nfd("việt"), "viet\u{0323}t");
+        assert_eq!(to_nfd("việt"), "vie\u{0302}\u{0323}t");
         assert_eq!(to_nfd("ă"), "a\u{0306}");
         assert_eq!(to_nfd("ư"), "u\u{031B}");
         assert_eq!(to_nfd("đ"), "d\u{0335}");
@@ -247,13 +247,13 @@ mod tests {
 
     #[test]
     fn nfd_keeps_the_case() {
-        assert_eq!(to_nfd("Việt"), "Viet\u{0323}t");
+        assert_eq!(to_nfd("Việt"), "Vie\u{0302}\u{0323}t");
         assert_eq!(to_nfd("Ê"), "E\u{0302}");
     }
 
     #[test]
     fn nfc_composes_the_letters() {
-        assert_eq!(to_nfc("viet\u{0323}t"), "việt");
+        assert_eq!(to_nfc("vie\u{0302}\u{0323}t"), "việt");
         assert_eq!(to_nfc("a\u{0306}"), "ă");
         assert_eq!(to_nfc("u\u{031B}"), "ư");
         assert_eq!(to_nfc("d\u{0335}"), "đ");

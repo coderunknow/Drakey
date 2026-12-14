@@ -72,7 +72,13 @@ fn a_loaded_method_types_every_transcript_like_the_built_in_one() {
                 method,
                 ..Options::default()
             });
-            let mut data = Engine::from_spec(file.spec(), ToneStyle::Old);
+            let mut data = Engine::from_spec(
+                file.spec(),
+                Options {
+                    tone_style: ToneStyle::Old,
+                    ..Options::default()
+                },
+            );
             let mut builtin_text = String::new();
             let mut data_text = String::new();
             for ch in keys.chars() {

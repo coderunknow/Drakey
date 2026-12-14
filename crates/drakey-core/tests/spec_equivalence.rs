@@ -44,7 +44,13 @@ fn spec_engines_match_builtin_engines() {
                 method,
                 ..Options::default()
             });
-            let mut data = Engine::from_spec(method.spec(), ToneStyle::Old);
+            let mut data = Engine::from_spec(
+                method.spec(),
+                Options {
+                    tone_style: ToneStyle::Old,
+                    ..Options::default()
+                },
+            );
             let mut builtin_text = String::new();
             let mut data_text = String::new();
             for ch in keys.chars() {
