@@ -194,6 +194,19 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   sequence test, not by the type). CodeRabbit's automatic review is skipped for this open-source repository
   ("manual review required"); the request `@coderabbitai full review` (comment 7702910097) got no reply.
   A manual trigger from the owner is needed.
+- **CodeRabbit review 6333124010 on `dea0dd4`: triaged in `da36922`–`1b10e66`.** Fixed: a token that would
+  roll over is committed before the key in preedit mode, so the window is not dropped (`Engine::would_roll_over`);
+  a NUL key ends the word and never reaches the engine; a rule that disables the engine closes the open token;
+  a replaced app policy re-applies the rules; an unchanged option set keeps an open VIQR escape; the C ABI
+  reports the last effect kind (`drakey_session_effect_kind`) and clears it on a rejected call; the newer schema
+  is read before a full parse in both loaders; a non-string `reason` is refused; a profile that names a method
+  file does not inherit the method id; the method id rule is shared with the loader; `method_file` plus `method`
+  at top level is valid (the shipped file uses it); `passthrough_eval.py` exits on an empty word list; the spec's
+  condition table matches the loader; `shape_absent_for = true` in the spec example. Not reproduced: the
+  `session/lib.rs:489` item (`before` is read before the mutation, as the design requires). Open, owner decision:
+  the newer-schema path for a file the reader cannot parse (TOML dates), and ADR-0012 unknown keys.
+  Not fixed by choice: the `drakey_session_surrounding_text` signature stays void; its effect is kept for
+  `drakey_session_effect_kind`, since changing the C ABI is an owner decision (one effect per call).
 - **Insert and append `text` takes exactly one Vietnamese letter.** [08 §3.4](08-spec-methods.md) refuses a
   `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
   (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
