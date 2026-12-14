@@ -365,6 +365,9 @@ pub struct Session {
     pending: Vec<Effect>,
     /// The method the session was created with; a rule may override it.
     base_method: Method,
+    /// Whether the session was created enabled. A focus change without a rule
+    /// restores this value, so a session created disabled stays disabled.
+    base_enabled: bool,
     /// The session's model of the text at the caret.
     ///
     /// The value comes from the host's report and is then updated with every
@@ -404,6 +407,7 @@ impl Session {
             rule_apps: Vec::new(),
             pending: Vec::new(),
             base_method: options.method,
+            base_enabled: options.enabled,
             surrounding: None,
         }
     }
@@ -505,7 +509,7 @@ impl Session {
         }
         let mut options = self.engine.options();
         options.method = self.base_method;
-        options.enabled = true;
+        options.enabled = self.base_enabled;
         let mut preedit: Option<(String, Option<String>)> = None;
         if let Some(app) = &self.app {
             let wanted = app.trim();
@@ -1540,6 +1544,22 @@ mod tests {
                 .count();
         }
         assert_eq!(commits, 1, "the commit is delivered exactly once");
+    }
+
+    #[test]
+    fn a_session_created_disabled_stays_disabled_without_a_rule() {
+        // The base setting is the session's, not a constant: a focus change
+        // with no rule must not switch the engine on.
+        let mut session = Session::new(Options {
+            enabled: false,
+            ..Options::default()
+        });
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        let outcome = session.key('a');
+        assert!(!outcome.consumed);
+        assert!(outcome.effects.is_empty());
     }
 
     #[test]
