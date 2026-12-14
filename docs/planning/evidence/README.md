@@ -22,3 +22,5 @@ No evidence, no exit. Cross-compilation and CI logs are not evidence of IME beha
 | [`phase-1/methods.md`](phase-1/methods.md) | Method files: the built-in methods as data, the schema checks | The condition vocabulary is narrower than the plan; no user method directory yet |
 | [`phase-1/benchmark.md`](phase-1/benchmark.md) | Paired A/B benchmark against the frozen baseline | A micro-benchmark of the engine, not end-to-end latency in an application |
 | [`phase-1/session.md`](phase-1/session.md) | The session layer: capabilities, secure fields, inline/preedit, the surrounding-text guard | No platform adapter: the host is a model, not a real text field |
+| [`phase-1/unicode.md`](phase-1/unicode.md) | The Unicode output forms: NFC by default, NFD on request, the comparison of the host's text | The conversion covers the Vietnamese repertoire, not the whole of Unicode |
+| [`phase-2/config.md`](phase-2/config.md) | The configuration file: the engine settings and the per-application rules | No profiles, no user method directory, no adapter that dispatches on the focused application |
