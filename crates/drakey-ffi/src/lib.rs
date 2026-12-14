@@ -1266,14 +1266,7 @@ mod tests {
         let name = CString::new("Editor").unwrap();
         // SAFETY: live handle created above.
         let code = unsafe {
-            drakey_session_add_app_rule(
-                session,
-                name.as_ptr(),
-                1,
-                method_id::TELEX,
-                0,
-                ptr::null(),
-            )
+            drakey_session_add_app_rule(session, name.as_ptr(), 1, method_id::TELEX, 0, ptr::null())
         };
         assert_eq!(code, 1);
         let app = CString::new("editor").unwrap();
