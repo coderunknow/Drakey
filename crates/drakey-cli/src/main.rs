@@ -658,7 +658,11 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
     };
     let mut problems = 0usize;
     println!("drakey: {}", drakey_core::version());
-    println!("platform: {}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    println!(
+        "platform: {}-{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     let (passed, total) = self_test();
     println!("self-test: {passed}/{total} sample words typed as expected");
     if passed != total {
@@ -690,10 +694,7 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
                                 failed += 1;
                             }
                         }
-                        println!(
-                            "method files: {} checked, {failed} failing",
-                            files.len()
-                        );
+                        println!("method files: {} checked, {failed} failing", files.len());
                         problems += failed;
                     }
                     Err(_) => {
