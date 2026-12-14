@@ -189,11 +189,6 @@ impl Config {
             });
         }
         config.schema = schema;
-        if document.contains_key("method") && document.contains_key("method_file") {
-            return Err(Error {
-                message: "'method' and 'method_file' name the method twice: use one".to_string(),
-            });
-        }
         for (key, value) in &document {
             match key.as_str() {
                 "schema" => {}
@@ -782,13 +777,6 @@ mod tests {
         assert!(Config::parse("schema = 1\nmethod = \"-mine\"\n").is_err());
         let long = "a".repeat(65);
         assert!(Config::parse(&format!("schema = 1\nmethod = \"{long}\"\n")).is_ok());
-    }
-
-    #[test]
-    fn a_method_and_a_method_file_together_are_refused() {
-        let text = "schema = 1\nmethod = \"mine\"\nmethod_file = \"x.toml\"\n";
-        let error = Config::parse(text).expect_err("refused");
-        assert!(error.message.contains("twice"), "{}", error.message);
     }
 
     #[test]
