@@ -119,7 +119,8 @@ is no platform adapter yet.
 
 **Provisional semantics — do not ship as "matches UniKey":**
 
-1. Repeating a tone key removes the tone (`ass` → `a`), repeating a shape key removes the shape.
+1. Repeating a modifier cancels it and emits the repeated key literally (`ass` → `as`, `aww` → `aw`,
+   `ddd` → `dd`).
    `z` (Telex) clears *all* diacritics; `0` (VNI, VIQR) clears only the tone.
 2. Leading `w` is `ư` in Telex, literal in Simple Telex.
 3. `uo` + horn key shapes both letters (`dư-ơ` → `dươ`), which is required for `được`, `người`.

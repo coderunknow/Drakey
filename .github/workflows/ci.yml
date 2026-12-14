@@ -95,6 +95,7 @@ jobs:
           run_check cli-config-show cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml
           run_check cli-config-profile bash -c 'cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile vni | grep -q ^method:.vni'
           run_check cli-config-unknown-profile bash -c '! cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile nope'
+          run_check cli-method-flag-wins bash -c 'out=$(cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --method vni a1) && [ "$out" != a1 ]'
           run_check cli-config-type-profile cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
           run_check cli-type-stdin bash -c 'printf hello\\nsun\\n | cargo run --quiet -p drakey-cli -- type --stdin | grep -qx hello && printf hello\\nsun\\n | cargo run --quiet -p drakey-cli -- type --stdin | grep -qx sun'
           run_check cli-type-stdin-keys bash -c '! cargo run --quiet -p drakey-cli -- type --stdin vieejt < /dev/null'

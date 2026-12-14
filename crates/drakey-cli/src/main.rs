@@ -260,8 +260,13 @@ fn cmd_type(args: &[String]) -> ExitCode {
                 };
                 base = config.options();
                 // The file may name the method file; the path is relative to
-                // the directory of the configuration file.
-                if method_file.is_none() {
+                // the directory of the configuration file. A --method on the
+                // command line names the method itself, so the file of the
+                // configuration must not replace it.
+                let method_on_command_line = filtered
+                    .iter()
+                    .any(|arg| arg == "--method" || arg.starts_with("--method="));
+                if method_file.is_none() && !method_on_command_line {
                     if let Some(named) = config.method_file.as_deref() {
                         method_file = Some(resolve_against(path, named));
                     }
