@@ -9,6 +9,17 @@
 | push | 49098335363 | success |
 | pull_request | 49098337084 | success |
 
+## Later runs (branch `arena/c685f0bc-drakey`)
+
+| Commit | Run | Result |
+|---|---|---|
+| `6a1250e` | ci push 49317759133 | success on `ubuntu-latest`, `windows-latest`, `macos-latest`, `windows-11-arm`, and the cross-target check |
+
+- `windows-11-arm` (Phase 0 criterion 1) passed on this run, its first. It stays non-blocking
+  (`continue-on-error`) until it has passed on its own more than once.
+- The cross-target check compiles `i686-pc-windows-msvc`, `aarch64-pc-windows-msvc`,
+  `x86_64-apple-darwin` and `aarch64-apple-darwin`. A compile is not a run on those platforms.
+
 Runners: `ubuntu-latest`, `windows-latest`, `macos-latest` (GitHub-hosted, stable Rust with
 `rustfmt` + `clippy`).
 
@@ -44,3 +55,13 @@ Runners: `ubuntu-latest`, `windows-latest`, `macos-latest` (GitHub-hosted, stabl
   measurement against the targets in [`15`](../../15-test-benchmark.md).
 - Anything about the licence surface beyond "no dependencies": `cargo-deny` runs in the `deny`
   workflow, but with no dependency it checks the policy only; it has no third-party licence to find.
+
+## Phase 0 exit criteria, non-hardware check (2026-12-14, `6a1250e`)
+
+| # | Criterion ([14](../../14-roadmap.md) Phase 0) | State | Evidence |
+|---|---|---|---|
+| 1 | CI green on `ubuntu-latest`, `windows-latest`, `windows-11-arm`, `macos-latest` | Met on three blocking runners and once on `windows-11-arm`; that runner is non-blocking until proven | run 49317759133 |
+| 2 | `cargo-deny` enforces the licence allowlist; zero forbidden licences | Met: the `deny` workflow is green; the workspace has no third-party dependency | `deny` workflow runs |
+| 3 | The golden harness fails when a known-bad expectation is inserted | Met | `a_known_bad_expectation_is_reported` (`crates/drakey-core/tests/transcripts.rs`) |
+| 4 | D1–D7 resolved and recorded in [21](../../21-open-decisions.md) | **Owner.** Not done by the agent | — |
+| 5 | A human has reviewed and merged the documentation PR | **Owner.** Not done by the agent | — |
