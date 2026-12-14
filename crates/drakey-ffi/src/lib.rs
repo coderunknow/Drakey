@@ -1263,11 +1263,17 @@ mod tests {
             drakey_session_key(session, u32::from('v'));
             // The host can delete now: the open preedit is committed by this call.
             drakey_session_set_capabilities(session, 1, 1, 0);
-            assert_eq!(drakey_session_effect_kind(session), session_effect::COMMIT_PREEDIT);
+            assert_eq!(
+                drakey_session_effect_kind(session),
+                session_effect::COMMIT_PREEDIT
+            );
             // A rejected rule leaves no earlier effect behind.
             let policy = CString::new("schema = 0").unwrap();
             assert_eq!(drakey_session_set_app_policy(session, policy.as_ptr()), 1);
-            assert_eq!(drakey_session_effect_kind(session), session_effect::PASS_THROUGH);
+            assert_eq!(
+                drakey_session_effect_kind(session),
+                session_effect::PASS_THROUGH
+            );
             drakey_session_free(session);
         }
     }

@@ -809,7 +809,9 @@ mod tests {
 
     #[test]
     fn a_newer_schema_is_read_as_defaults_even_when_the_rest_does_not_parse() {
-        let text = "schema = 2\nnew_key = 1979-05-27T07:32:00Z\n[[app]]\nname = 5\n";
+        // A string key this version does not know, and an app entry whose name
+        // is not a string: both would be refused by this version's reader.
+        let text = "schema = 2\nnew_key = \"x\"\n[[app]]\nname = 5\n";
         let loaded = Config::load(text).expect("loaded");
         assert_eq!(loaded.config.method, Method::Telex);
         assert_eq!(loaded.warnings.len(), 1);
