@@ -83,6 +83,7 @@ jobs:
           run_check doc cargo doc --workspace --no-deps
           run_check model-transcripts bash -c 'if command -v python3 >/dev/null 2>&1; then python3 tools/check_transcripts.py; else python tools/check_transcripts.py; fi'
           run_check cli-check-telex cargo run --quiet -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
+          run_check cli-check-stdin bash -c 'cat crates/drakey-core/tests/data/vni.tsv | cargo run --quiet -p drakey-cli -- check --method vni -'
           run_check cli-check-simple cargo run --quiet -p drakey-cli -- check --method simple-telex crates/drakey-core/tests/data/simple-telex.tsv
           run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
           run_check cli-check-viqr cargo run --quiet -p drakey-cli -- check --method viqr crates/drakey-core/tests/data/viqr.tsv

@@ -17,7 +17,7 @@ USAGE:
   drakey type [--method M] [--method-file F] [--config F] [--profile P] [--tone-style S]
               [--nfd] [--json] <keys>
   drakey type [--method M] [--config F] [--profile P] [--tone-style S] [--nfd] --stdin
-  drakey check <transcript.tsv>...
+  drakey check <transcript.tsv|->...   (\"-\" reads standard input)
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
@@ -321,13 +321,20 @@ fn cmd_type(args: &[String]) -> ExitCode {
 fn cmd_check(args: &[String]) -> ExitCode {
     let (options, positional) = parse_options(args);
     if positional.is_empty() {
-        eprintln!("usage: drakey check <transcript.tsv>...");
+        eprintln!("usage: drakey check <transcript.tsv|->...");
         return ExitCode::FAILURE;
     }
     let mut total_checked = 0usize;
     let mut total_failures = 0usize;
     for path in &positional {
-        let data = match std::fs::read_to_string(path) {
+        // A transcript from another tool can be piped in with `-`.
+        let read = if path == "-" {
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map(|_| text)
+        } else {
+            std::fs::read_to_string(path)
+        };
+        let data = match read {
             Ok(data) => data,
             Err(err) => {
                 eprintln!("error: cannot read {path}: {err}");
