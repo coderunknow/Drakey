@@ -18,7 +18,7 @@
 
 use std::fmt;
 
-use drakey_core::{Action, Engine, Options, ToneStyle};
+use drakey_core::{to_nfc, to_nfd, Action, Engine, Options, ToneStyle, UnicodeForm};
 
 /// What the host application can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,6 +257,28 @@ impl AppPolicy {
         &self.entries
     }
 
+    /// Add an application to the policy.
+    ///
+    /// The name is matched case-insensitively, so it is stored trimmed. An
+    /// application that is already on the list is updated, not duplicated.
+    pub fn add_app(&mut self, name: &str, reason: Option<&str>) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let reason = reason.map(str::to_string);
+        for entry in &mut self.entries {
+            if entry.name.to_lowercase() == name.to_lowercase() {
+                entry.reason = reason;
+                return;
+            }
+        }
+        self.entries.push(AppEntry {
+            name: name.to_string(),
+            reason,
+        });
+    }
+
     /// True when the application must compose in a preedit window.
     #[must_use]
     pub fn requires_preedit(&self, app: &str) -> bool {
@@ -276,7 +298,12 @@ pub struct Session {
     policy: AppPolicy,
     secure: bool,
     app: Option<String>,
-    /// The text around the caret, when the host reports it.
+    /// The session's model of the text at the caret.
+    ///
+    /// The value comes from the host's report and is then updated with every
+    /// edit the session asks for, so the safety check compares the host's
+    /// text with the text the session believes it wrote. `None` means the
+    /// text is not known: the session then trusts the host.
     surrounding: Option<String>,
 }
 
@@ -311,26 +338,76 @@ impl Session {
     }
 
     /// Tell the session what the host can do.
+    ///
+    /// Changing the capabilities can change the mode (inline needs
+    /// `delete_before`, preedit needs `preedit`). When the mode changes while a
+    /// word is open, the word is dropped: the inline text is already in the
+    /// document, and committing it again from a preedit window would write it
+    /// twice.
     pub fn set_capabilities(&mut self, capabilities: Capabilities) {
+        let before = self.mode();
         self.capabilities = capabilities;
+        self.drop_token_if_the_mode_changed(before);
     }
 
     /// Set the inline-edit policy.
+    ///
+    /// See [`Session::set_capabilities`] for what happens to an open word.
     pub fn set_inline_edit(&mut self, inline_edit: InlineEdit) {
+        let before = self.mode();
         self.inline_edit = inline_edit;
+        self.drop_token_if_the_mode_changed(before);
     }
 
     /// Set the application policy (the preedit list).
+    ///
+    /// See [`Session::set_capabilities`] for what happens to an open word.
     pub fn set_app_policy(&mut self, policy: AppPolicy) {
+        let before = self.mode();
         self.policy = policy;
+        self.drop_token_if_the_mode_changed(before);
+    }
+
+    /// Drops the open word when the composition mode changed under it.
+    fn drop_token_if_the_mode_changed(&mut self, before: Mode) {
+        if before != self.mode() {
+            self.engine.reset();
+            self.surrounding = None;
+        }
     }
 
     /// Change the tone-placement style of the open word.
+    ///
+    /// The redraw replaces the open word, so it is guarded like any other
+    /// deletion: if the host rewrote the text around the caret, the token is
+    /// dropped instead of redrawing text that is not ours.
     pub fn set_tone_style(&mut self, style: ToneStyle) -> Outcome {
+        let previous = self.engine.text();
         let action = self.engine.set_tone_style(style);
+        self.redraw(action, &previous)
+    }
+
+    /// Change the Unicode form of the composed text.
+    ///
+    /// The redraw replaces the open word, because the number of characters
+    /// changes with the form, so it is guarded like any other deletion.
+    pub fn set_unicode_form(&mut self, form: UnicodeForm) -> Outcome {
+        let previous = self.engine.text();
+        let action = self.engine.set_unicode_form(form);
+        self.redraw(action, &previous)
+    }
+
+    /// Turns an engine action into an outcome, guarding the deletion.
+    ///
+    /// `previous` is the text the engine showed before the change: the text
+    /// that the action replaces.
+    fn redraw(&mut self, action: Action, previous: &str) -> Outcome {
         match action {
             Action::PassThrough => Outcome::idle(Status::Ok),
             Action::Replace { before, text } => {
+                if before > 0 && !self.surrounding_ends_with(previous) {
+                    return self.abandon();
+                }
                 if self.is_preedit() {
                     Outcome {
                         consumed: true,
@@ -338,6 +415,7 @@ impl Session {
                         status: Status::Ok,
                     }
                 } else {
+                    self.apply_write(before, &text);
                     Outcome {
                         consumed: true,
                         effects: vec![Effect::Replace { before, text }],
@@ -419,6 +497,7 @@ impl Session {
                         if before > 0 && !self.surrounding_ends_with(&previous) {
                             return self.abandon();
                         }
+                        self.apply_write(before, &text);
                         Outcome {
                             consumed: true,
                             effects: vec![Effect::Replace { before, text }],
@@ -431,14 +510,22 @@ impl Session {
     }
 
     /// Abandon the composition and restore the literal keys.
+    ///
+    /// The escape deletes the rendered word, so it is guarded like any other
+    /// deletion: if the host rewrote the text around the caret, the token is
+    /// dropped instead of deleting text that is not ours.
     pub fn escape(&mut self) -> Outcome {
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
+        let previous = self.engine.text();
         let action = self.engine.escape();
         match action {
             Action::PassThrough => Outcome::idle(Status::Ok),
             Action::Replace { before, text } => {
+                if before > 0 && !self.surrounding_ends_with(&previous) {
+                    return self.abandon();
+                }
                 if self.is_preedit() {
                     Outcome {
                         consumed: true,
@@ -446,6 +533,7 @@ impl Session {
                         status: Status::Ok,
                     }
                 } else {
+                    self.apply_write(before, &text);
                     Outcome {
                         consumed: true,
                         effects: vec![Effect::Replace { before, text }],
@@ -485,7 +573,7 @@ impl Session {
                 Outcome::idle(Status::Ok)
             }
             SessionEvent::SurroundingText(text) => {
-                self.surrounding = text;
+                self.surrounding = text.map(|text| self.normalize(&text));
                 Outcome::idle(Status::Ok)
             }
             SessionEvent::AppTextChanged => {
@@ -537,6 +625,7 @@ impl Session {
                 if before > 0 && !self.surrounding_ends_with(&previous) {
                     return self.abandon();
                 }
+                self.apply_write(before, &text);
                 Outcome {
                     consumed: true,
                     effects: vec![Effect::Replace { before, text }],
@@ -586,6 +675,31 @@ impl Session {
         }
     }
 
+    /// Rewrites host text into the Unicode form the engine produces.
+    ///
+    /// The safety check compares the host's text with the engine's output, so
+    /// both must use the same form (`docs/planning/09-spec-charset.md` §2).
+    fn normalize(&self, text: &str) -> String {
+        match self.engine.options().unicode {
+            UnicodeForm::Nfc => to_nfc(text),
+            UnicodeForm::Nfd => to_nfd(text),
+        }
+    }
+
+    /// Records an inline edit in the session's model of the document.
+    ///
+    /// The edit deletes `before` characters at the caret and inserts `text`,
+    /// so the model keeps the text before them and gains the new text.
+    fn apply_write(&mut self, before: usize, text: &str) {
+        let Some(document) = self.surrounding.as_mut() else {
+            return;
+        };
+        let keep = document.chars().count().saturating_sub(before);
+        let mut updated: String = document.chars().take(keep).collect();
+        updated.push_str(text);
+        *document = updated;
+    }
+
     /// Drop the token because the host changed the text around the caret.
     fn abandon(&mut self) -> Outcome {
         self.engine.reset();
@@ -593,11 +707,14 @@ impl Session {
         Outcome::idle(Status::SurroundingMismatch)
     }
 
-    /// True when the text around the caret still ends with what the engine
-    /// wrote.
+    /// True when the text at the caret still ends with what the engine wrote.
+    ///
+    /// The check is made against the session's model of the document, which
+    /// holds the host's last report updated with the session's own edits, so
+    /// it describes the text the session is about to replace.
     ///
     /// When the host does not report the surrounding text, nothing is checked:
-    /// the session trusts the host.
+    /// the session trusts the host and the engine only deletes what it wrote.
     fn surrounding_ends_with(&self, previous: &str) -> bool {
         match &self.surrounding {
             None => true,
@@ -619,6 +736,9 @@ impl Session {
     /// Put the preedit string into the document.
     fn commit_preedit(&mut self, text: String) -> Vec<Effect> {
         self.engine.reset();
+        // The document changed in a way the session does not track, so the
+        // model of the text at the caret is dropped.
+        self.surrounding = None;
         if text.is_empty() {
             Vec::new()
         } else {
@@ -630,6 +750,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::{AppPolicy, Capabilities, Effect, Options, Outcome, Session, SessionEvent, Status};
+    use drakey_core::UnicodeForm;
 
     fn session() -> Session {
         Session::new(Options::default())
@@ -759,6 +880,164 @@ mod tests {
         let outcome = session.key('s');
         assert!(outcome.consumed);
         assert_eq!(outcome.status, Status::Ok);
+    }
+
+    #[test]
+    fn the_session_tracks_its_own_writes() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: false,
+            surrounding_text: true,
+        });
+        session.event(SessionEvent::SurroundingText(Some("hello".to_string())));
+        session.key('v');
+        session.key('i');
+        session.key('e');
+        session.key('e');
+        // The tone key replaces the two `e`s. The host did not report the
+        // text again, but the session knows what it wrote, so the word is not
+        // abandoned.
+        let outcome = session.key('j');
+        assert!(outcome.consumed);
+        assert_eq!(outcome.status, Status::Ok);
+        assert_eq!(session.snapshot().text, "việ");
+    }
+
+    #[test]
+    fn the_surrounding_text_is_compared_in_the_same_unicode_form() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: false,
+            surrounding_text: true,
+        });
+        session.event(SessionEvent::SurroundingText(Some("x".to_string())));
+        session.key('a');
+        session.key('s');
+        // The host reports the text decomposed.
+        session.event(SessionEvent::SurroundingText(Some("xa\u{0301}".to_string())));
+        let outcome = session.key('f');
+        assert!(outcome.consumed, "the decomposed text must be recognised");
+        assert_eq!(outcome.status, Status::Ok);
+    }
+
+    #[test]
+    fn changing_the_mode_drops_the_open_word() {
+        let mut session = session();
+        session.key('v');
+        session.key('i');
+        assert_eq!(session.snapshot().raw_keys, "vi");
+        // The host cannot delete any more, so the session composes in a
+        // preedit window. The inline text is already in the document, so the
+        // word is dropped instead of being written twice.
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        assert!(session.snapshot().raw_keys.is_empty());
+        let outcome = session.key('e');
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Preedit {
+                text: "e".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn escape_restores_the_keys_when_the_text_still_matches() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: false,
+            surrounding_text: true,
+        });
+        session.event(SessionEvent::SurroundingText(Some("hello".to_string())));
+        session.key('v');
+        session.key('i');
+        let outcome = session.escape();
+        assert!(outcome.consumed);
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Replace {
+                before: 2,
+                text: "vi".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn escape_does_not_delete_text_the_host_rewrote() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: false,
+            surrounding_text: true,
+        });
+        session.event(SessionEvent::SurroundingText(Some("hello".to_string())));
+        session.key('v');
+        // The host rewrote the text around the caret.
+        session.event(SessionEvent::SurroundingText(Some("HELLO".to_string())));
+        let outcome = session.escape();
+        assert!(!outcome.consumed);
+        assert_eq!(outcome.status, Status::SurroundingMismatch);
+        assert!(session.snapshot().raw_keys.is_empty());
+    }
+
+    #[test]
+    fn changing_the_tone_style_is_guarded_like_a_write() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: false,
+            surrounding_text: true,
+        });
+        session.event(SessionEvent::SurroundingText(Some("x".to_string())));
+        session.key('h');
+        session.key('o');
+        session.key('a');
+        session.key('f');
+        let outcome = session.set_tone_style(drakey_core::ToneStyle::New);
+        assert!(outcome.consumed);
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Replace {
+                before: 2,
+                text: "oà".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn the_unicode_form_can_change_mid_word() {
+        let mut session = session();
+        for ch in "vieej".chars() {
+            session.key(ch);
+        }
+        let outcome = session.set_unicode_form(UnicodeForm::Nfd);
+        assert!(outcome.consumed);
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Replace {
+                before: 1,
+                text: "et\u{0323}".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn an_application_can_be_added_to_the_policy() {
+        let mut policy = AppPolicy::default();
+        policy.add_app("  Editor  ", Some("rewrites the text"));
+        policy.add_app("editor", None);
+        assert_eq!(policy.entries().len(), 1);
+        assert!(policy.requires_preedit("EDITOR"));
+        assert_eq!(
+            policy.entries().first().and_then(|entry| entry.reason.clone()),
+            None
+        );
     }
 
     #[test]

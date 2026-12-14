@@ -13,6 +13,7 @@
 use crate::method::{self, Method, Outcome};
 use crate::spec::{self, MethodSpec};
 use crate::syllable::{ToneStyle, Word};
+use crate::unicode::UnicodeForm;
 
 /// Default limit on the number of raw keys in one token.
 ///
@@ -34,6 +35,11 @@ pub struct Options {
     /// When the limit is reached the token is committed and the next key
     /// starts a new one, so no key is ever lost.
     pub max_token_chars: usize,
+    /// The Unicode form of the composed text.
+    ///
+    /// NFC (precomposed) is the default; NFD writes the base letter and the
+    /// combining marks separately for the tools that expect it.
+    pub unicode: UnicodeForm,
 }
 
 impl Default for Options {
@@ -43,6 +49,7 @@ impl Default for Options {
             tone_style: ToneStyle::Old,
             enabled: true,
             max_token_chars: DEFAULT_MAX_TOKEN_CHARS,
+            unicode: UnicodeForm::Nfc,
         }
     }
 }
@@ -183,6 +190,16 @@ impl Engine {
         self.emit()
     }
 
+    /// Change the Unicode form of the composed text, re-rendering the pending
+    /// word now.
+    ///
+    /// The redraw replaces the whole word, because the number of characters
+    /// changes with the form.
+    pub fn set_unicode_form(&mut self, form: UnicodeForm) -> Action {
+        self.options.unicode = form;
+        self.emit()
+    }
+
     /// Enable or disable transformation without losing configuration.
     pub fn set_enabled(&mut self, enabled: bool) {
         self.options.enabled = enabled;
@@ -204,6 +221,16 @@ impl Engine {
     #[must_use]
     pub fn text(&self) -> String {
         self.shown.clone()
+    }
+
+    /// Current rendering of the pending word, borrowed.
+    ///
+    /// The same text as [`Engine::text`], without the copy. Adapters that
+    /// only look at the word (to draw it, to compare it) should use this
+    /// one: the copy shows up in the per-keystroke cost.
+    #[must_use]
+    pub fn shown(&self) -> &str {
+        &self.shown
     }
 
     /// Offer a printable key to the engine.
@@ -366,7 +393,9 @@ impl Engine {
     /// one: keep the common prefix, replace the rest. Fewer edits mean less
     /// redraw and fewer undo entries in the host application.
     fn emit(&mut self) -> Action {
-        let text = self.word.render(self.options.tone_style);
+        let text = self
+            .word
+            .render_form(self.options.tone_style, self.options.unicode);
         let prefix = common_prefix_chars(&self.shown, &text);
         let before = self.shown.chars().count().saturating_sub(prefix);
         let insert: String = text.chars().skip(prefix).collect();
@@ -402,6 +431,7 @@ mod tests {
     use super::{Action, Engine, Options};
     use crate::method::Method;
     use crate::syllable::ToneStyle;
+    use crate::unicode::UnicodeForm;
 
     fn engine(method: Method) -> Engine {
         Engine::new(Options {
@@ -574,6 +604,32 @@ mod tests {
                 text: "òa".to_string(),
             }
         );
+    }
+
+    #[test]
+    fn the_unicode_form_can_be_changed_mid_word() {
+        let mut e = engine(Method::Telex);
+        assert_eq!(type_keys(&mut e, "vieejt"), "việt");
+        // The form changes the number of characters, so the whole tail of the
+        // word is replaced.
+        assert_eq!(
+            e.set_unicode_form(UnicodeForm::Nfd),
+            Action::Replace {
+                before: 2,
+                text: "et\u{0323}t".to_string(),
+            }
+        );
+        assert_eq!(e.text(), "viet\u{0323}t");
+    }
+
+    #[test]
+    fn the_engine_can_write_nfd_from_the_start() {
+        let mut e = Engine::new(Options {
+            method: Method::Telex,
+            unicode: UnicodeForm::Nfd,
+            ..Options::default()
+        });
+        assert_eq!(type_keys(&mut e, "vieejt"), "viet\u{0323}t");
     }
 
     #[test]

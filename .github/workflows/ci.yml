@@ -91,6 +91,7 @@ jobs:
           run_check cli-app-policy cargo run --quiet -p drakey-cli -- apps data/apps/preedit.toml
           run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
+          run_check cli-nfd cargo run --quiet -p drakey-cli -- type --nfd vieejt
           run_check cli-version cargo run --quiet -p drakey-cli -- --version
           run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q "\"p99_us\":"'
           if [ "$RUNNER_OS" = "Linux" ]; then

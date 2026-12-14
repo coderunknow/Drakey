@@ -1,0 +1,284 @@
+//! Unicode output forms for Vietnamese text.
+//!
+//! Vietnamese has a precomposed character for every letter, shape and tone
+//! combination, so the engine produces NFC by default
+//! (`docs/planning/09-spec-charset.md` §2). Two things make the form
+//! explicit:
+//!
+//! * some legacy tools want NFD (base letter plus combining marks), so the
+//!   engine can be asked for it;
+//! * a host that reports the text around the caret may use either form, so
+//!   the safety check of the session compares texts of the same form.
+//!
+//! The conversion covers the Vietnamese repertoire only: the letters of
+//! [`crate::letter`] and the combining marks that build them. Every other
+//! character is passed through unchanged, so a conversion never loses or
+//! invents text.
+
+use crate::letter::{compose, decompose, Letter, Shape};
+use crate::tone::Tone;
+
+/// Combining mark of the circumflex shape (U+0302).
+const CIRCUMFLEX: char = '\u{0302}';
+/// Combining mark of the breve shape (U+0306).
+const BREVE: char = '\u{0306}';
+/// Combining mark of the horn shape (U+031B).
+const HORN: char = '\u{031B}';
+/// Combining mark of the stroke shape (U+0335).
+const STROKE: char = '\u{0335}';
+
+/// The Unicode form of the text the engine produces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UnicodeForm {
+    /// Precomposed characters: `việt`.
+    #[default]
+    Nfc,
+    /// Base letter plus combining marks: `v`, `i`, `e`+U+0302+U+0323, `t`.
+    Nfd,
+}
+
+impl UnicodeForm {
+    /// The short name of the form, for the CLI and diagnostics.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            UnicodeForm::Nfc => "nfc",
+            UnicodeForm::Nfd => "nfd",
+        }
+    }
+
+    /// Parses a form name (`nfc`, `nfd`).
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "nfc" | "unicode_nfc" => Some(UnicodeForm::Nfc),
+            "nfd" | "unicode_nfd" => Some(UnicodeForm::Nfd),
+            _ => None,
+        }
+    }
+}
+
+/// A combining mark that takes part in a Vietnamese letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    /// The shape of the letter (`ă`, `â`, `ê`, `ô`, `ơ`, `ư`, `đ`).
+    Shape(Shape),
+    /// The tone of the syllable.
+    Tone(Tone),
+}
+
+/// The combining mark of a shape.
+fn shape_mark(shape: Shape) -> Option<char> {
+    match shape {
+        Shape::Plain => None,
+        Shape::Breve => Some(BREVE),
+        Shape::Circumflex => Some(CIRCUMFLEX),
+        Shape::Horn => Some(HORN),
+        Shape::Stroke => Some(STROKE),
+    }
+}
+
+/// The mark a combining character stands for.
+fn mark(ch: char) -> Option<Mark> {
+    match ch {
+        CIRCUMFLEX => Some(Mark::Shape(Shape::Circumflex)),
+        BREVE => Some(Mark::Shape(Shape::Breve)),
+        HORN => Some(Mark::Shape(Shape::Horn)),
+        STROKE => Some(Mark::Shape(Shape::Stroke)),
+        '\u{0300}' => Some(Mark::Tone(Tone::Grave)),
+        '\u{0301}' => Some(Mark::Tone(Tone::Acute)),
+        '\u{0303}' => Some(Mark::Tone(Tone::Tilde)),
+        '\u{0309}' => Some(Mark::Tone(Tone::Hook)),
+        '\u{0323}' => Some(Mark::Tone(Tone::Dot)),
+        _ => None,
+    }
+}
+
+/// The parts of a precomposed Vietnamese character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Parts {
+    /// The base letter, lowercase.
+    base: char,
+    /// The shape of the letter.
+    shape: Shape,
+    /// The tone of the syllable.
+    tone: Tone,
+    /// True when the character was uppercase.
+    upper: bool,
+}
+
+/// Splits a precomposed character into base letter, shape and tone.
+///
+/// Returns `None` for every character that is not a precomposed Vietnamese
+/// character, including `Đ`: the uppercase stroke letter has no canonical
+/// decomposition, so it is left alone.
+fn split(ch: char) -> Option<Parts> {
+    let mut lowercase = ch.to_lowercase();
+    let lower = lowercase.next()?;
+    if lowercase.next().is_some() {
+        // A lowercase mapping with more than one character is not ours.
+        return None;
+    }
+    let upper = ch.is_uppercase();
+    if upper {
+        let mut uppercase = lower.to_uppercase();
+        let round_trip = uppercase.next()?;
+        if uppercase.next().is_some() || round_trip != ch {
+            return None;
+        }
+    }
+    let (base, shape, tone) = decompose(lower)?;
+    if upper && shape == Shape::Stroke {
+        return None;
+    }
+    Some(Parts {
+        base,
+        shape,
+        tone,
+        upper,
+    })
+}
+
+/// Rewrites the text in NFD: base letter plus combining marks.
+///
+/// Characters outside the Vietnamese repertoire are passed through unchanged,
+/// so the conversion never loses text.
+#[must_use]
+pub fn to_nfd(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        let Some(parts) = split(ch) else {
+            out.push(ch);
+            continue;
+        };
+        let base = if parts.upper {
+            parts.base.to_ascii_uppercase()
+        } else {
+            parts.base
+        };
+        out.push(base);
+        if let Some(mark) = shape_mark(parts.shape) {
+            out.push(mark);
+        }
+        out.push_str(parts.tone.combining());
+    }
+    out
+}
+
+/// Rewrites the text in NFC: precomposed characters.
+///
+/// Base letters followed by combining marks are composed when the
+/// combination exists in Vietnamese; everything else is passed through
+/// unchanged, so no text is lost.
+#[must_use]
+pub fn to_nfc(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0usize;
+    while index < chars.len() {
+        let Some(ch) = chars.get(index).copied() else {
+            break;
+        };
+        let mut shape = Shape::Plain;
+        let mut tone = Tone::None;
+        let mut cursor = index + 1;
+        while let Some(next) = chars.get(cursor) {
+            match mark(*next) {
+                Some(Mark::Shape(found)) if shape == Shape::Plain => {
+                    shape = found;
+                    cursor += 1;
+                }
+                Some(Mark::Tone(found)) if tone == Tone::None => {
+                    tone = found;
+                    cursor += 1;
+                }
+                _ => break,
+            }
+        }
+        if cursor > index + 1 {
+            if let Some(composed) = compose_letter(ch, shape, tone) {
+                out.push_str(&composed);
+                index = cursor;
+                continue;
+            }
+        }
+        out.push(ch);
+        index += 1;
+    }
+    out
+}
+
+/// Composes a base letter and its marks into one character.
+fn compose_letter(ch: char, shape: Shape, tone: Tone) -> Option<String> {
+    let upper = ch.is_uppercase();
+    let letter = Letter {
+        base: ch.to_ascii_lowercase(),
+        shape,
+        upper,
+    };
+    let composed = compose(letter, tone)?;
+    if upper {
+        Some(composed.to_uppercase().collect())
+    } else {
+        Some(composed.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{to_nfc, to_nfd, UnicodeForm};
+
+    #[test]
+    fn the_forms_have_names() {
+        assert_eq!(UnicodeForm::default().name(), "nfc");
+        assert_eq!(UnicodeForm::Nfd.name(), "nfd");
+        assert_eq!(UnicodeForm::parse("NFD"), Some(UnicodeForm::Nfd));
+        assert_eq!(UnicodeForm::parse("nope"), None);
+    }
+
+    #[test]
+    fn nfd_splits_the_letters() {
+        assert_eq!(to_nfd("việt"), "viet\u{0323}t");
+        assert_eq!(to_nfd("ă"), "a\u{0306}");
+        assert_eq!(to_nfd("ư"), "u\u{031B}");
+        assert_eq!(to_nfd("đ"), "d\u{0335}");
+        assert_eq!(to_nfd("Đ"), "Đ");
+    }
+
+    #[test]
+    fn nfd_keeps_the_case() {
+        assert_eq!(to_nfd("Việt"), "Viet\u{0323}t");
+        assert_eq!(to_nfd("Ê"), "E\u{0302}");
+    }
+
+    #[test]
+    fn nfc_composes_the_letters() {
+        assert_eq!(to_nfc("viet\u{0323}t"), "việt");
+        assert_eq!(to_nfc("a\u{0306}"), "ă");
+        assert_eq!(to_nfc("u\u{031B}"), "ư");
+        assert_eq!(to_nfc("d\u{0335}"), "đ");
+    }
+
+    #[test]
+    fn the_conversion_round_trips() {
+        for text in ["việt", "Tiếng", "Đường", "ơ ư ă â", "đ Đ"] {
+            assert_eq!(to_nfc(&to_nfd(text)), text, "round trip of {text}");
+        }
+    }
+
+    #[test]
+    fn the_conversion_is_idempotent() {
+        for text in ["việt", "Tiếng", "Đường"] {
+            assert_eq!(to_nfd(&to_nfd(text)), to_nfd(text));
+            assert_eq!(to_nfc(&to_nfc(text)), to_nfc(text));
+        }
+    }
+
+    #[test]
+    fn other_text_is_untouched() {
+        assert_eq!(to_nfd("hello"), "hello");
+        assert_eq!(to_nfc("hello"), "hello");
+        assert_eq!(to_nfd("emoji ✨"), "emoji ✨");
+        assert_eq!(to_nfc("emoji ✨"), "emoji ✨");
+    }
+}

@@ -1,7 +1,7 @@
 //! The session drives a host: the effects it returns are applied to a text
 //! buffer, exactly as an adapter would do.
 
-use drakey_core::{Method, Options};
+use drakey_core::{Method, Options, UnicodeForm};
 use drakey_session::{Capabilities, Effect, InlineEdit, Session, SessionEvent, Status};
 
 /// A minimal host: it keeps a buffer and applies the effects of a session.
@@ -148,6 +148,42 @@ fn a_secure_field_never_composes() {
         assert!(!host.key(&mut session, ch));
     }
     assert_eq!(host.text(), "vieejt");
+}
+
+#[test]
+fn a_host_that_reports_once_keeps_the_session_composing() {
+    let mut session = session(
+        Capabilities {
+            delete_before: true,
+            preedit: false,
+            surrounding_text: true,
+        },
+        InlineEdit::Auto,
+    );
+    let mut host = Host::new();
+    // The host reports the text once, before the word starts. The session
+    // knows what it wrote, so it does not need a report per key.
+    session.event(SessionEvent::SurroundingText(Some(String::new())));
+    for ch in "vieejt".chars() {
+        assert!(host.key(&mut session, ch));
+    }
+    assert_eq!(host.text(), "việt");
+}
+
+#[test]
+fn the_session_can_write_decomposed_text() {
+    let mut session = Session::new(Options {
+        method: Method::Telex,
+        unicode: UnicodeForm::Nfd,
+        ..Options::default()
+    });
+    session.set_capabilities(INLINE);
+    let mut host = Host::new();
+    for ch in "vieejt".chars() {
+        host.key(&mut session, ch);
+    }
+    // `việt` written with the tone mark after the base letter.
+    assert_eq!(host.text(), "viet\u{0323}t");
 }
 
 #[test]

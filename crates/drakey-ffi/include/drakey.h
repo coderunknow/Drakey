@@ -46,6 +46,18 @@ enum {
   DRAKEY_INLINE_NEVER = 2
 };
 
+/* Unicode form of the composed text. */
+enum { DRAKEY_UNICODE_NFC = 0, DRAKEY_UNICODE_NFD = 1 };
+
+/* Why the session did what it did. */
+enum {
+  DRAKEY_SESSION_OK = 0,
+  DRAKEY_SESSION_SECURE = 1,
+  DRAKEY_SESSION_SURROUNDING_MISMATCH = 2,
+  DRAKEY_SESSION_UNSUPPORTED = 3,
+  DRAKEY_SESSION_ERROR = 4
+};
+
 uint32_t drakey_abi_version(void);
 DrakeyEngine *drakey_engine_new(uint32_t method, uint32_t tone_style);
 void drakey_engine_free(DrakeyEngine *engine);
@@ -55,6 +67,8 @@ int32_t drakey_engine_escape(DrakeyEngine *engine);
 void drakey_engine_reset(DrakeyEngine *engine);
 /* Switch tone placement (DRAKEY_STYLE_OLD/NEW) and redraw the open word. */
 int32_t drakey_engine_set_tone_style(DrakeyEngine *engine, uint32_t tone_style);
+/* Switch the Unicode form (DRAKEY_UNICODE_NFC/NFD) and redraw the open word. */
+int32_t drakey_engine_set_unicode_form(DrakeyEngine *engine, uint32_t form);
 uint32_t drakey_engine_before(const DrakeyEngine *engine);
 /* Replacement text: insert after deleting `before` code points (a delta). */
 const char *drakey_engine_text(const DrakeyEngine *engine);
@@ -84,6 +98,15 @@ void drakey_session_surrounding_text(DrakeySession *session, const char *text);
 void drakey_session_app_text_changed(DrakeySession *session);
 void drakey_session_focus_in(DrakeySession *session, const char *app);
 void drakey_session_focus_out(DrakeySession *session);
+/* Load the application policy (the preedit list) from TOML text: 0 when it
+ * was loaded, 1 when it was rejected. */
+int32_t drakey_session_set_app_policy(DrakeySession *session, const char *policy);
+/* Switch the Unicode form and redraw the open word. */
+int32_t drakey_session_set_unicode_form(DrakeySession *session, uint32_t form);
+/* Why the session did what it did (DRAKEY_SESSION_*). */
+uint32_t drakey_session_status(const DrakeySession *session);
+/* The message of the last failed call ("" when there was none). */
+const char *drakey_session_error(const DrakeySession *session);
 /* 1 when the key was consumed, 0 when the host must pass it on. */
 uint32_t drakey_session_consumed(const DrakeySession *session);
 /* Characters to delete before the caret (0 unless the effect is a replace). */

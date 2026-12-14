@@ -15,8 +15,10 @@ use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
-use drakey_core::{Action, Engine, Method, Options, ToneStyle};
-use drakey_session::{Capabilities, Effect, InlineEdit, Outcome, Session, SessionEvent};
+use drakey_core::{Action, Engine, Method, Options, ToneStyle, UnicodeForm};
+use drakey_session::{
+    AppPolicy, Capabilities, Effect, InlineEdit, Outcome, Session, SessionEvent, Status,
+};
 
 /// ABI major version.
 pub const ABI_VERSION: u32 = 1;
@@ -39,6 +41,14 @@ pub mod tone_style_id {
     pub const OLD: u32 = 0;
     /// New style (`hoà`).
     pub const NEW: u32 = 1;
+}
+
+/// Unicode form values used by [`drakey_engine_set_unicode_form`].
+pub mod unicode_form_id {
+    /// Precomposed characters (`việt`).
+    pub const NFC: u32 = 0;
+    /// Base letters plus combining marks (`viet` + U+0323).
+    pub const NFD: u32 = 1;
 }
 
 /// Result kinds returned by the engine entry points.
@@ -246,6 +256,34 @@ pub unsafe extern "C" fn drakey_engine_set_tone_style(
     }
 }
 
+/// Changes the Unicode form of the composed text and redraws the open word.
+///
+/// Returns the action kind: `DRAKEY_REPLACE` when the open word changed,
+/// `DRAKEY_PASS_THROUGH` when there is nothing to redraw.
+///
+/// # Safety
+/// `engine` must be null or a live pointer from [`drakey_engine_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_engine_set_unicode_form(
+    engine: *mut DrakeyEngine,
+    form: u32,
+) -> i32 {
+    if engine.is_null() {
+        return action_kind::PASS_THROUGH;
+    }
+    // SAFETY: non-null and, by contract, a live engine handle.
+    let handle = unsafe { &mut *engine };
+    let form = if form == unicode_form_id::NFD {
+        UnicodeForm::Nfd
+    } else {
+        UnicodeForm::Nfc
+    };
+    match catch_unwind(AssertUnwindSafe(|| handle.inner.set_unicode_form(form))) {
+        Ok(action) => handle.record(action),
+        Err(_) => handle.fail_closed(),
+    }
+}
+
 /// Number of characters to delete before the caret (0 when pass-through).
 ///
 /// # Safety
@@ -316,6 +354,20 @@ pub mod session_effect {
     pub const COMMIT_PREEDIT: i32 = 3;
 }
 
+/// Status values returned by [`drakey_session_status`].
+pub mod session_status {
+    /// Everything is fine.
+    pub const OK: u32 = 0;
+    /// The field is secure: nothing is composed.
+    pub const SECURE: u32 = 1;
+    /// The host changed the text around the caret; the token was abandoned.
+    pub const SURROUNDING_MISMATCH: u32 = 2;
+    /// The host cannot do what the policy asks for.
+    pub const UNSUPPORTED: u32 = 3;
+    /// The session failed and was reset; the host must not trust its state.
+    pub const ERROR: u32 = 4;
+}
+
 /// Inline-edit policy values used by [`drakey_session_set_inline_edit`].
 pub mod inline_edit_id {
     /// Inline when the host allows it and the application is not on the
@@ -338,6 +390,20 @@ pub struct DrakeySession {
     consumed: bool,
     text: CString,
     preview: CString,
+    /// Why the session did what it did.
+    status: u32,
+    /// The message of the last failed call, empty when there was none.
+    error: CString,
+}
+
+/// The ABI code of a session status.
+fn status_code(status: Status) -> u32 {
+    match status {
+        Status::Ok => session_status::OK,
+        Status::Secure => session_status::SECURE,
+        Status::SurroundingMismatch => session_status::SURROUNDING_MISMATCH,
+        Status::Unsupported => session_status::UNSUPPORTED,
+    }
 }
 
 impl DrakeySession {
@@ -347,6 +413,7 @@ impl DrakeySession {
     /// the first effect it sees.
     fn record(&mut self, outcome: Outcome) -> i32 {
         self.consumed = outcome.consumed;
+        self.status = status_code(outcome.status);
         self.before = 0;
         self.text = CString::default();
         self.kind = session_effect::PASS_THROUGH;
@@ -376,6 +443,7 @@ impl DrakeySession {
         self.inner.reset();
         self.consumed = false;
         self.kind = session_effect::PASS_THROUGH;
+        self.status = session_status::ERROR;
         self.before = 0;
         self.text = CString::default();
         self.preview = CString::default();
@@ -409,6 +477,8 @@ pub extern "C" fn drakey_session_new(method: u32, tone_style: u32) -> *mut Drake
             consumed: false,
             text: CString::default(),
             preview: CString::default(),
+            status: session_status::OK,
+            error: CString::default(),
         }))
     });
     created.unwrap_or(ptr::null_mut())
@@ -501,6 +571,7 @@ pub unsafe extern "C" fn drakey_session_reset(session: *mut DrakeySession) {
     handle.before = 0;
     handle.text = CString::default();
     handle.preview = CString::default();
+    handle.status = session_status::OK;
 }
 
 /// Tells the session what the host can do.
@@ -647,6 +718,99 @@ pub unsafe extern "C" fn drakey_session_focus_out(session: *mut DrakeySession) {
     let handle = unsafe { &mut *session };
     let outcome = handle.inner.event(SessionEvent::FocusOut);
     handle.record(outcome);
+}
+
+/// Loads the application policy (the preedit list) from TOML text.
+///
+/// Returns 0 when the policy was loaded and 1 when it was rejected; the
+/// message is then available through [`drakey_session_error`].
+///
+/// # Safety
+/// `session` must be null or a live pointer from [`drakey_session_new`];
+/// `policy` must be null or a NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn drakey_session_set_app_policy(
+    session: *mut DrakeySession,
+    policy: *const c_char,
+) -> i32 {
+    if session.is_null() {
+        return 1;
+    }
+    // SAFETY: non-null and, by contract, a live session handle.
+    let handle = unsafe { &mut *session };
+    let text = if policy.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the caller promises a NUL-terminated string.
+        unsafe { CStr::from_ptr(policy) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    match AppPolicy::parse(&text) {
+        Ok(policy) => {
+            handle.inner.set_app_policy(policy);
+            handle.error = CString::default();
+            0
+        }
+        Err(error) => {
+            handle.error = to_cstring(error.message);
+            1
+        }
+    }
+}
+
+/// Changes the Unicode form of the composed text and redraws the open word.
+///
+/// Returns the effect kind, exactly like [`drakey_session_key`].
+///
+/// # Safety
+/// `session` must be null or a live pointer from [`drakey_session_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_session_set_unicode_form(
+    session: *mut DrakeySession,
+    form: u32,
+) -> i32 {
+    if session.is_null() {
+        return session_effect::PASS_THROUGH;
+    }
+    // SAFETY: non-null and, by contract, a live session handle.
+    let handle = unsafe { &mut *session };
+    let form = if form == unicode_form_id::NFD {
+        UnicodeForm::Nfd
+    } else {
+        UnicodeForm::Nfc
+    };
+    match catch_unwind(AssertUnwindSafe(|| handle.inner.set_unicode_form(form))) {
+        Ok(outcome) => handle.record(outcome),
+        Err(_) => handle.fail_closed(),
+    }
+}
+
+/// Why the session did what it did (see [`session_status`]).
+///
+/// # Safety
+/// `session` must be null or a live pointer from [`drakey_session_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_session_status(session: *const DrakeySession) -> u32 {
+    if session.is_null() {
+        return session_status::ERROR;
+    }
+    // SAFETY: non-null and, by contract, a live session handle.
+    unsafe { (*session).status }
+}
+
+/// The message of the last failed call, empty when there was none.
+///
+/// # Safety
+/// `session` must be null or a live pointer from [`drakey_session_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_session_error(session: *const DrakeySession) -> *const c_char {
+    if session.is_null() {
+        return ptr::null();
+    }
+    // SAFETY: non-null and, by contract, a live session handle; the CString
+    // lives inside the session and outlives this borrow.
+    unsafe { (*session).error.as_ptr() }
 }
 
 /// Whether the host must still pass the key on (0 = no, 1 = yes).
@@ -818,6 +982,116 @@ mod tests {
         unsafe { drakey_session_free(session) };
     }
 
+    /// The whole composed word of a session.
+    fn session_preview_of(session: *const DrakeySession) -> String {
+        // SAFETY: session created by `drakey_session_new` in this test.
+        let raw = unsafe { drakey_session_preview(session) };
+        assert!(!raw.is_null());
+        // SAFETY: the pointer is a NUL-terminated string owned by the session.
+        unsafe { CStr::from_ptr(raw) }
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    #[test]
+    fn a_session_reports_its_status() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        // SAFETY: live handle created above.
+        unsafe { drakey_session_secure_input(session, 1) };
+        // SAFETY: live handle created above.
+        let kind = unsafe { drakey_session_key(session, 'a' as u32) };
+        assert_eq!(kind, session_effect::PASS_THROUGH);
+        // SAFETY: the accessors only read the live handle.
+        assert_eq!(
+            unsafe { drakey_session_status(session) },
+            session_status::SECURE
+        );
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_reports_a_surrounding_mismatch() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        let text = CString::new("XY").unwrap();
+        // SAFETY: live handle created above.
+        unsafe {
+            drakey_session_set_capabilities(session, 1, 0, 1);
+            drakey_session_surrounding_text(session, text.as_ptr());
+            drakey_session_key(session, 'a' as u32);
+        }
+        // The host rewrote the text around the caret.
+        let rewritten = CString::new("ZZ").unwrap();
+        // SAFETY: live handle created above.
+        unsafe { drakey_session_surrounding_text(session, rewritten.as_ptr()) };
+        // SAFETY: live handle created above.
+        let kind = unsafe { drakey_session_key(session, 's' as u32) };
+        assert_eq!(kind, session_effect::PASS_THROUGH);
+        // SAFETY: the accessors only read the live handle.
+        assert_eq!(
+            unsafe { drakey_session_status(session) },
+            session_status::SURROUNDING_MISMATCH
+        );
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_loads_an_application_policy() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        let policy = CString::new("schema = 1\n\n[[app]]\nname = \"Editor\"\n").unwrap();
+        // SAFETY: live handle created above.
+        let code = unsafe { drakey_session_set_app_policy(session, policy.as_ptr()) };
+        assert_eq!(code, 0);
+        // The application on the list composes in a preedit window.
+        let app = CString::new("editor").unwrap();
+        // SAFETY: live handle created above.
+        unsafe {
+            drakey_session_set_capabilities(session, 1, 1, 0);
+            drakey_session_focus_in(session, app.as_ptr());
+        }
+        // SAFETY: live handle created above.
+        let kind = unsafe { drakey_session_key(session, 'a' as u32) };
+        assert_eq!(kind, session_effect::PREEDIT);
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_reports_a_rejected_policy() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        let policy = CString::new("schema = 99").unwrap();
+        // SAFETY: live handle created above.
+        let code = unsafe { drakey_session_set_app_policy(session, policy.as_ptr()) };
+        assert_eq!(code, 1);
+        // SAFETY: the accessors only read the live handle.
+        let raw = unsafe { drakey_session_error(session) };
+        assert!(!raw.is_null());
+        // SAFETY: the pointer is a NUL-terminated string owned by the session.
+        let message = unsafe { CStr::from_ptr(raw) }.to_string_lossy().into_owned();
+        assert!(message.contains("schema"), "message was {message:?}");
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_can_write_decomposed_text() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        for ch in "vieej".chars() {
+            // SAFETY: live handle created above.
+            unsafe { drakey_session_key(session, ch as u32) };
+        }
+        // SAFETY: live handle created above.
+        let kind = unsafe { drakey_session_set_unicode_form(session, unicode_form_id::NFD) };
+        assert_eq!(kind, session_effect::REPLACE);
+        // SAFETY: the accessors only read the live handle.
+        assert_eq!(session_text_of(session), "et\u{0323}");
+        // SAFETY: the accessors only read the live handle.
+        assert_eq!(session_preview_of(session), "viet\u{0323}");
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
     #[test]
     fn null_session_pointers_are_safe() {
         // SAFETY: explicitly passing null is part of the contract.
@@ -838,6 +1112,13 @@ mod tests {
             drakey_session_app_text_changed(ptr::null_mut());
             drakey_session_focus_in(ptr::null_mut(), ptr::null());
             drakey_session_focus_out(ptr::null_mut());
+            assert_eq!(drakey_session_set_app_policy(ptr::null_mut(), ptr::null()), 1);
+            assert_eq!(
+                drakey_session_set_unicode_form(ptr::null_mut(), unicode_form_id::NFC),
+                session_effect::PASS_THROUGH
+            );
+            assert_eq!(drakey_session_status(ptr::null()), session_status::ERROR);
+            assert!(drakey_session_error(ptr::null()).is_null());
         }
     }
 
@@ -851,6 +1132,10 @@ mod tests {
             assert!(drakey_engine_preview(ptr::null()).is_null());
             drakey_engine_free(ptr::null_mut());
             drakey_engine_reset(ptr::null_mut());
+            assert_eq!(
+                drakey_engine_set_unicode_form(ptr::null_mut(), unicode_form_id::NFC),
+                action_kind::PASS_THROUGH
+            );
         }
     }
 }
@@ -867,6 +1152,7 @@ mod header_tests {
         "drakey_engine_escape",
         "drakey_engine_reset",
         "drakey_engine_set_tone_style",
+        "drakey_engine_set_unicode_form",
         "drakey_engine_before",
         "drakey_engine_text",
         "drakey_engine_preview",
@@ -883,6 +1169,10 @@ mod header_tests {
         "drakey_session_app_text_changed",
         "drakey_session_focus_in",
         "drakey_session_focus_out",
+        "drakey_session_set_app_policy",
+        "drakey_session_set_unicode_form",
+        "drakey_session_status",
+        "drakey_session_error",
         "drakey_session_consumed",
         "drakey_session_before",
         "drakey_session_text",

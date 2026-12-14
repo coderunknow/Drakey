@@ -8,13 +8,13 @@ mod json;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use drakey_core::{Action, Engine, Method, Options, ToneStyle};
+use drakey_core::{Action, Engine, Method, Options, ToneStyle, UnicodeForm};
 
 const USAGE: &str = "\
 drakey — Vietnamese input engine tools
 
 USAGE:
-  drakey type [--method M] [--method-file F] [--tone-style S] [--json] <keys>
+  drakey type [--method M] [--method-file F] [--tone-style S] [--nfd] [--json] <keys>
   drakey check <transcript.tsv>...
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
@@ -26,6 +26,7 @@ USAGE:
 
 METHODS: telex, simple-telex, vni, viqr
 STYLES:  old, new
+FORMS:   nfc (default), nfd
 
 TSV format:    keys<TAB>expected        (one word per line, `#` comment)
 JSONL format:  {\"seq\":1,\"key\":{\"ch\":\"v\"},\"expect\":{...}}
@@ -87,6 +88,13 @@ fn set_style(options: &mut Options, value: &str) {
     }
 }
 
+fn set_unicode(options: &mut Options, value: &str) {
+    match UnicodeForm::parse(value) {
+        Some(form) => options.unicode = form,
+        None => eprintln!("warning: unknown Unicode form {value:?}, keeping default"),
+    }
+}
+
 fn parse_options(args: &[String]) -> (Options, Vec<String>) {
     let mut options = Options::default();
     let mut positional = Vec::new();
@@ -115,6 +123,20 @@ fn parse_options(args: &[String]) -> (Options, Vec<String>) {
                 }
                 None => index += 1,
             }
+        } else if let Some(value) = arg.strip_prefix("--unicode=") {
+            set_unicode(&mut options, value);
+            index += 1;
+        } else if arg == "--unicode" {
+            match args.get(index + 1) {
+                Some(value) => {
+                    set_unicode(&mut options, value);
+                    index += 2;
+                }
+                None => index += 1,
+            }
+        } else if arg == "--nfd" {
+            options.unicode = UnicodeForm::Nfd;
+            index += 1;
         } else {
             positional.push(arg.to_string());
             index += 1;
@@ -603,6 +625,16 @@ mod tests {
         assert!(line.contains("\"p99_us\":3.000"));
         assert!(line.contains("\"checksum\":42"));
         assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn the_unicode_form_is_an_option() {
+        let args: Vec<String> = ["--nfd", "vieejt"].iter().map(|s| (*s).to_string()).collect();
+        let (options, positional) = super::parse_options(&args);
+        assert_eq!(options.unicode, drakey_core::UnicodeForm::Nfd);
+        assert_eq!(positional, vec!["vieejt".to_string()]);
+        let mut engine = Engine::new(options);
+        assert_eq!(type_into(&mut engine, "vieejt"), "viet\u{0323}t");
     }
 
     #[test]

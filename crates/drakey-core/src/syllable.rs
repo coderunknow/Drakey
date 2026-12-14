@@ -7,6 +7,7 @@
 
 use crate::letter::{compose, decompose, Letter, Shape};
 use crate::tone::Tone;
+use crate::unicode::UnicodeForm;
 
 /// Conventions for where the tone mark is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -291,6 +292,20 @@ impl Word {
             }
         }
         out
+    }
+
+    /// The word as text in the given Unicode form.
+    ///
+    /// NFC is what the engine produces by default; NFD exists for the tools
+    /// that expect base letters plus combining marks
+    /// (`docs/planning/09-spec-charset.md` §2).
+    #[must_use]
+    pub fn render_form(&self, style: ToneStyle, form: UnicodeForm) -> String {
+        let text = self.render(style);
+        match form {
+            UnicodeForm::Nfc => text,
+            UnicodeForm::Nfd => crate::unicode::to_nfd(&text),
+        }
     }
 
     /// Build a word from precomposed Vietnamese text.
