@@ -1,0 +1,31 @@
+name: deny
+
+# Supply-chain gate: licences, advisories, banned crates and registry sources
+# (see deny.toml and docs/planning/06-rust-stack-and-licenses.md §4).
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      # No lockfile is committed yet; the resolver creates one from the manifests, so the
+      # check always sees the same graph that the build sees.
+      - name: resolve the dependency graph
+        run: cargo generate-lockfile
+      - name: check licences, advisories, bans and sources
+        run: cargo deny check
