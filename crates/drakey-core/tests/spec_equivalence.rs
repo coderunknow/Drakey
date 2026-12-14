@@ -91,8 +91,9 @@ fn every_rule_kind_is_used_by_a_builtin() {
             }
         }
     }
-    // Tone, Shape, HornPair, Stroke, Double, Clear, Untone, Insert, Append.
-    assert_eq!(seen.len(), 9, "a rule kind is unused: dead branch or gap");
+    // Tone, Shape, ShapeAuto, HornPair, Stroke, Double, Clear, Untone, Insert,
+    // Append.
+    assert_eq!(seen.len(), 10, "a rule kind is unused: dead branch or gap");
 }
 
 #[test]
