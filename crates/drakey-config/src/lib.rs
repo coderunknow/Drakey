@@ -767,7 +767,7 @@ mod tests {
 
     #[test]
     fn a_profile_naming_a_built_in_clears_the_method_id() {
-        let text = "schema = 1\nmethod = \"mine\"\n\n[[profile]]\nname = \"vni\"\nmethod = \"vni\"\n";
+        let text = "schema = 1\nmethod = \"mine\"\n[[profile]]\nname = \"vni\"\nmethod = \"vni\"\n";
         let config = Config::parse(text).expect("config");
         assert_eq!(config.method_id.as_deref(), Some("mine"));
         let applied = config.with_profile("vni").expect("profile");
@@ -780,7 +780,11 @@ mod tests {
         let loaded = Config::load("schema = 2\nmethod = \"vni\"\nnew_field = 1\n").expect("read");
         assert_eq!(loaded.config, Config::default());
         assert_eq!(loaded.warnings.len(), 1);
-        assert!(loaded.warnings[0].contains("schema version 2"), "{:?}", loaded.warnings);
+        assert!(
+            loaded.warnings.first().is_some_and(|w| w.contains("schema version 2")),
+            "{:?}",
+            loaded.warnings
+        );
     }
 
     #[test]

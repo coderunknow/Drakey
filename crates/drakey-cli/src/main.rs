@@ -25,7 +25,8 @@ USAGE:
   drakey config check <config.toml>...
   drakey config show <config.toml> [--profile P]
   drakey apps <policy.toml>
-  drakey methods [--config F]   (with a config: also the method files of its method_dir and of its methods directory)
+  drakey methods [--config F]   (with a config: also the method files of its method_dir
+                                 and of its methods directory)
   drakey diagnose [--config F]  (text-free report for a bug report: no typed text, no full paths)
   drakey --version | --help
 
@@ -1242,7 +1243,8 @@ mod tests {
             "schema = 1\nid = \"mine\"\n\n[[rule]]\nkey = \"z\"\nkind = \"remove_all\"\n",
         )
         .expect("write");
-        let config = drakey_config::Config::parse("schema = 1\nmethod = \"mine\"\n").expect("config");
+        let config =
+            drakey_config::Config::parse("schema = 1\nmethod = \"mine\"\n").expect("config");
         let config_path = root.join("drakey.toml");
         let found = method_file_for_id(config_path.to_str().expect("utf-8"), &config, "mine");
         let _ = std::fs::remove_dir_all(&root);
@@ -1251,7 +1253,8 @@ mod tests {
 
     #[test]
     fn a_method_id_with_no_file_is_an_error() {
-        let config = drakey_config::Config::parse("schema = 1\nmethod = \"nobody\"\n").expect("config");
+        let config =
+            drakey_config::Config::parse("schema = 1\nmethod = \"nobody\"\n").expect("config");
         let error = method_file_for_id("/nonexistent-drakey/drakey.toml", &config, "nobody");
         assert!(error.expect_err("no file").contains("nobody"));
     }

@@ -581,9 +581,9 @@ fn condition_of(
             Ok(Condition::ShapeAbsentFor(boolean(value, position, name)?))
         }
         "position" => {
-            let text = value
-                .as_str()
-                .ok_or_else(|| Error::new(format!("rule {position}: 'position' must be a string")))?;
+            let text = value.as_str().ok_or_else(|| {
+                Error::new(format!("rule {position}: 'position' must be a string"))
+            })?;
             let place = match text {
                 "start" => Position::Start,
                 "end" => Position::End,
@@ -636,7 +636,9 @@ fn condition_of(
                 return Ok(Condition::Not(Box::new(inner)));
             }
             let items = value.as_array().ok_or_else(|| {
-                Error::new(format!("rule {position}: {name:?} must be an array of tables"))
+                Error::new(format!(
+                    "rule {position}: {name:?} must be an array of tables"
+                ))
             })?;
             let mut list = Vec::new();
             for item in items {
@@ -652,7 +654,9 @@ fn condition_of(
                 Condition::Any(list)
             })
         }
-        other => Err(Error::new(format!("rule {position}: unknown condition {other:?}"))),
+        other => Err(Error::new(format!(
+            "rule {position}: unknown condition {other:?}"
+        ))),
     }
 }
 
@@ -699,7 +703,9 @@ fn strings(value: &Value, position: usize, name: &str) -> Result<Vec<String>, Er
 /// The value of a boolean condition.
 fn boolean(value: &Value, position: usize, name: &str) -> Result<bool, Error> {
     value.as_boolean().ok_or_else(|| {
-        Error::new(format!("rule {position}: the condition {name:?} must be a boolean"))
+        Error::new(format!(
+            "rule {position}: the condition {name:?} must be a boolean"
+        ))
     })
 }
 
@@ -1073,19 +1079,13 @@ when = { all = [ { has_vowel = true }, { not = { tone_present = true } } ] }
 
     #[test]
     fn a_rime_condition_reads_the_base_letters() {
-        let method = r#"
-schema = 1
-id = "x"
-
-[[rule]]
-key = "s"
-kind = "tone"
-tone = "acute"
-when = { rime_in = ["uo"] }
-"#;
-        assert_eq!(type_with(method, "bas"), "bas");
-        let shaped = type_with(method, "tuos");
-        assert!(shaped.contains('ó'), "{shaped}");
+        let method = |rime: &str| {
+            format!(
+                "schema = 1\nid = \"x\"\n\n[[rule]]\nkey = \"s\"\nkind = \"tone\"\ntone = \"acute\"\nwhen = {{ rime_in = [\"{rime}\"] }}\n"
+            )
+        };
+        assert_eq!(type_with(&method("an"), "bans"), "bán");
+        assert_eq!(type_with(&method("an"), "bas"), "bas");
     }
 
     #[test]
@@ -1122,7 +1122,11 @@ tone = "acute"
 when = { shape_absent_for = true }
 "#;
         let error = load(method).expect_err("error");
-        assert!(error.message.contains("shape_absent_for"), "{}", error.message);
+        assert!(
+            error.message.contains("shape_absent_for"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
