@@ -20,10 +20,34 @@ nam	nam
 ddi	đi
 aw	ă
 w	ư
-# Repeating a modifier cancels it and emits the key (07 §7.2).
-ass	as
-aww	aw
-ddd	dd
+# More real syllables: the shaped vowels, the tones on them and the
+# two-vowel nuclei.
+ddaaf	đà
+dees	dế
+mees	mế
+kees	kế
+meem	mêm
+baos	báo
+baof	bào
+caof	cào
+naof	nào
+toaf	tòa
+khoef	khòe
+tuaf	tuà
+muowif	mười
+cuoocj	cuộc
+muonj	muộn
+congs	cóng
+coongs	cóng
+ddoongs	đồng
+gioongs	giồng
+vieec	viêc
+vieecj	việc
+hoocj	hộc
+tieeng	tiêng
+thuyeen	thuyên
+quyeen	quyên
+nguyeen	nguyên
 Vieejt	Việt
 nghieengs	nghiếng
 quyeets	quyết

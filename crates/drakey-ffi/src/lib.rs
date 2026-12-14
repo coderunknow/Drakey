@@ -781,7 +781,11 @@ pub unsafe extern "C" fn drakey_session_clear_app_rules(session: *mut DrakeySess
     }
     // SAFETY: non-null and, by contract, a live session handle.
     let handle = unsafe { &mut *session };
-    handle.inner.clear_app_rules();
+    let outcome = catch_unwind(AssertUnwindSafe(|| handle.inner.clear_app_rules()));
+    if outcome.is_err() {
+        handle.status = session_status::ERROR;
+        handle.error = to_cstring("the rules could not be cleared".to_string());
+    }
 }
 
 /// Adds one per-application rule to the session.
@@ -860,9 +864,18 @@ pub unsafe extern "C" fn drakey_session_add_app_rule(
         preedit: preedit != 0,
         reason,
     };
-    handle.inner.add_app_rule(rule);
-    handle.error = CString::default();
-    1
+    match catch_unwind(AssertUnwindSafe(|| handle.inner.add_app_rule(rule))) {
+        Ok(()) => {
+            handle.error = CString::default();
+            1
+        }
+        Err(_) => {
+            // A panic must not leave the host with a half-applied rule.
+            handle.status = session_status::ERROR;
+            handle.error = to_cstring("the rule could not be added".to_string());
+            0
+        }
+    }
 }
 
 /// Changes the Unicode form of the composed text and redraws the open word.
