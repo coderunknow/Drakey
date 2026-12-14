@@ -268,6 +268,10 @@ impl<'a> Parser<'a> {
                     return Err(self.error("expected ']' to close the table header"));
                 }
                 self.finish_line()?;
+                // A header inside an array of tables belongs to the last
+                // element of that array: `[[a]]` followed by `[[a.b]]` means
+                // `b` inside the first element of `a`.
+                let path = expand_path(&path, &arrays);
                 if is_array {
                     let count = arrays.entry(path.clone()).or_insert(0);
                     let index = *count;
@@ -618,6 +622,29 @@ fn build_value(entries: &[Entry]) -> Value {
     }
 }
 
+/// Expands a header path with the indices of the arrays it is inside.
+///
+/// `[[a]]` followed by `[[a.b]]` gives the path `a[0].b[0]`: the `b` belongs
+/// to the last element of the array `a`. A header that is not inside an
+/// array keeps its path.
+fn expand_path(path: &[Segment], arrays: &BTreeMap<Vec<Segment>, usize>) -> Vec<Segment> {
+    let mut expanded: Vec<Segment> = Vec::new();
+    let last = path.len().saturating_sub(1);
+    for (index, segment) in path.iter().enumerate() {
+        expanded.push(segment.clone());
+        if index == last {
+            // The last key is the table or the array that is defined here,
+            // so it has no index of its own yet.
+            break;
+        }
+        let count = arrays.get(&expanded).copied().unwrap_or(0);
+        if let Some(position) = count.checked_sub(1) {
+            expanded.push(Segment::Index(position));
+        }
+    }
+    expanded
+}
+
 /// Builds a table from entries that share a prefix.
 fn build_table(entries: &[Entry]) -> BTreeMap<String, Value> {
     let mut table = BTreeMap::new();
@@ -708,6 +735,57 @@ mod tests {
             Some(&Value::String("telex".to_string()))
         );
         assert_eq!(document.get("repeat"), Some(&Value::Boolean(true)));
+    }
+
+    #[test]
+    fn reads_an_array_of_tables_inside_an_array_of_tables() {
+        // `[[profile.app]]` belongs to the last element of `profile`.
+        let document = parse(
+            "[[profile]]\nname = \"one\"\n\n[[profile.app]]\nname = \"Editor\"\n\n[[profile]]\nname = \"two\"\n\n[[profile.app]]\nname = \"Terminal\"\n",
+        )
+        .expect("document");
+        let profiles = document
+            .get("profile")
+            .and_then(Value::as_array)
+            .expect("profiles");
+        assert_eq!(profiles.len(), 2);
+        let first = profiles.first().and_then(Value::as_table).expect("first profile");
+        let apps = first.get("app").and_then(Value::as_array).expect("apps");
+        assert_eq!(apps.len(), 1);
+        let app = apps.first().and_then(Value::as_table).expect("app");
+        assert_eq!(app.get("name"), Some(&Value::String("Editor".to_string())));
+        let second = profiles.get(1).and_then(Value::as_table).expect("second profile");
+        assert_eq!(
+            second.get("name"),
+            Some(&Value::String("two".to_string()))
+        );
+        let apps = second.get("app").and_then(Value::as_array).expect("apps");
+        let app = apps.first().and_then(Value::as_table).expect("app");
+        assert_eq!(
+            app.get("name"),
+            Some(&Value::String("Terminal".to_string()))
+        );
+    }
+
+    #[test]
+    fn reads_a_table_inside_an_array_of_tables() {
+        let document = parse(
+            "[[profile]]\nname = \"one\"\n\n[profile.settings]\nmethod = \"vni\"\n",
+        )
+        .expect("document");
+        let profiles = document
+            .get("profile")
+            .and_then(Value::as_array)
+            .expect("profiles");
+        let profile = profiles.first().and_then(Value::as_table).expect("profile");
+        let settings = profile
+            .get("settings")
+            .and_then(Value::as_table)
+            .expect("settings");
+        assert_eq!(
+            settings.get("method"),
+            Some(&Value::String("vni".to_string()))
+        );
     }
 
     #[test]
