@@ -21,7 +21,7 @@ USAGE:
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
-  drakey method check <method.toml>...
+  drakey method check [--strict] <method.toml>...
   drakey config check <config.toml>...
   drakey config show <config.toml> [--profile P]
   drakey apps <policy.toml>
@@ -609,16 +609,42 @@ fn load_method(path: Option<&str>, options: Options) -> Result<Engine, String> {
     Ok(Engine::from_spec(method.spec(), options))
 }
 
-/// `drakey method check <file>...`: read a method file and report what is
-/// wrong with it.
+/// Checks the text of one method file.
+///
+/// Returns the lines to print on standard output and the reason the file
+/// fails, if it does. A warning is reported but only fails the file under
+/// `strict`.
+fn check_method_text(text: &str, strict: bool) -> (Vec<String>, Option<String>) {
+    match drakey_methods::load(text) {
+        Ok(method) => {
+            let rules = method.spec.rules.len();
+            let mut lines = vec![format!("ok: {} ({rules} rules)", method.id)];
+            lines.extend(method.warnings.iter().map(|w| format!("warning: {w}")));
+            let count = method.warnings.len();
+            let failure =
+                (strict && count > 0).then(|| format!("{count} warning(s) under --strict"));
+            (lines, failure)
+        }
+        Err(error) => (Vec::new(), Some(error.to_string())),
+    }
+}
+
+/// `drakey method check [--strict] <file>...`: read a method file and report
+/// what is wrong with it.
 fn cmd_method(args: &[String]) -> ExitCode {
+    const USAGE: &str = "usage: drakey method check [--strict] <method.toml>...";
     if args.first().map(String::as_str) != Some("check") {
-        eprintln!("usage: drakey method check <method.toml>...");
+        eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     }
-    let paths = args.get(1..).unwrap_or(&[]);
+    let strict = args.iter().any(|arg| arg == "--strict");
+    let paths: Vec<&String> = args
+        .iter()
+        .skip(1)
+        .filter(|arg| arg.as_str() != "--strict")
+        .collect();
     if paths.is_empty() {
-        eprintln!("usage: drakey method check <method.toml>...");
+        eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     }
     let mut failures = 0usize;
@@ -631,21 +657,13 @@ fn cmd_method(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        match drakey_methods::load(&text) {
-            Ok(method) => {
-                println!(
-                    "{path}: ok: {} ({} rules)",
-                    method.id,
-                    method.spec.rules.len()
-                );
-                for warning in &method.warnings {
-                    println!("{path}: warning: {warning}");
-                }
-            }
-            Err(error) => {
-                eprintln!("{path}: {error}");
-                failures += 1;
-            }
+        let (lines, failure) = check_method_text(&text, strict);
+        for line in lines {
+            println!("{path}: {line}");
+        }
+        if let Some(reason) = failure {
+            eprintln!("{path}: {reason}");
+            failures += 1;
         }
     }
     if failures == 0 {
@@ -655,7 +673,6 @@ fn cmd_method(args: &[String]) -> ExitCode {
     }
 }
 
-/// Reads a configuration file.
 /// Resolves a path of the configuration file against its directory.
 ///
 /// The result is normalized: a `..` that walks back out of a directory is
@@ -695,6 +712,7 @@ fn resolve_against(config_path: &str, named: &str) -> String {
     resolved
 }
 
+/// Reads a configuration file.
 fn load_config(path: &str) -> Result<drakey_config::Config, String> {
     let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
     drakey_config::Config::parse(&text).map_err(|err| format!("{path}: {err}"))
@@ -926,6 +944,49 @@ mod tests {
         // The flag wins over the base.
         assert_eq!(options.method, drakey_core::Method::Vni);
         assert_eq!(positional, vec!["vieejt".to_string()]);
+    }
+
+    // A tone rule on a vowel key is a warning: the vowel never reaches the word.
+    const METHOD_WITH_A_WARNING: &str = concat!(
+        "schema = 1\n",
+        "id = \"demo\"\n",
+        "\n",
+        "[[rule]]\n",
+        "key = \"a\"\n",
+        "kind = \"tone\"\n",
+        "tone = \"acute\"\n",
+        "priority = 100\n",
+    );
+    const CLEAN_METHOD: &str = concat!(
+        "schema = 1\n",
+        "id = \"demo\"\n",
+        "\n",
+        "[[rule]]\n",
+        "key = \"s\"\n",
+        "kind = \"tone\"\n",
+        "tone = \"acute\"\n",
+        "priority = 100\n",
+    );
+
+    #[test]
+    fn a_warning_is_reported_but_not_fatal_without_strict() {
+        let (lines, failure) = check_method_text(METHOD_WITH_A_WARNING, false);
+        assert!(failure.is_none());
+        assert!(lines.iter().any(|line| line.starts_with("warning: ")));
+    }
+
+    #[test]
+    fn a_warning_is_fatal_under_strict() {
+        let (lines, failure) = check_method_text(METHOD_WITH_A_WARNING, true);
+        assert!(failure.is_some());
+        assert!(lines.iter().any(|line| line.starts_with("warning: ")));
+    }
+
+    #[test]
+    fn a_clean_method_passes_under_strict() {
+        let (lines, failure) = check_method_text(CLEAN_METHOD, true);
+        assert!(failure.is_none());
+        assert!(!lines.iter().any(|line| line.starts_with("warning: ")));
     }
 
     #[test]
