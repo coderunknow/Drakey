@@ -286,10 +286,7 @@ pub fn common_prefix_clusters(a: &str, b: &str) -> usize {
     let mut left = a.chars().peekable();
     let mut right = b.chars().peekable();
     let mut count = 0usize;
-    loop {
-        let Some(base_a) = left.next() else {
-            break;
-        };
+    while let Some(base_a) = left.next() {
         let Some(base_b) = right.next() else {
             break;
         };
@@ -400,7 +397,10 @@ mod tests {
         // base, so the whole letter is replaced.
         assert_eq!(common_prefix_clusters("vie", "vie\u{0302}"), 2);
         assert_eq!(common_prefix_clusters("vie\u{0302}", "vie"), 2);
-        assert_eq!(common_prefix_clusters("vie\u{0302}", "vie\u{0302}\u{0323}"), 2);
+        assert_eq!(
+            common_prefix_clusters("vie\u{0302}", "vie\u{0302}\u{0323}"),
+            2
+        );
     }
 
     #[test]
