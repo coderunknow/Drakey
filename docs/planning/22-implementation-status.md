@@ -71,7 +71,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Layer | Count | Notes |
 |---|---|---|
 | Unit tests | 150 | letter/tone tables, tone placement, methods, engine, casing, Unicode forms (61), TOML reader and loader (25), session (22), CLI (10), FFI (16), configuration (16) |
-| Transcript tests | 4 suites, 143 rows | one file per method in `crates/drakey-core/tests/data/` |
+| Transcript tests | 4 suites, 261 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
@@ -180,8 +180,10 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 
 1. `T-104b` widen the condition vocabulary of the method schema to the whole of
    [08 §3.2](08-spec-methods.md), so a method file can express what the engine can do.
-2. `T-109b` `drakey-config`: profiles (named sets of settings) and the user method directory; the
-   per-application rules of schema 1 exist.
+2. `T-109b` `drakey-config`: the user method directory (`<config_dir>/methods/*.toml`); the profiles
+   (named sets of settings) and the per-application rules of schema 1 exist.
 3. `T-110` Windows TSF walking skeleton (needs hardware; the largest remaining unknown).
 4. `T-116` differential harness against `bamboo-core` (dev-dependency) plus the recording tool.
-5. `T-006` corpus generator: full syllable inventory from the letter model, not hand lists.
+5. `T-006` corpus generator: full syllable inventory from the letter model, not hand lists. The
+   generated *character* inventory exists (`crates/drakey-core/tests/inventory.rs`); the syllable
+   inventory and the English corpus do not.

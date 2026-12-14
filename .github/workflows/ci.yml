@@ -81,6 +81,7 @@ jobs:
           run_check clippy cargo clippy --workspace --all-targets -- -D warnings
           run_check test cargo test --workspace --all-targets
           run_check doc cargo doc --workspace --no-deps
+          run_check model-transcripts bash -c 'if command -v python3 >/dev/null 2>&1; then python3 tools/check_transcripts.py; else python tools/check_transcripts.py; fi'
           run_check cli-check-telex cargo run --quiet -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
           run_check cli-check-simple cargo run --quiet -p drakey-cli -- check --method simple-telex crates/drakey-core/tests/data/simple-telex.tsv
           run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
@@ -94,6 +95,8 @@ jobs:
           run_check cli-config-profile bash -c 'cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile vni | grep -q "^method: vni"'
           run_check cli-config-unknown-profile bash -c '! cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile nope'
           run_check cli-config-type-profile cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
+          run_check cli-config-method-file bash -c 'mkdir -p "$RUNNER_TEMP/cfg/methods" && printf "schema = 1\nmethod_file = \"methods/telex.toml\"\n" > "$RUNNER_TEMP/cfg/drakey.toml" && cp data/methods/telex.toml "$RUNNER_TEMP/cfg/methods/telex.toml" && cargo run --quiet -p drakey-cli -- type --config "$RUNNER_TEMP/cfg/drakey.toml" vieejt | grep -q "Việt"'
+          run_check cli-config-missing-method-file bash -c 'mkdir -p "$RUNNER_TEMP/cfg2" && printf "schema = 1\nmethod_file = \"methods/nope.toml\"\n" > "$RUNNER_TEMP/cfg2/drakey.toml" && ! cargo run --quiet -p drakey-cli -- type --config "$RUNNER_TEMP/cfg2/drakey.toml" vieejt'
           run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
           run_check cli-nfd cargo run --quiet -p drakey-cli -- type --nfd vieejt

@@ -24,5 +24,36 @@ vie^.t0	viêt
 VIE^.T0	VIÊT
 d\d	dd
 a\s	as
+# Every shaped vowel with every tone: the shape key, then the tone key.
+a^'	ấ
+a^`	ầ
+a^?	ẩ
+a^~	ẫ
+a^.	ậ
+e^'	ế
+e^`	ề
+e^?	ể
+e^~	ễ
+e^.	ệ
+o^'	ố
+o^`	ồ
+o^?	ổ
+o^~	ỗ
+o^.	ộ
+a('	ắ
+a(`	ằ
+a(?	ẳ
+a(~	ẵ
+a(.	ặ
+o+'	ớ
+o+`	ờ
+o+?	ở
+o+~	ỡ
+o+.	ợ
+u+'	ứ
+u+`	ừ
+u+?	ử
+u+~	ữ
+u+.	ự
 # Repeat-to-cancel: the second tone key undoes the tone and is typed literally.
 a''	a'

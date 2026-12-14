@@ -38,11 +38,11 @@ tuaf	tùa
 quaf	quà
 muowif	mười
 cuoocj	cuộc
-muonj	muộn
+muonj	muọn
 congs	cóng
-coongs	cóng
-ddoongs	đồng
-gioongs	giồng
+coongs	cống
+ddoongs	đống
+gioongs	giống
 vieec	viêc
 vieecj	việc
 hoocj	hộc
@@ -58,6 +58,50 @@ theer	thể
 ddang	đang
 hocj	học
 cowm	cơm
+# Every shaped vowel with every tone: the shape key, then the tone key.
+aws	ắ
+awf	ằ
+awr	ẳ
+awx	ẵ
+awj	ặ
+aas	ấ
+aaf	ầ
+aar	ẩ
+aax	ẫ
+aaj	ậ
+ees	ế
+eef	ề
+eer	ể
+eex	ễ
+eej	ệ
+oos	ố
+oof	ồ
+oor	ổ
+oox	ỗ
+ooj	ộ
+ows	ớ
+owf	ờ
+owr	ở
+owx	ỡ
+owj	ợ
+uws	ứ
+uwf	ừ
+uwr	ử
+uwx	ữ
+uwj	ự
+# The horn pair (`uo` + `w`), the append rules (`[` and `]`) and the
+# clear rule (`z`), which removes every diacritic of the word.
+ouw	oư
+ouwj	oự
+a[	aơ
+a[j	aợ
+u]	uư
+u]j	uự
+w	ư
+ws	ứ
+vieejtz	viet
+ddz	d
+ddz	d
 # Repeat-to-cancel: the second key undoes the modifier and is typed literally.
 ass	as
 aww	aw

@@ -242,6 +242,13 @@ fn cmd_type(args: &[String]) -> ExitCode {
                     None => config,
                 };
                 base = config.options();
+                // The file may name the method file; the path is relative to
+                // the directory of the configuration file.
+                if method_file.is_none() {
+                    if let Some(named) = config.method_file.as_deref() {
+                        method_file = Some(resolve_against(path, named));
+                    }
+                }
             }
             Err(message) => {
                 eprintln!("error: {message}");
@@ -605,6 +612,45 @@ fn cmd_method(args: &[String]) -> ExitCode {
 }
 
 /// Reads a configuration file.
+/// Resolves a path of the configuration file against its directory.
+///
+/// The result is normalized: a `..` that walks back out of a directory is
+/// removed, so the path that is printed is the path the user knows. A path
+/// that stays absolute keeps its root.
+fn resolve_against(config_path: &str, named: &str) -> String {
+    use std::path::Component;
+    let path = std::path::Path::new(config_path);
+    let base = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => std::path::PathBuf::new(),
+    };
+    let joined = base.join(named);
+    let mut parts: Vec<String> = Vec::new();
+    let mut prefix = String::new();
+    let mut absolute = false;
+    for component in joined.components() {
+        match component {
+            Component::Prefix(prefix_part) => {
+                prefix = prefix_part.as_os_str().to_string_lossy().into_owned();
+            }
+            Component::RootDir => absolute = true,
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if parts.pop().is_none() {
+                    parts.push("..".to_string());
+                }
+            }
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+        }
+    }
+    let mut resolved = prefix;
+    if absolute {
+        resolved.push('/');
+    }
+    resolved.push_str(&parts.join("/"));
+    resolved
+}
+
 fn load_config(path: &str) -> Result<drakey_config::Config, String> {
     let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
     drakey_config::Config::parse(&text).map_err(|err| format!("{path}: {err}"))
@@ -695,6 +741,9 @@ fn cmd_config_show(args: &[String]) -> ExitCode {
     };
     println!("schema: {}", config.schema);
     println!("method: {}", config.method.id());
+    if let Some(method_file) = &config.method_file {
+        println!("method_file: {}", resolve_against(path, method_file));
+    }
     println!("tone_style: {}", config.tone_style.name());
     println!("inline_edit: {}", config.inline_edit.name());
     println!("unicode: {}", config.unicode.name());

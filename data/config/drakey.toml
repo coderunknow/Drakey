@@ -25,6 +25,13 @@ unicode = "nfc"
 # The maximum number of raw keys in one token.
 max_token_chars = 32
 
+# A method file the engine reads instead of the built-in method. The path is
+# relative to the directory of this file, so a configuration and the methods
+# it uses can travel together; a copy of this file needs its own path. A
+# profile that names a built-in method replaces this file, and a profile may
+# name a method file of its own.
+method_file = "../methods/telex.toml"
+
 # The applications that need a preedit window. The list is empty until an
 # application is observed to break the inline editing.
 

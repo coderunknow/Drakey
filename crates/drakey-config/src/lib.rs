@@ -73,6 +73,12 @@ pub struct Profile {
     pub name: String,
     /// The input method, if the profile changes it.
     pub method: Option<Method>,
+    /// The method file, if the profile changes it.
+    ///
+    /// A profile that names a method file replaces the method file of the
+    /// file; a profile that names a built-in method replaces the method file
+    /// too. Only one method is active at a time.
+    pub method_file: Option<String>,
     /// The tone style, if the profile changes it.
     pub tone_style: Option<ToneStyle>,
     /// The inline policy, if the profile changes it.
@@ -100,6 +106,11 @@ pub struct Config {
     pub unicode: UnicodeForm,
     /// The maximum number of raw keys in one token.
     pub max_token_chars: usize,
+    /// The method file the engine should read, if the file names one.
+    ///
+    /// The path is relative to the directory of the configuration file, so a
+    /// configuration and the methods it uses can travel together.
+    pub method_file: Option<String>,
     /// The rules that depend on the application in focus.
     pub rules: Vec<AppRule>,
     /// The named sets of settings.
@@ -116,6 +127,7 @@ impl Default for Config {
             inline_edit: InlineEdit::Auto,
             unicode: options.unicode,
             max_token_chars: options.max_token_chars,
+            method_file: None,
             rules: Vec::new(),
             profiles: Vec::new(),
         }
@@ -162,6 +174,7 @@ impl Config {
                 "inline_edit" => config.inline_edit = inline_edit_of(value)?,
                 "unicode" => config.unicode = unicode_of(value)?,
                 "max_token_chars" => config.max_token_chars = token_limit_of(value)?,
+                "method_file" => config.method_file = Some(path_of(value)?),
                 "app" => config.rules = rules_of(value)?,
                 "profile" => config.profiles = profiles_of(value)?,
                 other => {
@@ -237,6 +250,12 @@ impl Config {
         let mut config = self.clone();
         if let Some(method) = profile.method {
             config.method = method;
+            // A built-in method replaces the method file of the file: only
+            // one method is active at a time.
+            config.method_file = None;
+        }
+        if let Some(path) = &profile.method_file {
+            config.method_file = Some(path.clone());
         }
         if let Some(style) = profile.tone_style {
             config.tone_style = style;
@@ -300,6 +319,20 @@ fn unicode_of(value: &Value) -> Result<UnicodeForm, Error> {
     })
 }
 
+/// The path of a value.
+fn path_of(value: &Value) -> Result<String, Error> {
+    let path = value.as_str().ok_or_else(|| Error {
+        message: "'method_file' must be a string".to_string(),
+    })?;
+    let path = path.trim();
+    if path.is_empty() {
+        return Err(Error {
+            message: "'method_file' must not be empty".to_string(),
+        });
+    }
+    Ok(path.to_string())
+}
+
 /// The token limit of a value.
 fn token_limit_of(value: &Value) -> Result<usize, Error> {
     let number = value.as_integer().ok_or_else(|| Error {
@@ -337,6 +370,7 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
             key.as_str(),
             "name"
                 | "method"
+                | "method_file"
                 | "tone_style"
                 | "inline_edit"
                 | "unicode"
@@ -365,6 +399,15 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
         Some(value) => Some(method_of(value)?),
         None => None,
     };
+    let method_file = match table.get("method_file") {
+        Some(value) => Some(path_of(value)?),
+        None => None,
+    };
+    if method.is_some() && method_file.is_some() {
+        return Err(Error {
+            message: "a 'profile' entry names a method or a method file, not both".to_string(),
+        });
+    }
     let tone_style = match table.get("tone_style") {
         Some(value) => Some(tone_style_of(value)?),
         None => None,
@@ -388,6 +431,7 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
     Ok(Profile {
         name,
         method,
+        method_file,
         tone_style,
         inline_edit,
         unicode,

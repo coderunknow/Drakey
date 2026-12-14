@@ -21,5 +21,36 @@ cu4ng	cũng
 kho3e	khỏe
 quye6t1	quyết
 VIE6T5	VIỆT
+# Every shaped vowel with every tone: the shape key, then the tone key.
+a61	ấ
+a62	ầ
+a63	ẩ
+a64	ẫ
+a65	ậ
+e61	ế
+e62	ề
+e63	ể
+e64	ễ
+e65	ệ
+o61	ố
+o62	ồ
+o63	ổ
+o64	ỗ
+o65	ộ
+a81	ắ
+a82	ằ
+a83	ẳ
+a84	ẵ
+a85	ặ
+o71	ớ
+o72	ờ
+o73	ở
+o74	ỡ
+o75	ợ
+u71	ứ
+u72	ừ
+u73	ử
+u74	ữ
+u75	ự
 # Repeat-to-cancel: the second tone key undoes the tone and is typed literally.
 a11	a1

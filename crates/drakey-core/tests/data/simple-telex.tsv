@@ -20,5 +20,21 @@ hocj	học
 VIEEJT	VIỆT
 aS	á
 bS	bS
+# Every shaped vowel with every tone: the shape key, then the tone key.
+aas	ấ
+aaf	ầ
+aar	ẩ
+aax	ẫ
+aaj	ậ
+ees	ế
+eef	ề
+eer	ể
+eex	ễ
+eej	ệ
+oos	ố
+oof	ồ
+oor	ổ
+oox	ỗ
+ooj	ộ
 # Repeat-to-cancel: the second key undoes the modifier and is typed literally.
 ass	as

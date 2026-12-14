@@ -156,3 +156,84 @@ fn a_file_of_a_newer_schema_is_refused() {
     let error = Config::parse("schema = 99\n").expect_err("the file is refused");
     assert!(error.message.contains("99"));
 }
+
+#[test]
+fn the_file_may_name_the_method_file() {
+    let config = Config::parse(
+        "schema = 1\n\
+         method = \"telex\"\n\
+         method_file = \"methods/mine.toml\"\n",
+    )
+    .expect("the file is valid");
+    assert_eq!(
+        config.method_file.as_deref(),
+        Some("methods/mine.toml"),
+        "the method file is remembered"
+    );
+}
+
+#[test]
+fn an_empty_method_file_is_refused() {
+    let error = Config::parse("schema = 1\nmethod_file = \"  \"\n").expect_err("the file is refused");
+    assert!(
+        error.message.contains("method_file"),
+        "message was {:?}",
+        error.message
+    );
+}
+
+#[test]
+fn a_profile_that_names_a_method_replaces_the_method_file() {
+    let config = Config::parse(
+        "schema = 1\n\
+         method_file = \"methods/mine.toml\"\n\
+         \n\
+         [[profile]]\n\
+         name = \"vni\"\n\
+         method = \"vni\"\n",
+    )
+    .expect("the file is valid");
+    let applied = config.with_profile("vni").expect("the profile is applied");
+    assert_eq!(applied.method, Method::Vni);
+    assert_eq!(
+        applied.method_file, None,
+        "only one method is active at a time"
+    );
+}
+
+#[test]
+fn a_profile_may_name_a_method_file() {
+    let config = Config::parse(
+        "schema = 1\n\
+         method = \"telex\"\n\
+         \n\
+         [[profile]]\n\
+         name = \"mine\"\n\
+         method_file = \"methods/mine.toml\"\n",
+    )
+    .expect("the file is valid");
+    let applied = config.with_profile("mine").expect("the profile is applied");
+    assert_eq!(
+        applied.method_file.as_deref(),
+        Some("methods/mine.toml"),
+        "the profile brings its own method file"
+    );
+}
+
+#[test]
+fn a_profile_may_not_name_a_method_and_a_method_file() {
+    let error = Config::parse(
+        "schema = 1\n\
+         \n\
+         [[profile]]\n\
+         name = \"mine\"\n\
+         method = \"vni\"\n\
+         method_file = \"methods/mine.toml\"\n",
+    )
+    .expect_err("the file is refused");
+    assert!(
+        error.message.contains("not both"),
+        "message was {:?}",
+        error.message
+    );
+}
