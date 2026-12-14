@@ -518,7 +518,8 @@ mod tests {
         assert_eq!(render(&plain, Tone::Dot, ToneStyle::Old), "muọn");
         let shaped = [('m', P), ('u', P), ('o', Shape::Circumflex), ('n', P)];
         assert_eq!(render(&shaped, Tone::Dot, ToneStyle::Old), "muộn");
-        let horn = [('m', P), ('u', P), ('o', Shape::Horn), ('n', P)];
+        // `ươ` (typed `uow`) shapes both vowels.
+        let horn = [('m', P), ('u', Shape::Horn), ('o', Shape::Horn), ('n', P)];
         assert_eq!(render(&horn, Tone::Dot, ToneStyle::Old), "mượn");
     }
 
