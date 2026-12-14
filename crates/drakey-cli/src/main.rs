@@ -845,7 +845,7 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{bench_json, describe, percentile, type_into};
+    use super::{bench_json, describe, percentile, type_into, type_lines};
     use drakey_core::{Action, Engine, Options};
 
     #[test]
