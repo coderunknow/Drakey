@@ -26,6 +26,7 @@ USAGE:
   drakey config show <config.toml> [--profile P]
   drakey apps <policy.toml>
   drakey methods [--config F]   (with a config: also the method files of its method_dir)
+  drakey diagnose [--config F]  (text-free report for a bug report: no typed text, no full paths)
   drakey --version | --help
 
 METHODS: telex, simple-telex, vni, viqr
@@ -53,6 +54,7 @@ fn main() -> ExitCode {
         "config" => cmd_config(rest),
         "apps" => cmd_apps(rest),
         "methods" => cmd_methods(rest),
+        "diagnose" => cmd_diagnose(rest),
         "-V" | "--version" | "version" => {
             println!("drakey {}", drakey_core::version());
             ExitCode::SUCCESS
@@ -619,6 +621,100 @@ fn check_method_text(text: &str, strict: bool) -> (Vec<String>, Option<String>) 
     }
 }
 
+/// Words the self-test types, with their expected text. They are fixed sample
+/// words from the golden corpus, never the user's text.
+const SELF_TEST: [(&str, &str); 4] = [
+    ("vieejt", "việt"),
+    ("tieengs", "tiếng"),
+    ("khoong", "không"),
+    ("nguwowif", "người"),
+];
+
+/// Types each sample word and returns how many came out as expected.
+fn self_test() -> (usize, usize) {
+    let mut engine = Engine::new(Options::default());
+    let mut passed = 0usize;
+    for (keys, expected) in SELF_TEST {
+        engine.reset();
+        if type_into(&mut engine, keys) == expected {
+            passed += 1;
+        }
+    }
+    (passed, SELF_TEST.len())
+}
+
+/// `drakey diagnose [--config F]`: a report that is safe to paste into an
+/// issue. It holds versions, the platform, the self-test and the state of the
+/// configuration. It never prints typed text, and it prints the file name of
+/// the configuration, not its directory, because a directory can name a user.
+fn cmd_diagnose(args: &[String]) -> ExitCode {
+    let config_path = match args {
+        [] => None,
+        [flag, path] if flag == "--config" => Some(path.clone()),
+        _ => {
+            eprintln!("usage: drakey diagnose [--config F]");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut problems = 0usize;
+    println!("drakey: {}", drakey_core::version());
+    println!("platform: {}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    let (passed, total) = self_test();
+    println!("self-test: {passed}/{total} sample words typed as expected");
+    if passed != total {
+        problems += 1;
+    }
+    let Some(path) = config_path else {
+        return if problems == 0 {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    };
+    let name = std::path::Path::new(&path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match load_config(&path) {
+        Ok(config) => {
+            println!("config {name}: ok");
+            if let Some(named) = config.method_dir.as_deref() {
+                let dir = resolve_against(&path, named);
+                match method_files(&dir) {
+                    Ok(files) => {
+                        let mut failed = 0usize;
+                        for file in &files {
+                            let checked = std::fs::read_to_string(file)
+                                .map(|text| check_method_text(&text, false).1.is_none());
+                            if !matches!(checked, Ok(true)) {
+                                failed += 1;
+                            }
+                        }
+                        println!(
+                            "method files: {} checked, {failed} failing",
+                            files.len()
+                        );
+                        problems += failed;
+                    }
+                    Err(_) => {
+                        println!("method files: the method_dir cannot be read");
+                        problems += 1;
+                    }
+                }
+            }
+        }
+        Err(_) => {
+            println!("config {name}: invalid");
+            problems += 1;
+        }
+    }
+    if problems == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 /// `drakey methods [--config F]`: the built-in methods, then, when the
 /// configuration names a `method_dir`, every method file in it with its check.
 fn cmd_methods(args: &[String]) -> ExitCode {
@@ -957,7 +1053,8 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_method_text, describe, method_paths, percentile, type_into, type_lines,
+        bench_json, check_method_text, describe, method_paths, percentile, self_test, type_into,
+        type_lines,
     };
     use drakey_core::{Action, Engine, Options};
 
@@ -1083,6 +1180,13 @@ mod tests {
             .map(|path| path.display().to_string())
             .collect();
         assert_eq!(kept, vec!["a.toml".to_string(), "b.toml".to_string()]);
+    }
+
+    #[test]
+    fn the_self_test_types_every_sample_word() {
+        let (passed, total) = self_test();
+        assert_eq!(passed, total);
+        assert!(total >= 4);
     }
 
     #[test]
