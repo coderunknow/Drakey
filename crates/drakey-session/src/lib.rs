@@ -1345,7 +1345,14 @@ mod tests {
 
     #[test]
     fn clearing_the_rules_removes_only_the_entries_they_added() {
+        // The host must be able to show a preedit, or the mode is `Refuse`
+        // and `is_preedit` says nothing about the policy.
         let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
         session.set_app_policy(AppPolicy::parse("[[app]]\nname = \"Notes\"\n").expect("policy"));
         session.set_app_rules(vec![AppRule {
             name: "Editor".to_string(),
