@@ -192,6 +192,15 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   backspace, escape or event, exactly once. The host sees it late, not never. A host that never sends
   another event keeps the text in the queue until it does; the C ABI has no effect for "clear preedit",
   so an immediate commit needs an API change and is deferred.
+- **Phase 0 items not done here.** The workspace has six crates, not the nine in T-002: `charset`,
+  `dict` and `suggest` belong to later phases, and empty placeholders would add no behaviour, so they were
+  not created. The CI matrix has Ubuntu, Windows x64 and macOS arm64; the Windows arm64 and macOS Intel
+  legs of T-003 are not added because their runner availability is not verified from here. The
+  decisions D1–D7 in [21](21-open-decisions.md) are not recorded: they need the owner. No maintainer or
+  code owner is named, so `CODEOWNERS` is not set up.
+- **Supply chain.** The `deny` workflow runs `cargo deny check` by category (licences, bans, sources,
+  advisories). It resolves the lockfile itself, because none is committed. The workspace crates are
+  `publish = false`; no crate is published.
 - **Corpus semantics are checked by hand, not by an oracle.** Each row's expected text is written from the
   standard spelling of the word; the engine and the Python model are checked against it.
 
