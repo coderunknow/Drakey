@@ -693,7 +693,8 @@ priority = 10
         let file = load(TELEX_LIKE).expect("method");
         assert_eq!(file.id, "demo");
         assert_eq!(file.name, "Demo method");
-        assert_eq!(file.spec.rules.len(), 6);
+        // One rule per `[[rule]]` table: `auto` is a single rule now.
+        assert_eq!(file.spec.rules.len(), 5);
         assert_eq!(
             file.spec.rules.first(),
             Some(&Rule::Tone {
@@ -735,7 +736,8 @@ kind = "shape"
 shape = "auto"
 "#;
         assert_eq!(type_with(method, "aow"), "aơ");
-        assert_eq!(type_with(method, "auw"), "auư");
+        // `auw` shapes the `u`, the rightmost vowel; the `a` stays plain.
+        assert_eq!(type_with(method, "auw"), "aư");
         assert_eq!(type_with(method, "aw"), "ă");
     }
 
