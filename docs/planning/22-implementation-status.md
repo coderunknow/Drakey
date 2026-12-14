@@ -185,8 +185,8 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   keys, `shape = "auto"` choosing the rightmost vowel, and the impossible `double` and fixed-shape rules
   (`methods`); empty `[[rule]]` headers, interleaved `[[profile]]` entries and duplicate inline keys
   (`toml`); and the preedit findings in `session`: Escape commits the typed keys, the window shows the
-  whole word, a method change commits the open preedit, and clearing rules removes only the entries they
-  added. These fixes are verified by CI only; see the limitation below.
+  whole word, a method change commits the open preedit, and clearing rules removes only the entries they added, and a session created disabled stays
+  disabled without a rule. These fixes are verified by CI only; see the limitation below.
   A mode change from `set_capabilities`, `set_inline_edit` or `set_app_policy` commits the open
   preedit later: those setters return nothing, so the commit is queued and delivered with the next key,
   backspace, escape or event, exactly once. The host sees it late, not never. A host that never sends
