@@ -125,7 +125,7 @@ enum Kind {
 }
 
 /// The shape a rule asks for.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ShapeChoice {
     /// Resolve the shape from the base vowel.
     Auto,
@@ -135,6 +135,37 @@ enum ShapeChoice {
     Horn,
     /// `â`, `ê`, `ô`.
     Circumflex,
+}
+
+impl ShapeChoice {
+    /// The shape a fixed choice applies. `Auto` has no single shape.
+    fn shape(self) -> Shape {
+        match self {
+            ShapeChoice::Breve | ShapeChoice::Auto => Shape::Breve,
+            ShapeChoice::Horn => Shape::Horn,
+            ShapeChoice::Circumflex => Shape::Circumflex,
+        }
+    }
+
+    /// The vowels a fixed choice accepts when the file does not name them.
+    fn default_bases(self) -> Vec<char> {
+        match self {
+            ShapeChoice::Auto => vec!['a', 'o', 'u'],
+            ShapeChoice::Breve => vec!['a'],
+            ShapeChoice::Horn => vec!['o', 'u'],
+            ShapeChoice::Circumflex => vec!['a', 'e', 'o'],
+        }
+    }
+
+    /// The name the file uses for the choice, for messages.
+    fn name(self) -> &'static str {
+        match self {
+            ShapeChoice::Auto => "auto",
+            ShapeChoice::Breve => "breve",
+            ShapeChoice::Horn => "horn",
+            ShapeChoice::Circumflex => "circumflex",
+        }
+    }
 }
 
 /// One rule as it was written in the file.
@@ -275,11 +306,15 @@ impl SourceRule {
         check_keys(table, RULE_FIELDS, "a rule")?;
 
         let key_text = required_string(table, "key")?;
-        let key = single_character(&key_text).ok_or_else(|| {
-            Error::new(format!(
-                "rule {position}: 'key' must be exactly one character"
-            ))
-        })?;
+        // The engine matches keys case-insensitively and lowercases the typed
+        // key, so a rule written with an uppercase key would never fire.
+        let key = single_character(&key_text)
+            .map(|ch| ch.to_ascii_lowercase())
+            .ok_or_else(|| {
+                Error::new(format!(
+                    "rule {position}: 'key' must be exactly one character"
+                ))
+            })?;
 
         let priority = match table.get("priority") {
             None => 0,
@@ -321,6 +356,17 @@ impl SourceRule {
                             "rule {position}: 'last_vowel_in' must name at least one vowel"
                         )));
                     }
+                    // A fixed shape only applies to the vowels that take it:
+                    // `horn` with `last_vowel_in = ["a"]` could never fire.
+                    if choice != ShapeChoice::Auto {
+                        let takes = |base: &char| shape_of_base(*base) == Some(choice.shape());
+                        if !list.iter().any(takes) {
+                            return Err(Error::new(format!(
+                                "rule {position}: 'last_vowel_in' names no vowel that takes a {}",
+                                choice.name()
+                            )));
+                        }
+                    }
                 }
                 Kind::Shape { choice, bases }
             }
@@ -339,7 +385,18 @@ impl SourceRule {
             }
             "stroke" => Kind::Stroke,
             "horn_pair" => Kind::HornPair,
-            "double" => Kind::Double { bases },
+            "double" => {
+                // The key doubles its own letter, so a list that leaves the
+                // key out can never fire.
+                if let Some(list) = &bases {
+                    if !list.contains(&key) {
+                        return Err(Error::new(format!(
+                            "rule {position}: 'last_vowel_in' must name the key {key:?}, which the double rule doubles"
+                        )));
+                    }
+                }
+                Kind::Double { bases }
+            }
             "remove_tone" => Kind::RemoveTone,
             "remove_all" => Kind::RemoveAll,
             other => {
@@ -373,17 +430,7 @@ impl SourceRule {
             }
             Kind::Stroke => rules.push(Rule::Stroke { key: self.key }),
             Kind::HornPair => rules.push(Rule::HornPair { key: self.key }),
-            Kind::Double { bases } => {
-                if let Some(list) = bases {
-                    if !list.contains(&self.key) {
-                        warnings.push(format!(
-                            "the double rule for {:?} cannot fire: it doubles {:?}",
-                            self.key, self.key
-                        ));
-                    }
-                }
-                rules.push(Rule::Double { key: self.key });
-            }
+            Kind::Double { .. } => rules.push(Rule::Double { key: self.key }),
             Kind::RemoveTone => rules.push(Rule::Untone { key: self.key }),
             Kind::RemoveAll => rules.push(Rule::Clear { key: self.key }),
             Kind::Insert { base, shape } => rules.push(Rule::Insert {
@@ -397,51 +444,27 @@ impl SourceRule {
                 shape: *shape,
             }),
             Kind::Shape { choice, bases } => {
-                for (shape, list) in shape_rules(*choice, bases.as_deref()) {
-                    rules.push(Rule::shape(self.key, shape, list));
+                let choice = *choice;
+                let list = bases
+                    .clone()
+                    .unwrap_or_else(|| choice.default_bases());
+                match choice {
+                    ShapeChoice::Auto => rules.push(Rule::shape_auto(self.key, list)),
+                    fixed => rules.push(Rule::shape(self.key, fixed.shape(), list)),
                 }
             }
         }
     }
 }
 
-/// The rules a shape rule expands into.
-///
-/// `auto` resolves the shape from the base vowel: `a` takes a breve, `o` and
-/// `u` a horn and `e` a circumflex.
-fn shape_rules(choice: ShapeChoice, bases: Option<&[char]>) -> Vec<(Shape, Vec<char>)> {
-    let given = bases.map(<[char]>::to_vec);
-    match choice {
-        ShapeChoice::Auto => {
-            let list = given.unwrap_or_else(|| vec!['a', 'o', 'u']);
-            let mut out: Vec<(Shape, Vec<char>)> = Vec::new();
-            for base in list {
-                let target = match base {
-                    'a' => Shape::Breve,
-                    'o' | 'u' => Shape::Horn,
-                    'e' => Shape::Circumflex,
-                    _ => continue,
-                };
-                let mut found = false;
-                for entry in out.iter_mut() {
-                    if entry.0 == target {
-                        entry.1.push(base);
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
-                    out.push((target, vec![base]));
-                }
-            }
-            out
-        }
-        ShapeChoice::Breve => vec![(Shape::Breve, given.unwrap_or_else(|| vec!['a']))],
-        ShapeChoice::Horn => vec![(Shape::Horn, given.unwrap_or_else(|| vec!['o', 'u']))],
-        ShapeChoice::Circumflex => vec![(
-            Shape::Circumflex,
-            given.unwrap_or_else(|| vec!['a', 'e', 'o']),
-        )],
+/// The shape a base vowel takes under `auto`: `a` a breve, `o` and `u` a horn
+/// and `e` a circumflex. Other bases take no shape.
+fn shape_of_base(base: char) -> Option<Shape> {
+    match base {
+        'a' => Some(Shape::Breve),
+        'o' | 'u' => Some(Shape::Horn),
+        'e' => Some(Shape::Circumflex),
+        _ => None,
     }
 }
 
@@ -684,15 +707,73 @@ priority = 10
                 tone: Tone::Acute
             })
         );
-        // `auto` expands into one rule per shape.
+        // `auto` is one rule: the rightmost vowel decides the shape.
         assert_eq!(
             file.spec.rules.get(2),
-            Some(&Rule::shape('w', Shape::Breve, ['a']))
+            Some(&Rule::shape_auto('w', ['a', 'o', 'u']))
         );
-        assert_eq!(
-            file.spec.rules.get(3),
-            Some(&Rule::shape('w', Shape::Horn, ['o', 'u']))
-        );
+    }
+
+    #[test]
+    fn an_uppercase_key_fires_like_its_lowercase() {
+        let method = r#"
+schema = 1
+id = "upper"
+
+[[rule]]
+key = "S"
+kind = "tone"
+tone = "acute"
+"#;
+        assert_eq!(type_with(method, "as"), "á");
+    }
+
+    #[test]
+    fn auto_shapes_the_rightmost_vowel_whatever_its_base() {
+        // The breve must not win just because `a` is listed first.
+        let method = r#"
+schema = 1
+id = "auto"
+
+[[rule]]
+key = "w"
+kind = "shape"
+shape = "auto"
+"#;
+        assert_eq!(type_with(method, "aow"), "aơ");
+        assert_eq!(type_with(method, "auw"), "auư");
+        assert_eq!(type_with(method, "aw"), "ă");
+    }
+
+    #[test]
+    fn a_double_rule_that_cannot_fire_is_rejected() {
+        let method = r#"
+schema = 1
+id = "impossible"
+
+[[rule]]
+key = "a"
+kind = "double"
+when = { last_vowel_in = ["o"] }
+"#;
+        let error = load(method).expect_err("the rule can never fire");
+        assert!(error.to_string().contains("must name the key"), "{error}");
+    }
+
+    #[test]
+    fn a_fixed_shape_needs_a_vowel_that_takes_it() {
+        let method = r#"
+schema = 1
+id = "horn-on-a"
+
+[[rule]]
+key = "w"
+kind = "shape"
+shape = "horn"
+when = { last_vowel_in = ["a"] }
+"#;
+        let error = load(method).expect_err("horn cannot apply to a");
+        assert!(error.to_string().contains("takes a horn"), "{error}");
     }
 
     #[test]

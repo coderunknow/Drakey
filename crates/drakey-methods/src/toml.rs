@@ -297,6 +297,12 @@ impl<'a> Parser<'a> {
                     *count += 1;
                     let mut element = path;
                     element.push(Segment::Index(index));
+                    // The element exists even when it has no keys, so the
+                    // schema check sees the empty `[[rule]]` and not nothing.
+                    entries.push(Entry {
+                        path: element.clone(),
+                        value: Value::Table(BTreeMap::new()),
+                    });
                     current = element;
                 } else {
                     if tables.contains(&path) {
@@ -305,6 +311,10 @@ impl<'a> Parser<'a> {
                         );
                     }
                     tables.push(path.clone());
+                    entries.push(Entry {
+                        path: path.clone(),
+                        value: Value::Table(BTreeMap::new()),
+                    });
                     current = path;
                 }
                 continue;
@@ -519,10 +529,13 @@ impl<'a> Parser<'a> {
                 return Err(self.error("expected '=' in the inline table"));
             }
             let value = self.value()?;
-            entries.push(Entry {
-                path: path.into_iter().map(Segment::Key).collect(),
-                value,
-            });
+            let full: Vec<Segment> = path.into_iter().map(Segment::Key).collect();
+            // TOML forbids a key twice in one inline table; keeping the last
+            // value would hide the mistake.
+            if entries.iter().any(|entry| entry.path == full) {
+                return Err(self.error(format!("duplicate key '{}'", render(&full))));
+            }
+            entries.push(Entry { path: full, value });
             self.skip_spaces();
             if self.eat(',') {
                 continue;
@@ -666,24 +679,18 @@ fn expand_path(path: &[Segment], arrays: &BTreeMap<Vec<Segment>, usize>) -> Vec<
 
 /// Builds a table from entries that share a prefix.
 fn build_table(entries: &[Entry]) -> BTreeMap<String, Value> {
-    let mut table = BTreeMap::new();
-    let mut rest = entries.iter().peekable();
-    while let Some(entry) = rest.next() {
-        let Some(Segment::Key(name)) = entry.path.first() else {
-            continue;
-        };
-        let name = name.clone();
-        let mut group: Vec<&Entry> = vec![entry];
-        while let Some(next) = rest.peek() {
-            let same = matches!(next.path.first(), Some(Segment::Key(other)) if *other == name);
-            if !same {
-                break;
-            }
-            match rest.next() {
-                Some(next) => group.push(next),
-                None => break,
-            }
+    // The entries of one key are gathered from the whole list, in file order.
+    // Grouping only adjacent entries would split `[[profile]]` elements that
+    // are separated by another table, and the later group would overwrite the
+    // earlier one.
+    let mut groups: BTreeMap<String, Vec<&Entry>> = BTreeMap::new();
+    for entry in entries {
+        if let Some(Segment::Key(name)) = entry.path.first() {
+            groups.entry(name.clone()).or_default().push(entry);
         }
+    }
+    let mut table = BTreeMap::new();
+    for (name, group) in groups {
         let value = match (group.len(), group.first()) {
             (1, Some(single)) if single.path.len() == 1 => single.value.clone(),
             _ => {
@@ -707,25 +714,16 @@ fn build_table(entries: &[Entry]) -> BTreeMap<String, Value> {
 
 /// Builds an array of tables from entries that share a prefix.
 fn build_array(entries: &[Entry]) -> Vec<Value> {
-    let mut items = Vec::new();
-    let mut rest = entries.iter().peekable();
-    while let Some(entry) = rest.next() {
-        let Some(Segment::Index(position)) = entry.path.first() else {
-            continue;
-        };
-        let position = *position;
-        let mut group: Vec<&Entry> = vec![entry];
-        while let Some(next) = rest.peek() {
-            let same =
-                matches!(next.path.first(), Some(Segment::Index(other)) if *other == position);
-            if !same {
-                break;
-            }
-            match rest.next() {
-                Some(next) => group.push(next),
-                None => break,
-            }
+    // Entries are gathered by position over the whole list, so one element's
+    // keys are never split by the keys of another (see `build_table`).
+    let mut positions: BTreeMap<usize, Vec<&Entry>> = BTreeMap::new();
+    for entry in entries {
+        if let Some(Segment::Index(position)) = entry.path.first() {
+            positions.entry(*position).or_default().push(entry);
         }
+    }
+    let mut items = Vec::new();
+    for (_, group) in positions {
         let sub: Vec<Entry> = group
             .iter()
             .filter_map(|item| {
@@ -743,6 +741,8 @@ fn build_array(entries: &[Entry]) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::{parse, Value};
 
     #[test]
@@ -899,6 +899,53 @@ mod tests {
     fn rejects_trailing_garbage() {
         let error = parse("id = \"a\" oops\n").expect_err("error");
         assert!(error.message.contains("unexpected"), "{}", error.message);
+    }
+
+    #[test]
+    fn an_empty_array_element_is_kept() {
+        // A `[[rule]]` with no keys is still a rule: the schema check must see
+        // it, not a missing element.
+        let document = parse("[[rule]]\n\n[[rule]]\nkey = \"s\"\n").expect("document");
+        let rules = document
+            .get("rule")
+            .and_then(Value::as_array)
+            .expect("rules");
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules.first().and_then(Value::as_table).map(BTreeMap::len), Some(0));
+    }
+
+    #[test]
+    fn an_empty_table_header_is_kept() {
+        let document = parse("[settings]\n").expect("document");
+        assert_eq!(
+            document.get("settings"),
+            Some(&Value::Table(BTreeMap::new()))
+        );
+    }
+
+    #[test]
+    fn interleaved_array_elements_are_all_kept() {
+        // A table between two `[[profile]]` elements must not split the array.
+        let document = parse(
+            "[[profile]]\nname = \"one\"\n\n[meta]\nversion = 1\n\n[[profile]]\nname = \"two\"\n",
+        )
+        .expect("document");
+        let profiles = document
+            .get("profile")
+            .and_then(Value::as_array)
+            .expect("profiles");
+        assert_eq!(profiles.len(), 2, "both profiles must be kept");
+        assert_eq!(
+            profiles.get(1).and_then(Value::as_table).and_then(|t| t.get("name")),
+            Some(&Value::String("two".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_duplicate_key_in_an_inline_table_is_rejected() {
+        let error = parse("when = { has_vowel = true, has_vowel = false }\n")
+            .expect_err("a duplicate key must not be silently replaced");
+        assert!(error.to_string().contains("duplicate key"), "{error}");
     }
 
     #[test]
