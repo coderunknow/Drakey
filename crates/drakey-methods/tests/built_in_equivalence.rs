@@ -28,11 +28,16 @@ fn corpus(method: Method) -> &'static str {
     }
 }
 
-fn apply(buffer: &mut String, action: Action) {
-    if let Action::Replace { before, text } = action {
-        let keep = buffer.chars().count().saturating_sub(before);
-        *buffer = buffer.chars().take(keep).collect();
-        buffer.push_str(&text);
+/// Applies one action to the text of a host. A key the engine passes through
+/// is typed as it is: a space that ends a word must stay in the text.
+fn apply(buffer: &mut String, action: Action, typed: char) {
+    match action {
+        Action::PassThrough => buffer.push(typed),
+        Action::Replace { before, text } => {
+            let keep = buffer.chars().count().saturating_sub(before);
+            *buffer = buffer.chars().take(keep).collect();
+            buffer.push_str(&text);
+        }
     }
 }
 
@@ -82,8 +87,8 @@ fn a_loaded_method_types_every_transcript_like_the_built_in_one() {
             let mut builtin_text = String::new();
             let mut data_text = String::new();
             for ch in keys.chars() {
-                apply(&mut builtin_text, builtin.key(ch));
-                apply(&mut data_text, data.key(ch));
+                apply(&mut builtin_text, builtin.key(ch), ch);
+                apply(&mut data_text, data.key(ch), ch);
             }
             assert_eq!(builtin_text, expected, "{path} builtin `{keys}`");
             assert_eq!(data_text, expected, "{path} data `{keys}`");

@@ -14,11 +14,16 @@ fn corpus(method: Method) -> &'static str {
     }
 }
 
-fn apply(buffer: &mut String, action: &Action) {
-    if let Action::Replace { before, text } = action {
-        let keep = buffer.chars().count().saturating_sub(*before);
-        *buffer = buffer.chars().take(keep).collect();
-        buffer.push_str(text);
+/// Applies one action to the text of a host. A key the engine passes through
+/// is typed as it is: a space that ends a word must stay in the text.
+fn apply(buffer: &mut String, action: &Action, typed: char) {
+    match action {
+        Action::PassThrough => buffer.push(typed),
+        Action::Replace { before, text } => {
+            let keep = buffer.chars().count().saturating_sub(*before);
+            *buffer = buffer.chars().take(keep).collect();
+            buffer.push_str(text);
+        }
     }
 }
 
@@ -60,8 +65,8 @@ fn spec_engines_match_builtin_engines() {
                     from_code, from_data,
                     "{path} `{keys}` differs at `{ch}` (code vs data)"
                 );
-                apply(&mut builtin_text, &from_code);
-                apply(&mut data_text, &from_data);
+                apply(&mut builtin_text, &from_code, ch);
+                apply(&mut data_text, &from_data, ch);
             }
             assert_eq!(builtin_text, expected, "{path} builtin `{keys}`");
             assert_eq!(data_text, expected, "{path} data `{keys}`");
