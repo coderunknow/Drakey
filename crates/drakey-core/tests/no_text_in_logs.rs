@@ -6,7 +6,9 @@
 //! is a regression guard, not a proof. The command-line tool is not scanned: printing is its job,
 //! and its output is the text the user asked for.
 
+use std::ffi::OsStr;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 const LIBRARY_CRATES: &[&str] = &["core", "methods", "session", "config", "ffi"];
@@ -33,20 +35,22 @@ fn workspace_crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).expect("read the source directory") {
-        let path = entry.expect("read a directory entry").path();
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
         if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            rust_files(&path, out)?;
+        } else if path.extension() == Some(OsStr::new("rs")) {
             out.push(path);
         }
     }
+    Ok(())
 }
 
 /// The lines of a file before its test module.
 fn production_lines(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().take_while(|line| line.trim() != "#[cfg(test)]")
+    text.lines()
+        .take_while(|line| line.trim() != "#[cfg(test)]")
 }
 
 #[test]
@@ -54,9 +58,11 @@ fn the_library_crates_neither_log_nor_reach_the_network() {
     let mut hits = Vec::new();
     let mut files_checked = 0usize;
     for name in LIBRARY_CRATES {
-        let src = workspace_crates().join(format!("drakey-{name}")).join("src");
+        let crate_dir = workspace_crates().join(format!("drakey-{name}"));
+        let src = crate_dir.join("src");
         let mut files = Vec::new();
-        rust_files(&src, &mut files);
+        let read = rust_files(&src, &mut files);
+        assert!(read.is_ok(), "cannot read the sources of {}", src.display());
         assert!(!files.is_empty(), "no sources under {}", src.display());
         for file in files {
             files_checked += 1;
@@ -83,9 +89,8 @@ fn the_library_crates_neither_log_nor_reach_the_network() {
 #[test]
 fn the_library_crates_depend_only_on_the_workspace() {
     for name in LIBRARY_CRATES {
-        let manifest = workspace_crates()
-            .join(format!("drakey-{name}"))
-            .join("Cargo.toml");
+        let crate_dir = workspace_crates().join(format!("drakey-{name}"));
+        let manifest = crate_dir.join("Cargo.toml");
         let text = fs::read_to_string(&manifest).expect("read a manifest");
         let mut in_dependencies = false;
         for line in text.lines().map(str::trim) {
