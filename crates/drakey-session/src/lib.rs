@@ -1469,7 +1469,10 @@ mod tests {
         let outcome = session.key('a');
         // The key's own replace holds the single effect slot; the commit
         // waits for the next call that has no effect.
-        assert!(matches!(outcome.effects.as_slice(), [Effect::Replace { .. }]));
+        assert!(matches!(
+            outcome.effects.as_slice(),
+            [Effect::Replace { .. }]
+        ));
         let next = session.event(SessionEvent::AppTextChanged);
         assert_eq!(
             next.effects,
@@ -1482,9 +1485,9 @@ mod tests {
 
     #[test]
     fn the_key_after_a_queued_commit_still_has_its_effect() {
-        // The commit and the key's own effect both reach the host: the
-        // commit first, then the replace of the key. A host that reads only
-        // one effect per key would lose the second.
+        // The key's own replace takes the single effect slot, so the queued
+        // commit is not returned with it: a host that reads one effect per
+        // call would otherwise lose the typed key.
         let mut session = session();
         session.set_capabilities(Capabilities {
             delete_before: false,
@@ -1498,7 +1501,10 @@ mod tests {
             surrounding_text: false,
         });
         let outcome = session.key('a');
-        assert!(matches!(outcome.effects.as_slice(), [Effect::Replace { .. }]));
+        assert!(matches!(
+            outcome.effects.as_slice(),
+            [Effect::Replace { .. }]
+        ));
         // The commit was not lost: the next call with no effect of its own
         // delivers it. A focus event that changes nothing has no effect.
         let next = session.event(SessionEvent::AppTextChanged);
