@@ -150,6 +150,17 @@ jobs:
             echo "a missing method file must be an error" >&2
             exit 1
           fi
+          # A method id names a file in the implicit methods directory beside the
+          # configuration (spec 08 §3): no method_file line is needed.
+          cat > .tmp-cfg/by-id.toml <<'EOF'
+          schema = 1
+          method = "ascii-check"
+          EOF
+          out=$(cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/by-id.toml z)
+          if [ "$out" != "q" ]; then
+            echo "the method id was not found in the methods directory: $out" >&2
+            exit 1
+          fi
           rm -rf .tmp-cfg
       - name: publish failure details
         if: failure() && github.event_name == 'pull_request'
@@ -179,3 +190,25 @@ jobs:
           head -c 60000 "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.trimmed"
           jq -Rs '{body: .}' "$RUNNER_TEMP/comment.trimmed" > "$RUNNER_TEMP/comment.json"
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"
+
+  targets:
+    # Compile-only checks for the platforms without a runner in the matrix. A
+    # passing check means the code compiles for the target, not that a binary
+    # runs there.
+    name: cross-target check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: i686-pc-windows-msvc,aarch64-pc-windows-msvc,x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: check every target
+        shell: bash
+        run: |
+          set -e
+          for target in i686-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin; do
+            echo "== $target"
+            cargo check --workspace --target "$target"
+          done
