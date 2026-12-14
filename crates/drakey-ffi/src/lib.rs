@@ -55,7 +55,7 @@ pub mod unicode_form_id {
 pub mod action_kind {
     /// The host should handle the key itself.
     pub const PASS_THROUGH: i32 = 0;
-    /// The host should replace `drakey_engine_before` characters with
+    /// The host should replace `drakey_engine_before` code points with
     /// `drakey_engine_text`.
     pub const REPLACE: i32 = 1;
 }
@@ -284,7 +284,7 @@ pub unsafe extern "C" fn drakey_engine_set_unicode_form(
     }
 }
 
-/// Number of characters to delete before the caret (0 when pass-through).
+/// Number of code points to delete before the caret (0 when pass-through).
 ///
 /// # Safety
 /// `engine` must be null or a live pointer from [`drakey_engine_new`].
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn drakey_engine_before(engine: *const DrakeyEngine) -> u3
 
 /// NUL-terminated UTF-8 **replacement** text, engine-owned.
 ///
-/// This is the text to write after deleting `drakey_engine_before` characters;
+/// This is the text to write after deleting `drakey_engine_before` code points;
 /// it is usually a delta, not the whole word. The pointer stays valid until the
 /// next engine call on the same handle.
 ///
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn drakey_engine_preview(engine: *const DrakeyEngine) -> *
 pub mod session_effect {
     /// The host should handle the key itself.
     pub const PASS_THROUGH: i32 = 0;
-    /// The host should replace `drakey_session_before` characters with
+    /// The host should replace `drakey_session_before` code points with
     /// `drakey_session_text`.
     pub const REPLACE: i32 = 1;
     /// The host should show `drakey_session_text` as the preedit string; it is
@@ -918,7 +918,7 @@ pub unsafe extern "C" fn drakey_session_consumed(session: *const DrakeySession) 
     u32::from(unsafe { (*session).consumed })
 }
 
-/// Number of characters to delete before the caret (0 unless the effect is a
+/// Number of code points to delete before the caret (0 unless the effect is a
 /// replacement).
 ///
 /// # Safety

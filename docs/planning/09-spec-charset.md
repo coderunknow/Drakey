@@ -53,7 +53,10 @@ Rules:
    correctness, only for compatibility.
 2. **Compare in NFC.** When the adapter supplies surrounding text for the safety check, normalize to
    NFC before comparing with `token.output` (which is always NFC).
-3. **Count in code points.** Deletion effects use code points; in NFC a Vietnamese letter is 1.
+3. **Count in code points.** Deletion effects use code points; in NFC a Vietnamese letter is 1. The
+   common prefix of two renderings is found at grapheme-cluster granularity, so a replacement never
+   splits a letter, but the count that leaves the engine is in code points — the same unit in the
+   engine, the session, the C ABI and the host ([07 §10](07-spec-engine.md)).
 4. **Never mix normal forms** in one commit.
 5. **Do not hand-roll normalization.** Use `unicode-normalization` (`unicode-normalization` is
    `(MIT OR Apache-2.0) AND Unicode-3.0`). **[F]**

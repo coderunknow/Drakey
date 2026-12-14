@@ -120,7 +120,7 @@ uint32_t drakey_session_status(const DrakeySession *session);
 const char *drakey_session_error(const DrakeySession *session);
 /* 1 when the key was consumed, 0 when the host must pass it on. */
 uint32_t drakey_session_consumed(const DrakeySession *session);
-/* Characters to delete before the caret (0 unless the effect is a replace). */
+/* Code points to delete before the caret (0 unless the effect is a replace). */
 uint32_t drakey_session_before(const DrakeySession *session);
 /* Text of the effect: the replacement, the preedit or the committed preedit. */
 const char *drakey_session_text(const DrakeySession *session);

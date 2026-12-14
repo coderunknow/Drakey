@@ -320,6 +320,12 @@ emit_diff(old: &str, new: &str):
 and returns only the remainder, so a keystroke that only adds a letter emits `Insert` (delete 0). Covered
 by the transcript tests and the JSONL replay (`crates/drakey-core/tests/data/telex.jsonl`).
 
+**Implemented (2026-12-14):** the common prefix is found at grapheme-cluster granularity
+(`drakey_core::unicode::common_prefix_clusters`), so a replacement never splits a letter: the base and
+the marks that belong to it are one unit. The count that comes out is still in code points, so the
+invariant below holds in one place: **the host always deletes code points, and the session, the C ABI
+and the engine all count the same way.**
+
 Rules:
 
 1. Deletion counts are in **code points**, because that is what text stores delete. Grapheme-cluster

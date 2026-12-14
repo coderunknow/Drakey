@@ -394,7 +394,7 @@ impl Engine {
         let text = self
             .word
             .render_form(self.options.tone_style, self.options.unicode);
-        let prefix = common_prefix_chars(&self.shown, &text);
+        let prefix = crate::unicode::common_prefix_clusters(&self.shown, &text);
         let before = self.shown.chars().count().saturating_sub(prefix);
         let insert: String = text.chars().skip(prefix).collect();
         self.shown = text;
@@ -403,11 +403,6 @@ impl Engine {
             text: insert,
         }
     }
-}
-
-/// Number of leading characters two strings share.
-fn common_prefix_chars(a: &str, b: &str) -> usize {
-    a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count()
 }
 
 /// Offers a key to the method.
@@ -618,6 +613,46 @@ mod tests {
             }
         );
         assert_eq!(e.text(), "vie\u{0302}\u{0323}t");
+    }
+
+    #[test]
+    fn a_replacement_never_splits_a_letter() {
+        let mut e = Engine::new(Options {
+            method: Method::Telex,
+            unicode: UnicodeForm::Nfd,
+            ..Options::default()
+        });
+        assert_eq!(
+            e.key('v'),
+            Action::Replace {
+                before: 0,
+                text: "v".to_string()
+            }
+        );
+        assert_eq!(
+            e.key('i'),
+            Action::Replace {
+                before: 0,
+                text: "i".to_string()
+            }
+        );
+        assert_eq!(
+            e.key('e'),
+            Action::Replace {
+                before: 0,
+                text: "e".to_string()
+            }
+        );
+        // The tone adds a mark to the letter, so the whole letter is
+        // replaced: the caret never comes to rest between the base and the
+        // mark.
+        assert_eq!(
+            e.key('e'),
+            Action::Replace {
+                before: 1,
+                text: "e\u{0302}".to_string()
+            }
+        );
     }
 
     #[test]

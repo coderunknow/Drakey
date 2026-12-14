@@ -247,9 +247,81 @@ fn compose_letter(base: char, shape: Shape, tone: Tone, upper: bool) -> Option<S
     }
 }
 
+/// True when the character is a combining mark.
+///
+/// The blocks are the ones the Vietnamese marks live in (the combining
+/// diacritical marks) and the marks of the neighbouring scripts; the engine
+/// never produces anything else.
+fn is_combining_mark(ch: char) -> bool {
+    matches!(ch as u32,
+        0x0300..=0x036F   // combining diacritical marks
+        | 0x0483..=0x0489 // Cyrillic
+        | 0x0591..=0x05BD // Hebrew
+        | 0x0610..=0x061A // Arabic
+        | 0x064B..=0x065F // Arabic
+        | 0x0670          // Arabic
+        | 0x06D6..=0x06DC // Arabic
+        | 0x0711          // Syriac
+        | 0x0730..=0x074A // Syriac
+        | 0x07A6..=0x07B0 // NKo
+        | 0x07EB..=0x07F3 // NKo
+        | 0x1AB0..=0x1AFF // combining diacritical marks extended
+        | 0x1DC0..=0x1DFF // combining diacritical marks supplement
+        | 0x20D0..=0x20F0 // combining diacritical marks for symbols
+        | 0xFE20..=0xFE2F // combining half marks
+    )
+}
+
+/// The number of code points two texts share at the start.
+///
+/// The texts are compared by grapheme cluster, so the common prefix never
+/// ends inside a letter: a base character and the marks that belong to it are
+/// one unit. A replacement therefore never splits a letter in half, and the
+/// caret never comes to rest between a base and its mark.
+///
+/// The count is in code points, because that is what the host deletes
+/// (`docs/planning/07-spec-engine.md` §10).
+#[must_use]
+pub fn common_prefix_clusters(a: &str, b: &str) -> usize {
+    let mut left = a.chars().peekable();
+    let mut right = b.chars().peekable();
+    let mut count = 0usize;
+    loop {
+        let Some(base_a) = left.next() else {
+            break;
+        };
+        let Some(base_b) = right.next() else {
+            break;
+        };
+        if base_a != base_b {
+            break;
+        }
+        // The marks of the two clusters have to be the same, otherwise the
+        // whole cluster is replaced.
+        let mut marks = 0usize;
+        loop {
+            let mark_a = left.peek().copied().filter(|ch| is_combining_mark(*ch));
+            let mark_b = right.peek().copied().filter(|ch| is_combining_mark(*ch));
+            match (mark_a, mark_b) {
+                (Some(mark_a), Some(mark_b)) if mark_a == mark_b => {
+                    left.next();
+                    right.next();
+                    marks += 1;
+                }
+                (None, None) => break,
+                // The clusters differ: the common prefix ends before the
+                // base, so the whole cluster is replaced.
+                _ => return count,
+            }
+        }
+        count += 1 + marks;
+    }
+    count
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{to_nfc, to_nfd, UnicodeForm};
+    use super::{common_prefix_clusters, to_nfc, to_nfd, UnicodeForm};
 
     #[test]
     fn the_forms_have_names() {
@@ -320,6 +392,24 @@ mod tests {
             assert_eq!(to_nfd(&to_nfd(text)), to_nfd(text));
             assert_eq!(to_nfc(&to_nfc(text)), to_nfc(text));
         }
+    }
+
+    #[test]
+    fn the_common_prefix_never_ends_inside_a_letter() {
+        // The base and its mark are one unit: the prefix stops before the
+        // base, so the whole letter is replaced.
+        assert_eq!(common_prefix_clusters("vie", "vie\u{0302}"), 2);
+        assert_eq!(common_prefix_clusters("vie\u{0302}", "vie"), 2);
+        assert_eq!(common_prefix_clusters("vie\u{0302}", "vie\u{0302}\u{0323}"), 2);
+    }
+
+    #[test]
+    fn the_common_prefix_counts_the_code_points_it_shares() {
+        assert_eq!(common_prefix_clusters("", "abc"), 0);
+        assert_eq!(common_prefix_clusters("abc", ""), 0);
+        assert_eq!(common_prefix_clusters("abc", "abc"), 3);
+        assert_eq!(common_prefix_clusters("abc", "abd"), 2);
+        assert_eq!(common_prefix_clusters("vi\u{1EC7}t", "vi\u{1EC7}t"), 4);
     }
 
     #[test]

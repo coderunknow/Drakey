@@ -52,22 +52,31 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 - `drakey_config::Config` reads the configuration file (schema 1): the method, the tone style, the
   inline policy, the Unicode form, the token limit and the per-application rules (name, enabled,
   method override, preedit, reason). An unknown schema version or an unknown field is an error.
+- The per-application rules reach the session: `Session::set_app_rules` (and `add_app_rule`,
+  `clear_app_rules`) apply the rule of the application in focus whenever the focus changes. A rule
+  can switch the Vietnamese engine off, choose the method of that application and ask for a preedit
+  window. The method goes back to the one of the session when the focus leaves the application.
+  The C ABI exposes the same thing (`drakey_session_add_app_rule`,
+  `drakey_session_clear_app_rules`).
+- **The deletion count is in code points** — engine, session, C ABI and host all count the same way
+  ([07 §10](07-spec-engine.md)). The common prefix of two renderings is found at grapheme-cluster
+  granularity, so a replacement never splits a letter: the base and its marks are one unit.
 
 ### Test inventory
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 130 | letter/tone tables, tone placement, methods, engine, casing, Unicode forms (55), TOML reader and loader (23), session (18), CLI (10), FFI (13), configuration (11) |
+| Unit tests | 143 | letter/tone tables, tone placement, methods, engine, casing, Unicode forms (61), TOML reader and loader (23), session (22), CLI (10), FFI (16), configuration (11) |
 | Transcript tests | 4 suites, 117 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
-| Session tests | 18 | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, a host simulation |
+| Session tests | 22 | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, the per-application rules, a host simulation |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
-| FFI tests | 13 | ABI version, typing over the ABI, the session over the ABI, the session status, the application policy, null-pointer safety |
+| FFI tests | 16 | ABI version, typing over the ABI, the session over the ABI, the session status, the application policy, the application rules, null-pointer safety |
 | CLI unit tests | 10 | JSON reader, effect normalisation, percentiles, the Unicode form |
-| Configuration tests | 7 | the shipped file, the settings, the rules, the refused files |
+| Configuration tests | 8 | the shipped file, the settings, the rules, the rules applied to a session, the refused files |
 | CLI integration (CI) | 15 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show` |
 
 Behaviour evidence, with the exact inputs and limits, is in

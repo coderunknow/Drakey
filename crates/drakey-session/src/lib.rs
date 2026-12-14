@@ -89,9 +89,13 @@ impl InlineEdit {
 /// What the session asks the host to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
-    /// Replace `before` characters before the caret with `text`.
+    /// Replace `before` code points before the caret with `text`.
     Replace {
-        /// How many characters to delete before the caret.
+        /// How many code points to delete before the caret.
+        ///
+        /// The count is in code points, not in grapheme clusters, because
+        /// that is what the host deletes
+        /// (`docs/planning/07-spec-engine.md` §10).
         before: usize,
         /// The text to insert.
         text: String,
