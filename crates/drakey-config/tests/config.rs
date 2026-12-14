@@ -174,7 +174,8 @@ fn the_file_may_name_the_method_file() {
 
 #[test]
 fn an_empty_method_file_is_refused() {
-    let error = Config::parse("schema = 1\nmethod_file = \"  \"\n").expect_err("the file is refused");
+    let error =
+        Config::parse("schema = 1\nmethod_file = \"  \"\n").expect_err("the file is refused");
     assert!(
         error.message.contains("method_file"),
         "message was {:?}",
