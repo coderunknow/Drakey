@@ -234,7 +234,11 @@ fn the_upper_case_characters_are_the_upper_case_of_the_lower_case_ones() {
         assert!(upper.upper, "the second item of a pair is upper case");
         assert_eq!(
             upper.character(),
-            lower.character().to_uppercase().next().unwrap_or(lower.character()),
+            lower
+                .character()
+                .to_uppercase()
+                .next()
+                .unwrap_or(lower.character()),
             "the upper case of {} differs",
             lower.character()
         );

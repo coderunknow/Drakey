@@ -118,9 +118,7 @@ fn a_profile_changes_the_settings_of_the_file() {
          method = \"vni\"\n",
     )
     .expect("the file is valid");
-    let applied = config
-        .with_profile("VNI")
-        .expect("the profile is applied");
+    let applied = config.with_profile("VNI").expect("the profile is applied");
     assert_eq!(applied.method, Method::Vni);
     let options: Options = applied.options();
     assert_eq!(options.method, Method::Vni);
@@ -132,16 +130,18 @@ fn an_unknown_profile_is_refused() {
     let error = config
         .with_profile("nope")
         .expect_err("the profile is refused");
-    assert!(error.message.contains("nope"), "message was {:?}", error.message);
+    assert!(
+        error.message.contains("nope"),
+        "message was {:?}",
+        error.message
+    );
 }
 
 #[test]
 fn the_shipped_file_has_a_profile() {
     let config = Config::parse(SHIPPED).expect("the shipped file is valid");
     assert_eq!(config.profiles.len(), 1);
-    let applied = config
-        .with_profile("vni")
-        .expect("the profile is applied");
+    let applied = config.with_profile("vni").expect("the profile is applied");
     assert_eq!(applied.method, Method::Vni);
 }
 

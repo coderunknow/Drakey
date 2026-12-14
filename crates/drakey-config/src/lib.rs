@@ -251,7 +251,9 @@ impl Config {
             config.max_token_chars = limit;
         }
         for rule in &profile.rules {
-            config.rules.retain(|old| !old.name.eq_ignore_ascii_case(&rule.name));
+            config
+                .rules
+                .retain(|old| !old.name.eq_ignore_ascii_case(&rule.name));
             config.rules.push(rule.clone());
         }
         Ok(config)
@@ -333,7 +335,13 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
     for key in table.keys() {
         if !matches!(
             key.as_str(),
-            "name" | "method" | "tone_style" | "inline_edit" | "unicode" | "max_token_chars" | "app"
+            "name"
+                | "method"
+                | "tone_style"
+                | "inline_edit"
+                | "unicode"
+                | "max_token_chars"
+                | "app"
         ) {
             return Err(Error {
                 message: format!("unknown field {key:?} in a 'profile' entry"),
@@ -548,9 +556,7 @@ mod tests {
         .expect("the file is valid");
         let profile = config.profile("VNI").expect("the profile is found");
         assert_eq!(profile.method, Some(Method::Vni));
-        let applied = config
-            .with_profile("vni")
-            .expect("the profile is applied");
+        let applied = config.with_profile("vni").expect("the profile is applied");
         assert_eq!(applied.method, Method::Vni);
         assert_eq!(applied.max_token_chars, 12);
         // The settings the profile does not name stay as they are.
@@ -588,7 +594,11 @@ mod tests {
         let error = config
             .with_profile("nope")
             .expect_err("the profile is refused");
-        assert!(error.message.contains("nope"), "message was {:?}", error.message);
+        assert!(
+            error.message.contains("nope"),
+            "message was {:?}",
+            error.message
+        );
     }
 
     #[test]
@@ -601,15 +611,22 @@ mod tests {
              mothod = \"vni\"\n",
         )
         .expect_err("the file is refused");
-        assert!(error.message.contains("mothod"), "message was {:?}", error.message);
+        assert!(
+            error.message.contains("mothod"),
+            "message was {:?}",
+            error.message
+        );
     }
 
     #[test]
     fn a_profile_without_a_name_is_refused() {
-        let error =
-            Config::parse("schema = 1\n\n[[profile]]\nmethod = \"vni\"\n")
-                .expect_err("the file is refused");
-        assert!(error.message.contains("name"), "message was {:?}", error.message);
+        let error = Config::parse("schema = 1\n\n[[profile]]\nmethod = \"vni\"\n")
+            .expect_err("the file is refused");
+        assert!(
+            error.message.contains("name"),
+            "message was {:?}",
+            error.message
+        );
     }
 
     #[test]

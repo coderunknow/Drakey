@@ -749,16 +749,19 @@ mod tests {
             .and_then(Value::as_array)
             .expect("profiles");
         assert_eq!(profiles.len(), 2);
-        let first = profiles.first().and_then(Value::as_table).expect("first profile");
+        let first = profiles
+            .first()
+            .and_then(Value::as_table)
+            .expect("first profile");
         let apps = first.get("app").and_then(Value::as_array).expect("apps");
         assert_eq!(apps.len(), 1);
         let app = apps.first().and_then(Value::as_table).expect("app");
         assert_eq!(app.get("name"), Some(&Value::String("Editor".to_string())));
-        let second = profiles.get(1).and_then(Value::as_table).expect("second profile");
-        assert_eq!(
-            second.get("name"),
-            Some(&Value::String("two".to_string()))
-        );
+        let second = profiles
+            .get(1)
+            .and_then(Value::as_table)
+            .expect("second profile");
+        assert_eq!(second.get("name"), Some(&Value::String("two".to_string())));
         let apps = second.get("app").and_then(Value::as_array).expect("apps");
         let app = apps.first().and_then(Value::as_table).expect("app");
         assert_eq!(
@@ -769,10 +772,9 @@ mod tests {
 
     #[test]
     fn reads_a_table_inside_an_array_of_tables() {
-        let document = parse(
-            "[[profile]]\nname = \"one\"\n\n[profile.settings]\nmethod = \"vni\"\n",
-        )
-        .expect("document");
+        let document =
+            parse("[[profile]]\nname = \"one\"\n\n[profile.settings]\nmethod = \"vni\"\n")
+                .expect("document");
         let profiles = document
             .get("profile")
             .and_then(Value::as_array)
