@@ -765,17 +765,17 @@ fn cmd_methods(args: &[String]) -> ExitCode {
         let text = match std::fs::read_to_string(file) {
             Ok(text) => text,
             Err(err) => {
-                eprintln!("{file}: cannot read the file: {err}");
+                eprintln!("{}: cannot read the file: {err}", file.display());
                 failures += 1;
                 continue;
             }
         };
         let (lines, failure) = check_method_text(&text, false);
         for line in lines {
-            println!("{file}: {line}");
+            println!("{}: {line}", file.display());
         }
         if let Some(reason) = failure {
-            eprintln!("{file}: {reason}");
+            eprintln!("{}: {reason}", file.display());
             failures += 1;
         }
     }
@@ -787,16 +787,16 @@ fn cmd_methods(args: &[String]) -> ExitCode {
 }
 
 /// The method files of a directory, in name order.
-fn method_files(dir: &str) -> Result<Vec<String>, String> {
+///
+/// The paths stay as the file system gave them: a name that is not UTF-8 is
+/// still read under its own name. `display()` is for messages only.
+fn method_files(dir: &str) -> Result<Vec<std::path::PathBuf>, String> {
     let entries = std::fs::read_dir(dir).map_err(|err| format!("cannot read {dir}: {err}"))?;
     let paths: Vec<std::path::PathBuf> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .collect();
-    Ok(method_paths(paths)
-        .into_iter()
-        .map(|path| path.display().to_string())
-        .collect())
+    Ok(method_paths(paths))
 }
 
 /// Keeps the `.toml` paths and puts them in order. The extension is matched
@@ -854,40 +854,38 @@ fn cmd_method(args: &[String]) -> ExitCode {
 /// Resolves a path of the configuration file against its directory.
 ///
 /// The result is normalized: a `..` that walks back out of a directory is
-/// removed, so the path that is printed is the path the user knows. A path
-/// that stays absolute keeps its root.
+/// removed, so the path that is printed is the path the user knows. A `..`
+/// that climbs above a relative start is kept, and a path that stays absolute
+/// keeps its root.
 fn resolve_against(config_path: &str, named: &str) -> String {
-    use std::path::Component;
+    use std::path::{Component, PathBuf};
     let path = std::path::Path::new(config_path);
     let base = match path.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
-        _ => std::path::PathBuf::new(),
+        _ => PathBuf::new(),
     };
     let joined = base.join(named);
-    let mut parts: Vec<String> = Vec::new();
-    let mut prefix = String::new();
-    let mut absolute = false;
+    // A `..` removes only a normal name before it. It never removes a `..`
+    // that was kept, and it never goes above the root.
+    let mut kept: Vec<Component<'_>> = Vec::new();
     for component in joined.components() {
         match component {
-            Component::Prefix(prefix_part) => {
-                prefix = prefix_part.as_os_str().to_string_lossy().into_owned();
-            }
-            Component::RootDir => absolute = true,
             Component::CurDir => {}
-            Component::ParentDir => {
-                if parts.pop().is_none() {
-                    parts.push("..".to_string());
+            Component::ParentDir => match kept.last() {
+                Some(Component::Normal(_)) => {
+                    kept.pop();
                 }
-            }
-            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => kept.push(component),
+            },
+            other => kept.push(other),
         }
     }
-    let mut resolved = prefix;
-    if absolute {
-        resolved.push('/');
+    let mut resolved = PathBuf::new();
+    for component in kept {
+        resolved.push(component.as_os_str());
     }
-    resolved.push_str(&parts.join("/"));
-    resolved
+    resolved.to_string_lossy().into_owned()
 }
 
 /// Reads a configuration file.
@@ -1054,8 +1052,8 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_method_text, describe, method_paths, percentile, self_test, type_into,
-        type_lines,
+        bench_json, check_method_text, describe, method_paths, percentile, resolve_against,
+        self_test, type_into, type_lines,
     };
     use drakey_core::{Action, Engine, Options};
 
@@ -1181,6 +1179,22 @@ mod tests {
             .map(|path| path.display().to_string())
             .collect();
         assert_eq!(kept, vec!["a.toml".to_string(), "b.toml".to_string()]);
+    }
+
+    #[test]
+    fn resolve_against_keeps_each_unresolved_parent() {
+        // The comparison is by path components, so it holds on every platform.
+        let cases = [
+            ("dir/config.toml", "../../methods", "../methods"),
+            ("config.toml", "../methods", "../methods"),
+            ("/etc/drakey/config.toml", "../../x", "/x"),
+            ("a/b.toml", "./methods/../methods", "a/methods"),
+            ("/config.toml", "../x", "/x"),
+        ];
+        for (config, named, expected) in cases {
+            let got = std::path::PathBuf::from(resolve_against(config, named));
+            assert_eq!(got, std::path::PathBuf::from(expected), "{config} + {named}");
+        }
     }
 
     #[test]

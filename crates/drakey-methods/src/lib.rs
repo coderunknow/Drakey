@@ -353,15 +353,23 @@ impl SourceRule {
                             "rule {position}: 'last_vowel_in' must name at least one vowel"
                         )));
                     }
-                    // A fixed shape only applies to the vowels that take it:
-                    // `horn` with `last_vowel_in = ["a"]` could never fire.
-                    if choice != ShapeChoice::Auto {
-                        let takes = |base: &char| shape_of_base(*base) == Some(choice.shape());
-                        if !list.iter().any(takes) {
-                            return Err(Error::new(format!(
-                                "rule {position}: 'last_vowel_in' names no vowel that takes a {}",
-                                choice.name()
-                            )));
+                    // Every named vowel must take the shape: a vowel that cannot
+                    // take it would reach the engine with its mark dropped.
+                    for base in list {
+                        let fits = match choice {
+                            ShapeChoice::Auto => auto_shape(*base).is_some(),
+                            fixed => takes(*base, fixed.shape()),
+                        };
+                        if !fits {
+                            return Err(Error::new(match choice {
+                                ShapeChoice::Auto => format!(
+                                    "rule {position}: 'last_vowel_in' names {base:?}, which 'auto' cannot shape"
+                                ),
+                                fixed => format!(
+                                    "rule {position}: 'last_vowel_in' names {base:?}, which does not take a {}",
+                                    fixed.name()
+                                ),
+                            }));
                         }
                     }
                 }
@@ -452,15 +460,27 @@ impl SourceRule {
     }
 }
 
-/// The shape a base vowel takes under `auto`: `a` a breve, `o` and `u` a horn
-/// and `e` a circumflex. Other bases take no shape.
-fn shape_of_base(base: char) -> Option<Shape> {
+/// The shape `auto` gives a base vowel: `a` a breve, `e` a circumflex, `o` and
+/// `u` a horn. Other vowels take none, so `auto` cannot name them.
+fn auto_shape(base: char) -> Option<Shape> {
     match base {
         'a' => Some(Shape::Breve),
-        'o' | 'u' => Some(Shape::Horn),
         'e' => Some(Shape::Circumflex),
+        'o' | 'u' => Some(Shape::Horn),
         _ => None,
     }
+}
+
+/// Whether the base vowel can take `shape` at all: `a` a breve or a
+/// circumflex, `e` a circumflex, `o` a horn or a circumflex, `u` a horn.
+fn takes(base: char, shape: Shape) -> bool {
+    matches!(
+        (base, shape),
+        ('a', Shape::Breve | Shape::Circumflex)
+            | ('e', Shape::Circumflex)
+            | ('o', Shape::Horn | Shape::Circumflex)
+            | ('u', Shape::Horn)
+    )
 }
 
 /// Check the conditions of a rule and return the vowel list, if it has one.
@@ -769,7 +789,56 @@ shape = "horn"
 when = { last_vowel_in = ["a"] }
 "#;
         let error = load(method).expect_err("horn cannot apply to a");
-        assert!(error.to_string().contains("takes a horn"), "{error}");
+        assert!(error.to_string().contains("does not take a horn"), "{error}");
+    }
+
+    #[test]
+    fn a_fixed_shape_is_checked_for_every_named_vowel() {
+        // `i` takes no horn, so naming it beside `o` is an error, not a
+        // silently dropped mark.
+        let method = r#"
+schema = 1
+id = "horn-on-i"
+
+[[rule]]
+key = "w"
+kind = "shape"
+shape = "horn"
+when = { last_vowel_in = ["o", "i"] }
+"#;
+        let error = load(method).expect_err("horn cannot apply to i");
+        assert!(error.to_string().contains("names 'i'"), "{error}");
+    }
+
+    #[test]
+    fn circumflex_on_a_loads_because_a_takes_it() {
+        let method = r#"
+schema = 1
+id = "circumflex-on-a"
+
+[[rule]]
+key = "a"
+kind = "shape"
+shape = "circumflex"
+when = { last_vowel_in = ["a"] }
+"#;
+        assert!(load(method).is_ok(), "a takes a circumflex");
+    }
+
+    #[test]
+    fn auto_cannot_name_a_vowel_it_cannot_shape() {
+        let method = r#"
+schema = 1
+id = "auto-on-i"
+
+[[rule]]
+key = "w"
+kind = "shape"
+shape = "auto"
+when = { last_vowel_in = ["a", "i"] }
+"#;
+        let error = load(method).expect_err("auto has no shape for i");
+        assert!(error.to_string().contains("'auto' cannot shape"), "{error}");
     }
 
     #[test]

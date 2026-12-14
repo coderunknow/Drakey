@@ -359,10 +359,6 @@ pub struct Session {
     /// The policy entries that a rule added, so clearing the rules removes
     /// only those and never an entry of the user's own policy.
     rule_apps: Vec<String>,
-    /// Commits the session owes the host but could not return yet: a setter
-    /// that changes the mode returns nothing, so the commit waits here and is
-    /// delivered with the next key, backspace, escape or event.
-    pending: Vec<Effect>,
     /// The method the session was created with; a rule may override it.
     base_method: Method,
     /// Whether the session was created enabled. A focus change without a rule
@@ -405,7 +401,6 @@ impl Session {
             app: None,
             rules: Vec::new(),
             rule_apps: Vec::new(),
-            pending: Vec::new(),
             base_method: options.method,
             base_enabled: options.enabled,
             surrounding: None,
@@ -418,33 +413,32 @@ impl Session {
     /// `delete_before`, preedit needs `preedit`). When the mode changes while a
     /// word is open, the word is dropped: the inline text is already in the
     /// document, and committing it again from a preedit window would write it
-    /// twice.
-    pub fn set_capabilities(&mut self, capabilities: Capabilities) {
+    /// twice. The returned effects are the host's: the composed text of an open
+    /// preedit is committed here.
+    pub fn set_capabilities(&mut self, capabilities: Capabilities) -> Vec<Effect> {
         let before = self.mode();
         self.capabilities = capabilities;
-        // These setters return nothing: the commit waits in `pending`.
-        let effects = self.drop_token_if_the_mode_changed(before);
-        self.pending.extend(effects);
+        self.drop_token_if_the_mode_changed(before)
     }
 
     /// Set the inline-edit policy.
     ///
-    /// See [`Session::set_capabilities`] for what happens to an open word.
-    pub fn set_inline_edit(&mut self, inline_edit: InlineEdit) {
+    /// See [`Session::set_capabilities`] for what happens to an open word and
+    /// for the returned effects.
+    pub fn set_inline_edit(&mut self, inline_edit: InlineEdit) -> Vec<Effect> {
         let before = self.mode();
         self.inline_edit = inline_edit;
-        let effects = self.drop_token_if_the_mode_changed(before);
-        self.pending.extend(effects);
+        self.drop_token_if_the_mode_changed(before)
     }
 
     /// Set the application policy (the preedit list).
     ///
-    /// See [`Session::set_capabilities`] for what happens to an open word.
-    pub fn set_app_policy(&mut self, policy: AppPolicy) {
+    /// See [`Session::set_capabilities`] for what happens to an open word and
+    /// for the returned effects.
+    pub fn set_app_policy(&mut self, policy: AppPolicy) -> Vec<Effect> {
         let before = self.mode();
         self.policy = policy;
-        let effects = self.drop_token_if_the_mode_changed(before);
-        self.pending.extend(effects);
+        self.drop_token_if_the_mode_changed(before)
     }
 
     /// Sets the per-application rules.
@@ -461,8 +455,9 @@ impl Session {
     /// The open word is dropped when the mode changes, exactly as when the
     /// capabilities or the policy change.
     pub fn set_app_rules(&mut self, rules: Vec<AppRule>) -> Vec<Effect> {
+        let before = self.mode();
         self.rules = rules;
-        self.apply_rules()
+        self.apply_rules(before)
     }
 
     /// Adds one rule to the list and applies it.
@@ -470,11 +465,12 @@ impl Session {
     /// A rule for an application that is already on the list replaces the
     /// old one, so the list never holds two rules for the same application.
     pub fn add_app_rule(&mut self, rule: AppRule) -> Vec<Effect> {
+        let before = self.mode();
         let name = rule.name.trim().to_string();
         self.rules
             .retain(|old| !old.name.trim().eq_ignore_ascii_case(&name));
         self.rules.push(rule);
-        self.apply_rules()
+        self.apply_rules(before)
     }
 
     /// Removes every rule and applies the base settings again.
@@ -482,11 +478,9 @@ impl Session {
     /// The policy entries that the rules added are removed too; an entry of
     /// the user's own policy stays.
     pub fn clear_app_rules(&mut self) -> Vec<Effect> {
+        let before = self.mode();
         self.rules.clear();
-        for name in std::mem::take(&mut self.rule_apps) {
-            self.policy.remove_app(&name);
-        }
-        self.apply_rules()
+        self.apply_rules(before)
     }
 
     /// The rules of the session.
@@ -497,13 +491,14 @@ impl Session {
 
     /// Applies the rule of the application in focus.
     ///
-    /// The open preedit is committed before the method changes: the engine
-    /// closes the word on a method change, and the window would otherwise
-    /// keep text that is no longer composed.
-    fn apply_rules(&mut self) -> Vec<Effect> {
-        let before = self.mode();
+    /// `before` is the mode the session had before the caller changed the
+    /// policy or the rules, so the caller passes it in. The open preedit is
+    /// committed before the method changes: the engine closes the word on a
+    /// method change, and the window would otherwise keep text that is no
+    /// longer composed.
+    fn apply_rules(&mut self, before: Mode) -> Vec<Effect> {
         let mut effects = Vec::new();
-        if self.is_preedit() {
+        if before == Mode::Preedit {
             let text = self.engine.text();
             effects = self.commit_preedit(text);
         }
@@ -530,9 +525,15 @@ impl Session {
         // The engine commits the open word when the method changes, so the
         // text is never re-interpreted by another method.
         self.engine.set_options(options);
+        // The entries that earlier rules added go first, so an application
+        // whose rule no longer asks for a preedit leaves the list.
+        for name in std::mem::take(&mut self.rule_apps) {
+            self.policy.remove_app(&name);
+        }
         if let Some((name, reason)) = preedit {
-            self.policy.add_app(&name, reason.as_deref());
-            if !self.rule_apps.iter().any(|app| app == &name) {
+            // An entry of the user's own policy is not the rule's to remove.
+            if !self.policy.requires_preedit(&name) {
+                self.policy.add_app(&name, reason.as_deref());
                 self.rule_apps.push(name);
             }
         }
@@ -654,43 +655,17 @@ impl Session {
     /// Offer a key to the session.
     pub fn key(&mut self, ch: char) -> Outcome {
         if self.secure {
-            return self.with_pending(Outcome::idle(Status::Secure));
+            return Outcome::idle(Status::Secure);
         }
-        let outcome = match self.mode() {
+        match self.mode() {
             Mode::Refuse => Outcome::idle(Status::Unsupported),
             Mode::Preedit => self.key_preedit(ch),
             Mode::Inline => self.key_inline(ch),
-        };
-        self.with_pending(outcome)
-    }
-
-    /// Delivers the commits the host has not received, when `outcome` has no
-    /// effect of its own.
-    ///
-    /// The C ABI carries one effect per call. A key's own effect (a replace or
-    /// a preedit) is what the host must apply to keep the typed text right, so
-    /// it is never displaced: the commit waits in `pending` for the next call
-    /// that has no effect. Nothing is dropped and nothing is repeated.
-    fn with_pending(&mut self, outcome: Outcome) -> Outcome {
-        if self.pending.is_empty() || !outcome.effects.is_empty() {
-            return outcome;
-        }
-        Outcome {
-            consumed: outcome.consumed,
-            effects: std::mem::take(&mut self.pending),
-            status: outcome.status,
         }
     }
 
     /// Delete one typed key.
     pub fn backspace(&mut self) -> Outcome {
-        let outcome = self.backspace_now();
-        self.with_pending(outcome)
-    }
-
-    /// The backspace itself; the commits the host is owed are added by
-    /// [`Session::backspace`].
-    fn backspace_now(&mut self) -> Outcome {
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
@@ -727,12 +702,6 @@ impl Session {
     /// deletion: if the host rewrote the text around the caret, the token is
     /// dropped instead of deleting text that is not ours.
     pub fn escape(&mut self) -> Outcome {
-        let outcome = self.escape_now();
-        self.with_pending(outcome)
-    }
-
-    /// The escape itself; see [`Session::escape`].
-    fn escape_now(&mut self) -> Outcome {
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
@@ -770,25 +739,20 @@ impl Session {
 
     /// Handle an event that is not a key.
     pub fn event(&mut self, event: SessionEvent) -> Outcome {
-        let outcome = self.event_now(event);
-        self.with_pending(outcome)
-    }
-
-    /// The event itself; see [`Session::event`].
-    fn event_now(&mut self, event: SessionEvent) -> Outcome {
         match event {
             SessionEvent::FocusIn { app } => {
                 // The focus change ends the open word first: a preedit that is
                 // still composed is committed to the application it belongs to.
+                let before = self.mode();
                 let mut effects = Vec::new();
-                if self.is_preedit() {
+                if before == Mode::Preedit {
                     let text = self.engine.text();
                     effects = self.commit_preedit(text);
                 }
                 self.app = app;
                 self.engine.reset();
                 self.surrounding = None;
-                effects.extend(self.apply_rules());
+                effects.extend(self.apply_rules(before));
                 Outcome {
                     consumed: false,
                     effects,
@@ -796,23 +760,26 @@ impl Session {
                 }
             }
             SessionEvent::FocusOut => {
-                let effects = self.commit();
-                self.reset();
+                let mut effects = self.commit();
+                effects.extend(self.reset());
                 Outcome {
                     consumed: false,
                     effects,
                     status: Status::Ok,
                 }
             }
-            SessionEvent::Reset => {
-                self.reset();
-                Outcome::idle(Status::Ok)
-            }
+            SessionEvent::Reset => Outcome {
+                consumed: false,
+                effects: self.reset(),
+                status: Status::Ok,
+            },
             SessionEvent::SecureInput(secure) => {
                 self.secure = secure;
-                self.engine.reset();
-                self.surrounding = None;
-                Outcome::idle(Status::Ok)
+                Outcome {
+                    consumed: false,
+                    effects: self.reset(),
+                    status: Status::Ok,
+                }
             }
             SessionEvent::SurroundingText(text) => {
                 self.surrounding = text.map(|text| self.normalize(&text));
@@ -822,17 +789,30 @@ impl Session {
                 // The application rewrote the text: the open token is not ours
                 // any more, so it is dropped rather than applied to the wrong
                 // place.
-                self.engine.reset();
-                self.surrounding = None;
-                Outcome::idle(Status::Ok)
+                Outcome {
+                    consumed: false,
+                    effects: self.reset(),
+                    status: Status::Ok,
+                }
             }
         }
     }
 
     /// Forget the open token.
-    pub fn reset(&mut self) {
+    ///
+    /// When a preedit window is open, the returned effect clears it: the
+    /// composed text is dropped, so the host must stop showing it.
+    pub fn reset(&mut self) -> Vec<Effect> {
+        let effects = if self.is_preedit() && !self.engine.text().is_empty() {
+            vec![Effect::Preedit {
+                text: String::new(),
+            }]
+        } else {
+            Vec::new()
+        };
         self.engine.reset();
         self.surrounding = None;
+        effects
     }
 
     /// A read-only view of the session.
@@ -992,7 +972,8 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::{
-        AppPolicy, AppRule, Capabilities, Effect, Options, Outcome, Session, SessionEvent, Status,
+        AppPolicy, AppRule, Capabilities, Effect, InlineEdit, Options, Outcome, Session,
+        SessionEvent, Status,
     };
     use drakey_core::{Method, UnicodeForm};
 
@@ -1401,7 +1382,8 @@ mod tests {
             preedit: true,
             surrounding_text: false,
         });
-        session.set_app_policy(AppPolicy::parse("[[app]]\nname = \"Notes\"\n").expect("policy"));
+        let policy = AppPolicy::parse("[[app]]\nname = \"Notes\"\n").expect("policy");
+        session.set_app_policy(policy);
         session.set_app_rules(vec![AppRule {
             name: "Editor".to_string(),
             enabled: true,
@@ -1453,9 +1435,9 @@ mod tests {
     }
 
     #[test]
-    fn a_mode_change_commits_the_preedit_with_the_next_key() {
-        // The setter returns nothing, so the composed text is owed to the
-        // host: it arrives with the next key, before that key's own effect.
+    fn a_mode_change_commits_the_preedit_at_once() {
+        // The setter returns the commit, so the host applies it before the
+        // next key, and that key's own effect is not displaced.
         let mut session = session();
         session.set_capabilities(Capabilities {
             delete_before: false,
@@ -1465,33 +1447,27 @@ mod tests {
         session.key('v');
         session.key('i');
         // The host can delete now: the open preedit must not be lost.
-        session.set_capabilities(Capabilities {
+        let effects = session.set_capabilities(Capabilities {
             delete_before: true,
             preedit: true,
             surrounding_text: false,
         });
-        let outcome = session.key('a');
-        // The key's own replace holds the single effect slot; the commit
-        // waits for the next call that has no effect.
-        assert!(matches!(
-            outcome.effects.as_slice(),
-            [Effect::Replace { .. }]
-        ));
-        let next = session.event(SessionEvent::AppTextChanged);
         assert_eq!(
-            next.effects,
+            effects,
             vec![Effect::CommitPreedit {
                 text: "vi".to_string()
             }],
             "the composed text must reach the host"
         );
+        let outcome = session.key('a');
+        assert!(matches!(
+            outcome.effects.as_slice(),
+            [Effect::Replace { .. }]
+        ));
     }
 
     #[test]
-    fn the_key_after_a_queued_commit_still_has_its_effect() {
-        // The key's own replace takes the single effect slot, so the queued
-        // commit is not returned with it: a host that reads one effect per
-        // call would otherwise lose the typed key.
+    fn a_committed_preedit_is_not_committed_again() {
         let mut session = session();
         session.set_capabilities(Capabilities {
             delete_before: false,
@@ -1504,16 +1480,56 @@ mod tests {
             preedit: true,
             surrounding_text: false,
         });
-        let outcome = session.key('a');
-        assert!(matches!(
-            outcome.effects.as_slice(),
-            [Effect::Replace { .. }]
-        ));
-        // The commit was not lost: the next call with no effect of its own
-        // delivers it. A focus event that changes nothing has no effect.
-        let next = session.event(SessionEvent::AppTextChanged);
+        for _ in 0..3 {
+            let outcome = session.event(SessionEvent::AppTextChanged);
+            assert!(outcome.effects.is_empty(), "{:?}", outcome.effects);
+        }
+    }
+
+    #[test]
+    fn a_reset_clears_the_open_preedit_window() {
+        // The host shows the preedit; a reset drops the text, so the window
+        // is cleared by an empty preedit.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('v');
         assert_eq!(
-            next.effects,
+            session.event(SessionEvent::Reset).effects,
+            vec![Effect::Preedit {
+                text: String::new()
+            }]
+        );
+        assert!(session.snapshot().raw_keys.is_empty());
+    }
+
+    #[test]
+    fn clearing_the_rules_commits_the_open_preedit() {
+        // The rule's preedit is open; clearing the rules changes the mode to
+        // inline, so the composed text is committed rather than dropped.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.set_app_rules(vec![AppRule {
+            name: "Editor".to_string(),
+            enabled: true,
+            method: None,
+            preedit: true,
+            reason: None,
+        }]);
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        assert!(session.is_preedit());
+        session.key('v');
+        assert_eq!(
+            session.clear_app_rules(),
             vec![Effect::CommitPreedit {
                 text: "v".to_string()
             }]
@@ -1521,29 +1537,107 @@ mod tests {
     }
 
     #[test]
-    fn a_owed_commit_is_delivered_once() {
+    fn a_rule_that_stops_asking_for_a_preedit_leaves_the_list() {
         let mut session = session();
-        session.set_capabilities(Capabilities {
-            delete_before: false,
-            preedit: true,
-            surrounding_text: false,
-        });
-        session.key('v');
         session.set_capabilities(Capabilities {
             delete_before: true,
             preedit: true,
             surrounding_text: false,
         });
-        let mut commits = 0;
-        for _ in 0..3 {
-            let outcome = session.event(SessionEvent::AppTextChanged);
-            commits += outcome
-                .effects
-                .iter()
-                .filter(|e| matches!(e, Effect::CommitPreedit { .. }))
-                .count();
+        let editor = |preedit| AppRule {
+            name: "Editor".to_string(),
+            enabled: true,
+            method: None,
+            preedit,
+            reason: None,
+        };
+        session.set_app_rules(vec![editor(true)]);
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        assert!(session.is_preedit());
+        session.set_app_rules(vec![editor(false)]);
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        assert!(!session.is_preedit(), "the entry of the old rule must go");
+    }
+
+    #[test]
+    fn a_rule_does_not_take_over_an_entry_of_the_user_policy() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
+        let policy = AppPolicy::parse("[[app]]\nname = \"Notes\"\n").expect("policy");
+        session.set_app_policy(policy);
+        session.set_app_rules(vec![AppRule {
+            name: "Notes".to_string(),
+            enabled: true,
+            method: None,
+            preedit: true,
+            reason: None,
+        }]);
+        // The rule applies to the focused application; the entry was already
+        // the user's, so the rule must not claim it.
+        session.event(SessionEvent::FocusIn {
+            app: Some("Notes".to_string()),
+        });
+        session.clear_app_rules();
+        session.event(SessionEvent::FocusIn {
+            app: Some("Notes".to_string()),
+        });
+        assert!(session.is_preedit(), "the user's own entry must stay");
+    }
+
+    #[test]
+    fn every_operation_returns_at_most_one_effect() {
+        // The C ABI records one effect per call. This drives a seeded mix of
+        // keys, setters, rules and events and checks that none returns two.
+        let mut session = session();
+        let mut seed: u32 = 7;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            seed >> 16
+        };
+        let keys = ['a', 's', 'w', 'v', 'i', 'e', 'o', 'd', 'j', 'x', 'f', 'r', 'z'];
+        for _ in 0..5_000 {
+            let effects = match next() % 12 {
+                0 => session.key(keys[next() as usize % keys.len()]).effects,
+                1 => session.backspace().effects,
+                2 => session.escape().effects,
+                3 => session.set_capabilities(Capabilities {
+                    delete_before: next() % 2 == 0,
+                    preedit: next() % 3 != 0,
+                    surrounding_text: next() % 2 == 0,
+                }),
+                4 => session.set_inline_edit(match next() % 3 {
+                    0 => InlineEdit::Auto,
+                    1 => InlineEdit::Always,
+                    _ => InlineEdit::Never,
+                }),
+                5 => session.set_app_rules(vec![AppRule {
+                    name: "Editor".to_string(),
+                    enabled: next() % 4 != 0,
+                    method: None,
+                    preedit: next() % 2 == 0,
+                    reason: None,
+                }]),
+                6 => session
+                    .event(SessionEvent::FocusIn {
+                        app: Some("Editor".to_string()),
+                    })
+                    .effects,
+                7 => session.event(SessionEvent::FocusOut).effects,
+                8 => session.event(SessionEvent::SecureInput(next() % 5 == 0)).effects,
+                9 => session.event(SessionEvent::AppTextChanged).effects,
+                10 => session.clear_app_rules(),
+                _ => session.event(SessionEvent::Reset).effects,
+            };
+            assert!(effects.len() <= 1, "{effects:?}");
         }
-        assert_eq!(commits, 1, "the commit is delivered exactly once");
     }
 
     #[test]

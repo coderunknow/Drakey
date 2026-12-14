@@ -11,7 +11,7 @@ an improvement.
 
 | Setting | Value |
 |---|---|
-| Baseline commit | `20676f9c334090794876e6dd30a4caa4b7bbdaf4` (frozen in `bench/baseline.sha`) |
+| Baseline commit | `20676f9c334090794876e6dd30a4caa4b7bbdaf4` for the runs below (`49124967217`, `49122243569`); the current frozen baseline is `62d25d7c488058509e7f34173945ee37fa346802` (`bench/baseline.sha`), used by the CI paired run from `ffdd5e9` on |
 | Harness | `drakey bench --iters 20000 --json` (unchanged between the two trees) |
 | Iterations per run | 20 000 |
 | Repetitions | 5, interleaved baseline/candidate on the same runner |

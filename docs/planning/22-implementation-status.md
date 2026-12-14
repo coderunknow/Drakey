@@ -187,11 +187,18 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   (`toml`); and the preedit findings in `session`: Escape commits the typed keys, the window shows the
   whole word, a method change commits the open preedit, and clearing rules removes only the entries they added, and a session created disabled stays
   disabled without a rule. These fixes are verified by CI only; see the limitation below.
-  A mode change from `set_capabilities`, `set_inline_edit` or `set_app_policy` commits the open
-  preedit later: those setters return nothing, so the commit is queued and delivered with the next key,
-  backspace, escape or event, exactly once. The host sees it late, not never. A host that never sends
-  another event keeps the text in the queue until it does; the C ABI has no effect for "clear preedit",
-  so an immediate commit needs an API change and is deferred.
+  A mode change from `set_capabilities`, `set_inline_edit` or `set_app_policy`, a rule change, a
+  focus change, and a reset, secure-input change or app text change that closes an open preedit now
+  return the effect they owe in the same call. The earlier queue, which could deliver a commit after
+  the caret had moved, is removed. A closed preedit is cleared with `Preedit` of empty text, the same
+  as backspace to an empty word; the `ClearPreedit` effect in [05 §5](05-architecture.md) is not in
+  the code. Every session operation returns at most one effect, which is what the one-slot C ABI
+  carries; a session test checks this over a seeded run of 5 000 operations. The void FFI calls record
+  their outcome as `drakey_session_focus_out` does, so the host reads it through the same getters.
+  Also fixed: clearing rules commits the open preedit before the mode changes; a rule that stops
+  asking for a preedit leaves the list; a rule no longer takes over an entry of the user's policy.
+  Not verified: no host adapter exists in this repository, so whether a host clears its window on an
+  empty `Preedit` is untested.
 - **Phase 0 items not done here.** The workspace has six crates, not the nine in T-002: `charset`,
   `dict` and `suggest` belong to later phases, and empty placeholders would add no behaviour, so they were
   not created. The CI matrix has Ubuntu, Windows x64 and macOS arm64; the Windows arm64 and macOS Intel

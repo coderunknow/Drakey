@@ -150,7 +150,9 @@ pub(crate) fn shape_auto(word: &mut Word, bases: &[char]) -> Outcome {
     let shape = match base {
         'a' => Shape::Breve,
         'e' => Shape::Circumflex,
-        _ => Shape::Horn,
+        'o' | 'u' => Shape::Horn,
+        // The loader only names these vowels; any other base takes no shape.
+        _ => return Outcome::Literal,
     };
     set_shape_at(word, index, shape)
 }

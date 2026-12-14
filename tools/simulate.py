@@ -217,6 +217,8 @@ class Rule:
             return applied(set_tone(word, self.tone))
         if kind == "shape":
             return applied(shape_last(word, self.bases, self.shape))
+        if kind == "auto":
+            return applied(shape_auto(word, self.bases))
         if kind == "horn_pair":
             return horn_pair(word)
         if kind == "stroke":
@@ -266,6 +268,20 @@ def set_shape_at(word: Word, index: int, shape: str) -> str:
 def shape_last(word: Word, bases, shape: str) -> str:
     index = word.last_vowel_of(bases)
     if index is None:
+        return LITERAL
+    return set_shape_at(word, index, shape)
+
+
+def shape_auto(word: Word, bases) -> str:
+    """`Rule::ShapeAuto`: the rightmost vowel in `bases`, shaped by its base."""
+    index = word.last_vowel_of(bases)
+    if index is None:
+        return LITERAL
+    letter = word.letter(index)
+    if letter is None:
+        return LITERAL
+    shape = {"a": BREVE, "e": CIRCUMFLEX, "o": HORN, "u": HORN}.get(letter.base)
+    if shape is None:
         return LITERAL
     return set_shape_at(word, index, shape)
 
@@ -336,8 +352,7 @@ def telex_rules() -> list[Rule]:
         Rule("tone", "j", tone=DOT),
         Rule("clear", "z"),
         Rule("horn_pair", "w"),
-        Rule("shape", "w", shape=BREVE, bases=["a"]),
-        Rule("shape", "w", shape=HORN, bases=["o", "u"]),
+        Rule("auto", "w", bases=["a", "o", "u"]),
         Rule("insert", "w", base="u", shape=HORN),
         Rule("double", "a"),
         Rule("double", "e"),

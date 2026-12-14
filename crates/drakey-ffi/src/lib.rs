@@ -425,9 +425,10 @@ impl DrakeySession {
 
     /// Records the effects of an operation that returns no outcome.
     ///
-    /// The C ABI carries one effect per call, so the first one is kept. The
-    /// session emits at most one commit per operation; the rule change is the
-    /// only operation that can emit one without a key.
+    /// The C ABI carries one effect per call, so the first one is kept. Every
+    /// session operation emits at most one effect (the session tests check
+    /// it), so nothing is dropped: a mode change, a rule change, a focus
+    /// change and a reset each return the one effect they owe.
     fn record_effects(&mut self, effects: Vec<Effect>) -> i32 {
         self.before = 0;
         self.text = CString::default();
@@ -580,13 +581,12 @@ pub unsafe extern "C" fn drakey_session_reset(session: *mut DrakeySession) {
     }
     // SAFETY: non-null and, by contract, a live session handle.
     let handle = unsafe { &mut *session };
-    handle.inner.reset();
+    let effects = handle.inner.reset();
     handle.consumed = false;
-    handle.kind = session_effect::PASS_THROUGH;
-    handle.before = 0;
-    handle.text = CString::default();
     handle.preview = CString::default();
     handle.status = session_status::OK;
+    // The effect clears an open preedit window, if the reset closed one.
+    handle.record_effects(effects);
 }
 
 /// Tells the session what the host can do.
@@ -605,11 +605,12 @@ pub unsafe extern "C" fn drakey_session_set_capabilities(
     }
     // SAFETY: non-null and, by contract, a live session handle.
     let handle = unsafe { &mut *session };
-    handle.inner.set_capabilities(Capabilities {
+    let effects = handle.inner.set_capabilities(Capabilities {
         delete_before: delete_before != 0,
         preedit: preedit != 0,
         surrounding_text: surrounding_text != 0,
     });
+    handle.record_effects(effects);
 }
 
 /// Sets the inline-edit policy (DRAKEY_INLINE_AUTO/ALWAYS/NEVER).
@@ -628,7 +629,8 @@ pub unsafe extern "C" fn drakey_session_set_inline_edit(session: *mut DrakeySess
         inline_edit_id::NEVER => InlineEdit::Never,
         _ => InlineEdit::Auto,
     };
-    handle.inner.set_inline_edit(policy);
+    let effects = handle.inner.set_inline_edit(policy);
+    handle.record_effects(effects);
 }
 
 /// Marks the field secure (a password box) or not.
@@ -674,9 +676,10 @@ pub unsafe extern "C" fn drakey_session_surrounding_text(
                 .into_owned(),
         )
     };
-    handle
+    let outcome = handle
         .inner
         .event(SessionEvent::SurroundingText(surrounding));
+    handle.record(outcome);
 }
 
 /// Tells the session that the application changed the text around the caret.
@@ -692,7 +695,8 @@ pub unsafe extern "C" fn drakey_session_app_text_changed(session: *mut DrakeySes
     }
     // SAFETY: non-null and, by contract, a live session handle.
     let handle = unsafe { &mut *session };
-    handle.inner.event(SessionEvent::AppTextChanged);
+    let outcome = handle.inner.event(SessionEvent::AppTextChanged);
+    handle.record(outcome);
 }
 
 /// The application that has the focus (null when the host does not know it).
@@ -717,7 +721,8 @@ pub unsafe extern "C" fn drakey_session_focus_in(session: *mut DrakeySession, ap
                 .into_owned(),
         )
     };
-    handle.inner.event(SessionEvent::FocusIn { app });
+    let outcome = handle.inner.event(SessionEvent::FocusIn { app });
+    handle.record(outcome);
 }
 
 /// The field lost the focus. The open token is committed.
@@ -763,7 +768,8 @@ pub unsafe extern "C" fn drakey_session_set_app_policy(
     };
     match AppPolicy::parse(&text) {
         Ok(policy) => {
-            handle.inner.set_app_policy(policy);
+            let effects = handle.inner.set_app_policy(policy);
+            handle.record_effects(effects);
             handle.error = CString::default();
             0
         }
