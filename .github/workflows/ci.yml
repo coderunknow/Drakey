@@ -95,8 +95,6 @@ jobs:
           run_check cli-config-profile bash -c 'cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile vni | grep -q "^method: vni"'
           run_check cli-config-unknown-profile bash -c '! cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile nope'
           run_check cli-config-type-profile cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
-          run_check cli-config-method-file bash -c 'mkdir -p "$RUNNER_TEMP/cfg/methods" && printf "schema = 1\nmethod_file = \"methods/telex.toml\"\n" > "$RUNNER_TEMP/cfg/drakey.toml" && cp data/methods/telex.toml "$RUNNER_TEMP/cfg/methods/telex.toml" && cargo run --quiet -p drakey-cli -- type --config "$RUNNER_TEMP/cfg/drakey.toml" vieejt | grep -q "Việt"'
-          run_check cli-config-missing-method-file bash -c 'mkdir -p "$RUNNER_TEMP/cfg2" && printf "schema = 1\nmethod_file = \"methods/nope.toml\"\n" > "$RUNNER_TEMP/cfg2/drakey.toml" && ! cargo run --quiet -p drakey-cli -- type --config "$RUNNER_TEMP/cfg2/drakey.toml" vieejt'
           run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
           run_check cli-nfd cargo run --quiet -p drakey-cli -- type --nfd vieejt
@@ -107,6 +105,44 @@ jobs:
             run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'
           fi
           exit "$fail"
+      - name: the configuration may name the method file
+        shell: bash
+        run: |
+          set -e
+          mkdir -p .tmp-cfg/methods
+          # A method file that turns the key `z` into the letter `q`: the
+          # output is plain ASCII, so the check does not depend on the
+          # encoding of the runner.
+          cat > .tmp-cfg/methods/ascii.toml <<'EOF'
+          schema = 1
+          id = "ascii-check"
+
+          [[rule]]
+          key = "z"
+          kind = "insert"
+          text = "q"
+          priority = 100
+          EOF
+          cat > .tmp-cfg/drakey.toml <<'EOF'
+          schema = 1
+          method_file = "methods/ascii.toml"
+          EOF
+          out=$(cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/drakey.toml z)
+          if [ "$out" != "q" ]; then
+            echo "the method file of the configuration was not used: $out" >&2
+            exit 1
+          fi
+          # A configuration that names a method file that is not there is an
+          # error, never a silent default.
+          cat > .tmp-cfg/missing.toml <<'EOF'
+          schema = 1
+          method_file = "methods/nope.toml"
+          EOF
+          if cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/missing.toml z; then
+            echo "a missing method file must be an error" >&2
+            exit 1
+          fi
+          rm -rf .tmp-cfg
       - name: publish failure details
         if: failure() && github.event_name == 'pull_request'
         shell: bash
