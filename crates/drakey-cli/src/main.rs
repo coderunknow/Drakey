@@ -1193,7 +1193,11 @@ mod tests {
         ];
         for (config, named, expected) in cases {
             let got = std::path::PathBuf::from(resolve_against(config, named));
-            assert_eq!(got, std::path::PathBuf::from(expected), "{config} + {named}");
+            assert_eq!(
+                got,
+                std::path::PathBuf::from(expected),
+                "{config} + {named}"
+            );
         }
     }
 

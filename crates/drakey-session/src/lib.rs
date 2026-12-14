@@ -1603,9 +1603,12 @@ mod tests {
             seed >> 16
         };
         let keys = ['a', 's', 'w', 'v', 'i', 'e', 'o', 'd', 'j', 'x', 'f', 'r', 'z'];
+        let pick = |letters: &[char], n: u32| {
+            letters.get(n as usize % letters.len()).copied().unwrap_or('a')
+        };
         for _ in 0..5_000 {
             let effects = match next() % 12 {
-                0 => session.key(keys[next() as usize % keys.len()]).effects,
+                0 => session.key(pick(&keys, next())).effects,
                 1 => session.backspace().effects,
                 2 => session.escape().effects,
                 3 => session.set_capabilities(Capabilities {
