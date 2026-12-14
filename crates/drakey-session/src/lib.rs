@@ -517,11 +517,7 @@ impl Session {
     /// method change, and the window would otherwise keep text that is no
     /// longer composed.
     fn apply_rules(&mut self, before: Mode) -> Vec<Effect> {
-        let mut effects = Vec::new();
-        if before == Mode::Preedit {
-            let text = self.engine.text();
-            effects = self.commit_preedit(text);
-        }
+        let was = self.engine.options();
         let mut options = self.engine.options();
         options.method = self.base_method;
         options.enabled = self.base_enabled;
@@ -542,8 +538,17 @@ impl Session {
                 }
             }
         }
-        // The engine commits the open word when the method changes, so the
-        // text is never re-interpreted by another method.
+        // The engine closes the open word when the method changes, and a
+        // disabled engine passes keys through. Either way the composed text of
+        // a preedit the host shows is committed first. A rule that changes
+        // neither keeps the window open; a mode change is handled below.
+        let mut effects = Vec::new();
+        if before == Mode::Preedit
+            && (options.method != was.method || options.enabled != was.enabled)
+        {
+            let text = self.engine.text();
+            effects = self.commit_preedit(text);
+        }
         self.engine.set_options(options);
         // The entries that earlier rules added go first, so an application
         // whose rule no longer asks for a preedit leaves the list.
@@ -1464,6 +1469,61 @@ mod tests {
             AppPolicy::load("schema = 1\n[[app]]\nname = \"Editor\"\n").expect("read");
         assert_eq!(policy.entries().len(), 1);
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn a_rule_that_changes_nothing_the_word_depends_on_keeps_the_preedit() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('v');
+        session.key('i');
+        // A rule for another application changes neither the method nor the
+        // enabled flag of the open word, so the word stays open.
+        let effects = session.add_app_rule(AppRule {
+            name: "Other".to_string(),
+            enabled: true,
+            method: None,
+            preedit: false,
+            reason: None,
+        });
+        assert!(effects.is_empty(), "{effects:?}");
+        let outcome = session.key('e');
+        match outcome.effects.as_slice() {
+            [Effect::Preedit { text }] => assert_eq!(text, "vie"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_method_change_commits_the_open_preedit_first() {
+        let mut session = session();
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('v');
+        session.key('i');
+        // The engine would close the word under the new method, so the
+        // composed text must reach the host before the change.
+        let effects = session.add_app_rule(AppRule {
+            name: "Editor".to_string(),
+            enabled: true,
+            method: Some(Method::Vni),
+            preedit: false,
+            reason: None,
+        });
+        match effects.as_slice() {
+            [Effect::CommitPreedit { text }] => assert_eq!(text, "vi"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
