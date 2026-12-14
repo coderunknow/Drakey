@@ -172,6 +172,10 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 - **English passthrough is not handled.** Telex and Simple Telex compose 52–55 % of common English words
   (model measurement, [evidence](evidence/phase-1/passthrough.md)); M4 needs ≤ 0.5 %. Fixing it needs a
   word list, which the MVP scope excludes. Open decision; the engine behaviour is unchanged.
+- **Newer config schema is refused, not read as defaults.** ADR-0012 and [05 §10](05-architecture.md)
+  say a newer-schema file reads as defaults with a warning, and a corrupt file reads as defaults with a
+  `.broken` copy. `drakey-config` refuses an unknown schema by design (its module docs say so), and no
+  migration chain exists yet (T-201 is partly done). Open decision: which behaviour the product uses.
 - **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
   reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
 - **Telex `w` after a consonant with no vowel stays literal** (`rw` is `rw`, not `rư`). The spec
