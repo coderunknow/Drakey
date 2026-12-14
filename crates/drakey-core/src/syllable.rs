@@ -511,6 +511,18 @@ mod tests {
     }
 
     #[test]
+    fn coda_tone_follows_the_spelled_vowel() {
+        // `uo` plus a coda: the tone goes on the last vowel as spelled. Only
+        // the shaped `ô` (typed `oo`) makes `muộn`; a plain `o` gives `muọn`.
+        let plain = [('m', P), ('u', P), ('o', P), ('n', P)];
+        assert_eq!(render(&plain, Tone::Dot, ToneStyle::Old), "muọn");
+        let shaped = [('m', P), ('u', P), ('o', Shape::Circumflex), ('n', P)];
+        assert_eq!(render(&shaped, Tone::Dot, ToneStyle::Old), "muộn");
+        let horn = [('m', P), ('u', P), ('o', Shape::Horn), ('n', P)];
+        assert_eq!(render(&horn, Tone::Dot, ToneStyle::Old), "mượn");
+    }
+
+    #[test]
     fn gi_and_qu_are_onsets() {
         let letters = [('g', P), ('i', P), ('a', P)];
         assert_eq!(render(&letters, Tone::Grave, ToneStyle::Old), "già");
