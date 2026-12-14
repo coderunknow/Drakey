@@ -1068,7 +1068,9 @@ mod tests {
         let raw = unsafe { drakey_session_error(session) };
         assert!(!raw.is_null());
         // SAFETY: the pointer is a NUL-terminated string owned by the session.
-        let message = unsafe { CStr::from_ptr(raw) }.to_string_lossy().into_owned();
+        let message = unsafe { CStr::from_ptr(raw) }
+            .to_string_lossy()
+            .into_owned();
         assert!(message.contains("schema"), "message was {message:?}");
         // SAFETY: freeing the handle we created.
         unsafe { drakey_session_free(session) };
@@ -1112,7 +1114,10 @@ mod tests {
             drakey_session_app_text_changed(ptr::null_mut());
             drakey_session_focus_in(ptr::null_mut(), ptr::null());
             drakey_session_focus_out(ptr::null_mut());
-            assert_eq!(drakey_session_set_app_policy(ptr::null_mut(), ptr::null()), 1);
+            assert_eq!(
+                drakey_session_set_app_policy(ptr::null_mut(), ptr::null()),
+                1
+            );
             assert_eq!(
                 drakey_session_set_unicode_form(ptr::null_mut(), unicode_form_id::NFC),
                 session_effect::PASS_THROUGH

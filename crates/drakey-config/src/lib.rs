@@ -348,10 +348,11 @@ mod tests {
         assert_eq!(config.unicode, UnicodeForm::Nfd);
         assert_eq!(config.max_token_chars, 16);
         assert_eq!(config.rules.len(), 1);
-        assert_eq!(config.rules[0].name, "Editor");
-        assert!(config.rules[0].preedit);
-        assert!(config.rules[0].enabled);
-        assert_eq!(config.rules[0].method, None);
+        let rule = config.rules.first().expect("the rule is there");
+        assert_eq!(rule.name, "Editor");
+        assert!(rule.preedit);
+        assert!(rule.enabled);
+        assert_eq!(rule.method, None);
     }
 
     #[test]
@@ -367,7 +368,11 @@ mod tests {
     #[test]
     fn a_missing_schema_is_refused() {
         let error = Config::parse("method = \"telex\"\n").expect_err("the file is refused");
-        assert!(error.message.contains("schema"), "message was {:?}", error.message);
+        assert!(
+            error.message.contains("schema"),
+            "message was {:?}",
+            error.message
+        );
     }
 
     #[test]
@@ -382,16 +387,24 @@ mod tests {
 
     #[test]
     fn an_unknown_field_is_refused() {
-        let error = Config::parse("schema = 1\nmothod = \"telex\"\n")
-            .expect_err("the file is refused");
-        assert!(error.message.contains("mothod"), "message was {:?}", error.message);
+        let error =
+            Config::parse("schema = 1\nmothod = \"telex\"\n").expect_err("the file is refused");
+        assert!(
+            error.message.contains("mothod"),
+            "message was {:?}",
+            error.message
+        );
     }
 
     #[test]
     fn an_unknown_method_is_refused() {
-        let error = Config::parse("schema = 1\nmethod = \"telexs\"\n")
-            .expect_err("the file is refused");
-        assert!(error.message.contains("telexs"), "message was {:?}", error.message);
+        let error =
+            Config::parse("schema = 1\nmethod = \"telexs\"\n").expect_err("the file is refused");
+        assert!(
+            error.message.contains("telexs"),
+            "message was {:?}",
+            error.message
+        );
     }
 
     #[test]
@@ -439,7 +452,11 @@ mod tests {
     fn a_rule_needs_a_name() {
         let error = Config::parse("schema = 1\n\n[[app]]\npreedit = true\n")
             .expect_err("the file is refused");
-        assert!(error.message.contains("name"), "message was {:?}", error.message);
+        assert!(
+            error.message.contains("name"),
+            "message was {:?}",
+            error.message
+        );
     }
 
     #[test]

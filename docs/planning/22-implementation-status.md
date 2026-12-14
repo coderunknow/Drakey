@@ -1,6 +1,6 @@
 # 22 — Implementation status
 
-**Status:** Living document · **Updated:** 2026-12-13 · **Branch:** `arena/c685f0bc-drakey`
+**Status:** Living document · **Updated:** 2026-12-14 · **Branch:** `arena/c685f0bc-drakey`
 
 This is the honest delta between the plan (docs 00–21) and the code that exists today. It is updated at
 every phase exit; if it disagrees with the code, the code wins and this file is a bug.
@@ -14,10 +14,12 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-core` | Letter/tone model, syllable model, tone placement, methods as rule data (`spec`), one rule interpreter, composition engine, validation | Implemented, tested |
 | `crates/drakey-methods` | Method files: a dependency-free TOML reader (`toml`) and the method schema loader (`load`) | Implemented, tested |
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
-| `crates/drakey-cli` | `drakey type [--json] / check / replay / bench [--json] / validate / method check / apps / methods` + JSON reader | Implemented, exercised by CI |
+| `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
+| `crates/drakey-cli` | `drakey type [--json] [--nfd] [--config F] / check / replay / bench [--json] / validate / method check / config check|show / apps / methods` + JSON reader | Implemented, exercised by CI |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
+| `data/config/drakey.toml` | The configuration file, schema 1 | Implemented, checked by CI |
 | `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and an MSRV gate on Ubuntu/Windows/macOS | Implemented |
 
 Dependency count: **zero** external crates. The core is `std`-only and `#![forbid(unsafe_code)]`; the FFI
@@ -25,10 +27,12 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 ### Engine surface
 
-- `Engine::new(Options { method, tone_style, enabled })`
+- `Engine::new(Options { method, tone_style, enabled, max_token_chars, unicode })`; `unicode` is the
+  output form: NFC (precomposed, the default) or NFD (base letter plus combining marks)
 - `key(char) -> Action::{PassThrough, Replace { before, text }}` with **minimal-diff** edits (common
   prefix is kept; a keystroke that only appends a letter deletes nothing)
-- `backspace()`, `escape()`, `reset()`, `text()`, `is_composing()`, `raw_keys()`, `set_tone_style()` (re-renders the open word)
+- `backspace()`, `escape()`, `reset()`, `text()`, `shown()` (borrowed), `is_composing()`, `raw_keys()`,
+  `set_tone_style()` and `set_unicode_form()` (both re-render the open word)
 - `Word::is_valid_syllable()` (onset/nucleus/coda + `c/k`, `g/gh`, `ng/ngh`, `qu` constraints)
 - Methods: Telex, Simple Telex, VNI, VIQR — each a `MethodSpec` rule list (`Method::spec()`), executed by
   `spec::interpret`; `Engine::from_spec(spec, style)` runs a spec directly. Tone styles: old (`hòa`) and
@@ -42,23 +46,29 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 - The session refuses to compose in a secure field, chooses inline or preedit from the host
   capabilities and the application list, and **checks the text around the caret before it deletes
   anything**: if the host rewrote the text, the token is dropped instead of applied to the wrong
-  place.
+  place. The session keeps its own model of the text at the caret (the host's report, updated with
+  every edit it asks for), so the check stays meaningful even when the host reports only once, and
+  the host's text is normalised into the form the engine produces before it is compared.
+- `drakey_config::Config` reads the configuration file (schema 1): the method, the tone style, the
+  inline policy, the Unicode form, the token limit and the per-application rules (name, enabled,
+  method override, preedit, reason). An unknown schema version or an unknown field is an error.
 
 ### Test inventory
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 87 | letter/tone tables, tone placement, methods, engine, casing (46), TOML reader and loader (23), session (10), CLI (8) |
+| Unit tests | 130 | letter/tone tables, tone placement, methods, engine, casing, Unicode forms (55), TOML reader and loader (23), session (18), CLI (10), FFI (13), configuration (11) |
 | Transcript tests | 4 suites, 117 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
-| Session tests | 16 | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, a host simulation |
+| Session tests | 18 | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, a host simulation |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
-| FFI tests | 8 | ABI version, typing over the ABI, the session over the ABI, null-pointer safety |
-| CLI unit tests | 8 | JSON reader, effect normalisation, percentiles |
-| CLI integration (CI) | 12 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `--version`, `method check`, `type --method-file`, `apps` |
+| FFI tests | 13 | ABI version, typing over the ABI, the session over the ABI, the session status, the application policy, null-pointer safety |
+| CLI unit tests | 10 | JSON reader, effect normalisation, percentiles, the Unicode form |
+| Configuration tests | 7 | the shipped file, the settings, the rules, the refused files |
+| CLI integration (CI) | 15 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show` |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
@@ -75,7 +85,7 @@ is no platform adapter yet.
 | Fcitx 5 / IBus engines (T-113/T-114) | Not started | Same |
 | `drakey-session` (capabilities, secure fields) | Done: the crate exists, the policy is implemented and the C ABI exposes it | The per-app *method* selection and the profile system still need `drakey-config` |
 | Method files as TOML data (T-104) | Done for the shipped methods: `drakey-methods` reads a file, checks it and builds a `MethodSpec`; `data/methods/*.toml` describes the four built-ins | The schema covers the rule kinds the engine has; the condition vocabulary is smaller than [08 §3.2](08-spec-methods.md) and rejects what it cannot express |
-| `drakey-config` (profiles, per-app) | Not started | Next increment after the loader |
+| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds the engine settings and the per-application rules (name, enabled, method override, preedit) | Profiles (named sets of settings) and the user method directory are still missing |
 | Dictionary / learning / suggestions | Not started | Post-1.0 (ADR-0008) |
 | Plugins (WASM) | Not started | Post-1.0 (ADR-0010) |
 | Installers, signing, updates | Not started | Phase 2+ |
@@ -89,7 +99,7 @@ is no platform adapter yet.
 | Edition 2024, resolver 3 | Edition 2021, resolver 2, MSRV 1.75 | Wider toolchain compatibility for contributors and CI images; nothing in the design needs 2024 |
 | Methods are TOML data from day one (ADR-0006) | Methods **are** rule lists (`spec::Rule`) interpreted by one engine. The lists exist twice: as Rust constants (`Method::spec()`) and as data files (`data/methods/*.toml`); a test proves the two are equal | Keeps Phase 1 dependency-free. `Method::spec()` and `Engine::from_spec()` are the seam: the loader only has to build a `MethodSpec`, not change the engine |
 | The `toml` crate for method files | A dependency-free reader for the subset the schema needs | The workspace policy is zero external crates ([06 §4](06-rust-stack-and-licenses.md)); a method file must never be able to pull code in, and the reader is ~600 lines with its own tests |
-| `serde`/`toml`/`unicode-normalization` in v1 | Not needed yet | Zero-copy composition table makes normalization unnecessary for NFC output; revisit when the config/method loaders land |
+| `serde`/`toml`/`unicode-normalization` in v1 | Not needed yet | Zero-copy composition table makes normalization unnecessary for NFC output. The NFD output form and the NFC comparison of the host's text use a conversion that covers the Vietnamese repertoire only, in `drakey-core::unicode`; a general normalizer needs `unicode-normalization`, which the zero-dependency policy forbids for now |
 | C ABI with `DrakeySession`/`DrakeyHost` and JSON effects | The engine *and* the session are exposed, returning engine-owned UTF-8; no JSON | No adapter exists yet, so the effect set is kept small: the session emits one effect per key. The header is versioned and the change is additive, so `drakey_abi_version()` stays 1 |
 | Slack/UniKey behavioural oracle before committing semantics | Not yet recorded | Requires a Windows/macOS machine and native input capture; the engine documents provisional repeat/backspace policies instead |
 
@@ -117,6 +127,10 @@ cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
 cargo run -p drakey-cli -- method check data/methods/telex.toml
 cargo run -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
 cargo run -p drakey-cli -- apps data/apps/preedit.toml
+cargo run -p drakey-cli -- config check data/config/drakey.toml
+cargo run -p drakey-cli -- config show data/config/drakey.toml
+cargo run -p drakey-cli -- type --config data/config/drakey.toml vieejt
+cargo run -p drakey-cli -- type --nfd vieejt                     # → vie\u0302\u0323t
 cargo run -p drakey-cli -- bench
 cargo run -p drakey-cli -- validate việt                  # → valid
 ```
@@ -124,7 +138,8 @@ cargo run -p drakey-cli -- validate việt                  # → valid
 CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
 CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`,
-`--version`, `method check`, `type --method-file`, `apps`) and an MSRV check on
+`--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show`,
+`type --nfd`) and an MSRV check on
 Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run recorded in
 [`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md).
 
@@ -151,7 +166,8 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 
 1. `T-104b` widen the condition vocabulary of the method schema to the whole of
    [08 §3.2](08-spec-methods.md), so a method file can express what the engine can do.
-2. `T-109b` `drakey-config`: profiles, per-app method selection and the user method directory.
+2. `T-109b` `drakey-config`: profiles (named sets of settings) and the user method directory; the
+   per-application rules of schema 1 exist.
 3. `T-110` Windows TSF walking skeleton (needs hardware; the largest remaining unknown).
 4. `T-116` differential harness against `bamboo-core` (dev-dependency) plus the recording tool.
 5. `T-006` corpus generator: full syllable inventory from the letter model, not hand lists.

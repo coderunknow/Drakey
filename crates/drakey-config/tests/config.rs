@@ -75,10 +75,7 @@ fn the_preedit_list_is_built_from_the_rules() {
     let policy = config.app_policy();
     assert!(policy.requires_preedit("EDITOR"));
     assert!(!policy.requires_preedit("Terminal"));
-    let entry = policy
-        .entries()
-        .first()
-        .expect("the entry is on the list");
+    let entry = policy.entries().first().expect("the entry is on the list");
     assert_eq!(entry.name, "Editor");
     assert_eq!(entry.reason.as_deref(), Some("rewrites the text"));
 }

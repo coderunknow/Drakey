@@ -757,8 +757,10 @@ mod tests {
             .iter()
             .map(|s| (*s).to_string())
             .collect();
-        let mut base = drakey_core::Options::default();
-        base.method = drakey_core::Method::Telex;
+        let base = drakey_core::Options {
+            method: drakey_core::Method::Telex,
+            ..drakey_core::Options::default()
+        };
         let (options, positional) = super::parse_options_with(&args, base);
         // The flag wins over the base.
         assert_eq!(options.method, drakey_core::Method::Vni);
