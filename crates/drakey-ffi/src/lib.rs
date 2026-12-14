@@ -418,9 +418,22 @@ fn status_code(status: Status) -> u32 {
 impl DrakeySession {
     /// Records the outcome of a key or an event.
     fn record(&mut self, outcome: Outcome) -> i32 {
+        // The effects reset `consumed` and `status` (see `record_effects`), so
+        // the outcome's own values are written after them.
+        let kind = self.record_effects(outcome.effects);
         self.consumed = outcome.consumed;
         self.status = status_code(outcome.status);
-        self.record_effects(outcome.effects)
+        kind
+    }
+
+    /// A rejected call exposes no effect: the last one is cleared, and the
+    /// outcome of the rejected call is "nothing consumed, nothing changed".
+    fn clear_effect(&mut self) {
+        self.before = 0;
+        self.text = CString::default();
+        self.kind = session_effect::PASS_THROUGH;
+        self.consumed = false;
+        self.status = session_status::OK;
     }
 
     /// Records the effects of an operation that returns no outcome.
@@ -430,6 +443,10 @@ impl DrakeySession {
     /// it), so nothing is dropped: a mode change, a rule change, a focus
     /// change and a reset each return the one effect they owe.
     fn record_effects(&mut self, effects: Vec<Effect>) -> i32 {
+        // A call that returns no outcome consumes nothing and reports OK, so a
+        // value left by an earlier call is never read as this call's.
+        self.consumed = false;
+        self.status = session_status::OK;
         self.before = 0;
         self.text = CString::default();
         self.kind = session_effect::PASS_THROUGH;
@@ -679,6 +696,8 @@ pub unsafe extern "C" fn drakey_session_surrounding_text(
     let outcome = handle
         .inner
         .event(SessionEvent::SurroundingText(surrounding));
+    // The signature has no return value: the effect is kept for
+    // `drakey_session_effect_kind`, as for the other void calls.
     handle.record(outcome);
 }
 
@@ -777,9 +796,24 @@ pub unsafe extern "C" fn drakey_session_set_app_policy(
         }
         Err(error) => {
             handle.error = to_cstring(error.message);
+            handle.clear_effect();
             1
         }
     }
+}
+
+/// The kind of the effect of the last call that returned none (one of the
+/// `DRAKEY_SESSION_*` effect kinds). A rejected call leaves PASS_THROUGH.
+///
+/// # Safety
+/// `session` must be null or a live pointer from [`drakey_session_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_session_effect_kind(session: *const DrakeySession) -> i32 {
+    if session.is_null() {
+        return session_effect::PASS_THROUGH;
+    }
+    // SAFETY: non-null and, by contract, a live session handle.
+    unsafe { (*session).kind }
 }
 
 /// Removes every per-application rule of the session.
@@ -853,6 +887,7 @@ pub unsafe extern "C" fn drakey_session_add_app_rule(
     };
     if name.trim().is_empty() {
         handle.error = to_cstring("the rule needs a name".to_string());
+        handle.clear_effect();
         return 0;
     }
     let reason = if reason.is_null() {
@@ -876,6 +911,7 @@ pub unsafe extern "C" fn drakey_session_add_app_rule(
         app_rule_id::NO_METHOD => None,
         other => {
             handle.error = to_cstring(format!("unknown method {other}"));
+            handle.clear_effect();
             return 0;
         }
     };
@@ -1219,6 +1255,24 @@ mod tests {
     }
 
     #[test]
+    fn the_effect_kind_of_a_call_without_an_effect_is_readable() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        // SAFETY: live handle created above; every call takes it as its first argument.
+        unsafe {
+            drakey_session_set_capabilities(session, 0, 1, 0);
+            drakey_session_key(session, u32::from('v'));
+            // The host can delete now: the open preedit is committed by this call.
+            drakey_session_set_capabilities(session, 1, 1, 0);
+            assert_eq!(drakey_session_effect_kind(session), session_effect::COMMIT_PREEDIT);
+            // A rejected rule leaves no earlier effect behind.
+            let policy = CString::new("schema = 0").unwrap();
+            assert_eq!(drakey_session_set_app_policy(session, policy.as_ptr()), 1);
+            assert_eq!(drakey_session_effect_kind(session), session_effect::PASS_THROUGH);
+            drakey_session_free(session);
+        }
+    }
+
+    #[test]
     fn a_session_reads_a_newer_policy_as_the_defaults() {
         let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
         let policy = CString::new("schema = 99").unwrap();
@@ -1449,6 +1503,7 @@ mod header_tests {
         "drakey_session_status",
         "drakey_session_error",
         "drakey_session_consumed",
+        "drakey_session_effect_kind",
         "drakey_session_before",
         "drakey_session_text",
         "drakey_session_preview",

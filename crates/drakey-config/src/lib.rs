@@ -189,6 +189,11 @@ impl Config {
             });
         }
         config.schema = schema;
+        if document.contains_key("method") && document.contains_key("method_file") {
+            return Err(Error {
+                message: "'method' and 'method_file' name the method twice: use one".to_string(),
+            });
+        }
         for (key, value) in &document {
             match key.as_str() {
                 "schema" => {}
@@ -221,10 +226,9 @@ impl Config {
     /// defaults, and the warning says so (ADR-0012). Everything else is read
     /// exactly as [`Config::parse`] reads it.
     pub fn load(text: &str) -> Result<Loaded, Error> {
-        let document = drakey_methods::toml::parse(text).map_err(|error| Error {
-            message: format!("invalid TOML: {error}"),
-        })?;
-        if let Some(schema) = document.get("schema").and_then(Value::as_integer) {
+        // The schema is read before the rest, so a newer file with keys this
+        // version cannot read still gets the defaults and the warning.
+        if let Some(schema) = schema_version_of(text) {
             if schema > SCHEMA_VERSION {
                 return Ok(Loaded {
                     config: Config::default(),
@@ -310,6 +314,9 @@ impl Config {
         }
         if let Some(path) = &profile.method_file {
             config.method_file = Some(path.clone());
+            // A profile names a file by path: an id of the file is not
+            // inherited, so the file is found by its path.
+            config.method_id = None;
         }
         if let Some(style) = profile.tone_style {
             config.tone_style = style;
@@ -354,15 +361,11 @@ fn top_method_of(value: &Value) -> Result<(Method, Option<String>), Error> {
     if let Some(method) = Method::parse(name) {
         return Ok((method, None));
     }
-    let valid = !name.is_empty()
-        && name.len() <= 64
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
-    if !valid {
+    // The rule of the method loader, so an id that one reads, the other reads.
+    if !is_method_id(name) {
         return Err(Error {
             message: format!(
-                "unknown method {name:?}: a method id uses lowercase letters, digits, '-' and '_'"
+                "unknown method {name:?}: a method id starts with a lowercase letter or a digit and uses lowercase letters, digits, '-' and '_'"
             ),
         });
     }
@@ -576,10 +579,17 @@ fn rule_of(table: &BTreeMap<String, Value>) -> Result<AppRule, Error> {
         })?,
         None => false,
     };
-    let reason = table
-        .get("reason")
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let reason = match table.get("reason") {
+        Some(value) => Some(
+            value
+                .as_str()
+                .ok_or_else(|| Error {
+                    message: "'reason' of an 'app' rule must be a string".to_string(),
+                })?
+                .to_string(),
+        ),
+        None => None,
+    };
     Ok(AppRule {
         name,
         enabled,
@@ -766,6 +776,46 @@ mod tests {
     }
 
     #[test]
+    fn a_method_id_obeys_the_loader_rule() {
+        // The loader allows a digit to start an id and refuses a leading '-'.
+        assert!(Config::parse("schema = 1\nmethod = \"2fast\"\n").is_ok());
+        assert!(Config::parse("schema = 1\nmethod = \"-mine\"\n").is_err());
+        let long = "a".repeat(65);
+        assert!(Config::parse(&format!("schema = 1\nmethod = \"{long}\"\n")).is_ok());
+    }
+
+    #[test]
+    fn a_method_and_a_method_file_together_are_refused() {
+        let text = "schema = 1\nmethod = \"mine\"\nmethod_file = \"x.toml\"\n";
+        let error = Config::parse(text).expect_err("refused");
+        assert!(error.message.contains("twice"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_profile_with_a_method_file_does_not_inherit_the_id() {
+        let text = "schema = 1\nmethod = \"mine\"\n[[profile]]\nname = \"other\"\nmethod_file = \"other.toml\"\n";
+        let config = Config::parse(text).expect("config");
+        let applied = config.with_profile("other").expect("profile");
+        assert_eq!(applied.method_file.as_deref(), Some("other.toml"));
+        assert_eq!(applied.method_id, None);
+    }
+
+    #[test]
+    fn a_non_string_reason_is_refused() {
+        let text = "schema = 1\n[[app]]\nname = \"Editor\"\nreason = 3\n";
+        let error = Config::parse(text).expect_err("refused");
+        assert!(error.message.contains("reason"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_newer_schema_is_read_as_defaults_even_when_the_rest_does_not_parse() {
+        let text = "schema = 2\nnew_key = 1979-05-27T07:32:00Z\n[[app]]\nname = 5\n";
+        let loaded = Config::load(text).expect("loaded");
+        assert_eq!(loaded.config.method, Method::Telex);
+        assert_eq!(loaded.warnings.len(), 1);
+    }
+
+    #[test]
     fn a_profile_naming_a_built_in_clears_the_method_id() {
         let text = "schema = 1\nmethod = \"mine\"\n[[profile]]\nname = \"vni\"\nmethod = \"vni\"\n";
         let config = Config::parse(text).expect("config");
@@ -864,4 +914,17 @@ mod tests {
         };
         assert_eq!(rule.name, "Editor");
     }
+}
+
+/// The `schema` of a file, read before the file is parsed in full.
+fn schema_version_of(text: &str) -> Option<i64> {
+    drakey_methods::toml::parse(text)
+        .ok()?
+        .get("schema")
+        .and_then(Value::as_integer)
+}
+
+/// The id rule of a method file, shared with the method loader.
+fn is_method_id(id: &str) -> bool {
+    drakey_methods::is_valid_method_id(id)
 }

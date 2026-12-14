@@ -238,12 +238,11 @@ impl AppPolicy {
     /// warning: the defaults, as ADR-0012 says for the configuration. Everything
     /// else is read exactly as [`AppPolicy::parse`] reads it.
     pub fn load(text: &str) -> Result<(AppPolicy, Vec<String>), PolicyError> {
-        let document = drakey_methods::toml::parse(text).map_err(|error| PolicyError {
-            message: format!("invalid TOML: {error}"),
-        })?;
-        let newer = document
-            .get("schema")
-            .and_then(|value| value.as_integer())
+        // The schema is read first: a newer file is read as the defaults even
+        // when the rest of it uses keys that this version does not read.
+        let newer = drakey_methods::toml::parse(text)
+            .ok()
+            .and_then(|document| document.get("schema").and_then(|value| value.as_integer()))
             .filter(|schema| *schema > 1);
         if let Some(schema) = newer {
             let warning = format!("schema version {schema} is newer than 1; the defaults are used");
@@ -304,10 +303,17 @@ impl AppPolicy {
                         message: "the name of an 'app' entry must not be empty".to_string(),
                     });
                 }
-                let reason = table
-                    .get("reason")
-                    .and_then(drakey_methods::toml::Value::as_str)
-                    .map(str::to_string);
+                let reason = match table.get("reason") {
+                    Some(value) => Some(
+                        value
+                            .as_str()
+                            .ok_or_else(|| PolicyError {
+                                message: "'reason' of an 'app' entry must be a string".to_string(),
+                            })?
+                            .to_string(),
+                    ),
+                    None => None,
+                };
                 entries.push(AppEntry {
                     name: name.trim().to_string(),
                     reason,
@@ -458,7 +464,12 @@ impl Session {
     pub fn set_app_policy(&mut self, policy: AppPolicy) -> Vec<Effect> {
         let before = self.mode();
         self.policy = policy;
-        self.drop_token_if_the_mode_changed(before)
+        // The entries the rules added were in the replaced policy. The rules
+        // add them again, so an entry of the new policy with the same name is
+        // never removed by a later rule change, and a rule that asks for a
+        // preedit keeps it.
+        self.rule_apps.clear();
+        self.apply_rules(before)
     }
 
     /// Sets the per-application rules.
@@ -543,13 +554,18 @@ impl Session {
         // a preedit the host shows is committed first. A rule that changes
         // neither keeps the window open; a mode change is handled below.
         let mut effects = Vec::new();
-        if before == Mode::Preedit
-            && (options.method != was.method || options.enabled != was.enabled)
-        {
+        let enabled_changed = options.enabled != was.enabled;
+        if before == Mode::Preedit && (options.method != was.method || enabled_changed) {
             let text = self.engine.text();
             effects = self.commit_preedit(text);
         }
         self.engine.set_options(options);
+        if enabled_changed {
+            // A disabled engine must not keep the open word: Backspace would
+            // otherwise still edit a token that the application no longer sees
+            // as composed.
+            self.engine.reset();
+        }
         // The entries that earlier rules added go first, so an application
         // whose rule no longer asks for a preedit leaves the list.
         for name in std::mem::take(&mut self.rule_apps) {
@@ -681,6 +697,16 @@ impl Session {
     pub fn key(&mut self, ch: char) -> Outcome {
         if self.secure {
             return Outcome::idle(Status::Secure);
+        }
+        if ch == '\0' {
+            // A NUL is no character of a text: it ends the open word, as a
+            // separator does, and is passed on. It never reaches the engine,
+            // whose text must stay representable in a C string.
+            return Outcome {
+                consumed: false,
+                effects: self.commit(),
+                status: Status::Ok,
+            };
         }
         match self.mode() {
             Mode::Refuse => Outcome::idle(Status::Unsupported),
@@ -884,6 +910,17 @@ impl Session {
 
     /// Compose in a preedit window: the document is untouched until the end.
     fn key_preedit(&mut self, ch: char) -> Outcome {
+        // A full word is committed before the key, which then goes through
+        // unchanged. Otherwise the engine would drop the word that the
+        // preedit still shows.
+        if self.engine.would_roll_over(ch) {
+            let text = self.engine.text();
+            return Outcome {
+                consumed: false,
+                effects: self.commit_preedit(text),
+                status: Status::Ok,
+            };
+        }
         // The engine closes the token when a key ends it, so the composed text
         // is read before the key is offered.
         let composed = self.engine.text();
@@ -1500,6 +1537,102 @@ mod tests {
             [Effect::Preedit { text }] => assert_eq!(text, "vie"),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_full_preedit_word_is_committed_before_the_next_key() {
+        let mut session = Session::new(Options {
+            max_token_chars: 4,
+            ..Options::default()
+        });
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        for ch in "bbbb".chars() {
+            session.key(ch);
+        }
+        let outcome = session.key('b');
+        // The fifth key does not fit. The four letters are committed, and the
+        // key goes to the host unchanged: nothing is dropped from the window.
+        assert!(!outcome.consumed);
+        match outcome.effects.as_slice() {
+            [Effect::CommitPreedit { text }] => assert_eq!(text, "bbbb"),
+            other => panic!("{other:?}"),
+        }
+        let outcome = session.key('c');
+        assert!(outcome.consumed);
+        match outcome.effects.as_slice() {
+            [Effect::Preedit { text }] => assert_eq!(text, "c"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_nul_key_ends_the_open_word_and_never_reaches_the_engine() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('v');
+        session.key('i');
+        let outcome = session.key('\0');
+        assert!(!outcome.consumed);
+        match outcome.effects.as_slice() {
+            [Effect::CommitPreedit { text }] => assert_eq!(text, "vi"),
+            other => panic!("{other:?}"),
+        }
+        assert!(session.snapshot().raw_keys.is_empty());
+    }
+
+    #[test]
+    fn a_rule_that_disables_the_engine_closes_the_open_token() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        session.key('a');
+        session.key('s');
+        assert!(!session.snapshot().raw_keys.is_empty());
+        session.add_app_rule(AppRule {
+            name: "Editor".to_string(),
+            enabled: false,
+            method: None,
+            preedit: false,
+            reason: None,
+        });
+        assert!(session.snapshot().raw_keys.is_empty());
+    }
+
+    #[test]
+    fn a_replaced_policy_keeps_the_preedit_that_a_rule_asks_for() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.set_app_rules(vec![AppRule {
+            name: "Editor".to_string(),
+            enabled: true,
+            method: None,
+            preedit: true,
+            reason: None,
+        }]);
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        assert!(session.is_preedit());
+        session.set_app_policy(AppPolicy::default());
+        assert!(session.is_preedit(), "the rule still asks for the window");
     }
 
     #[test]

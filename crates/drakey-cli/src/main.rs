@@ -269,7 +269,7 @@ fn cmd_type(args: &[String]) -> ExitCode {
                             method_file = Some(resolve_against(path, named));
                         }
                         (None, Some(id)) => match method_file_for_id(path, &config, id) {
-                            Ok(found) => method_file = Some(found),
+                            Ok(found) => method_file = Some(found.display().to_string()),
                             Err(message) => {
                                 eprintln!("error: {path}: {message}");
                                 return ExitCode::FAILURE;
@@ -824,18 +824,15 @@ fn method_file_for_id(
     config_path: &str,
     config: &drakey_config::Config,
     id: &str,
-) -> Result<String, String> {
+) -> Result<std::path::PathBuf, String> {
     for dir in config_method_dirs(config_path, config) {
         for file in method_files(&dir)? {
-            let Some(file_text) = file.to_str() else {
-                continue;
-            };
             let Ok(text) = std::fs::read_to_string(&file) else {
                 continue;
             };
             if let Ok(method) = drakey_methods::load(&text) {
                 if method.id == id {
-                    return Ok(file_text.to_string());
+                    return Ok(file);
                 }
             }
         }
@@ -1251,7 +1248,7 @@ mod tests {
         let config_path = root.join("drakey.toml");
         let found = method_file_for_id(config_path.to_str().expect("utf-8"), &config, "mine");
         let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(found.expect("found"), file.to_str().expect("utf-8"));
+        assert_eq!(found.expect("found"), file);
     }
 
     #[test]

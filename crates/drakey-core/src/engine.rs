@@ -151,6 +151,18 @@ impl Engine {
     ///
     /// The escape character is part of the method data, so a method loaded
     /// from a file can define its own; VIQR is the built-in that has one.
+    /// True when offering `ch` would first close the open word because it is
+    /// full (`max_token_chars` keys). The word is then gone from the engine
+    /// without a `PassThrough`, so an adapter that shows the word in a preedit
+    /// must commit it before the key; the session does that.
+    #[must_use]
+    pub fn would_roll_over(&self, ch: char) -> bool {
+        self.options.enabled
+            && !self.pending_escape
+            && self.escape_char() != Some(ch)
+            && self.raw.len() >= self.options.max_token_chars
+    }
+
     fn escape_char(&self) -> Option<char> {
         match &self.spec {
             Some(spec) => spec.escape_char,
@@ -171,6 +183,11 @@ impl Engine {
     /// starts a new token, so a word is never re-interpreted by two methods
     /// (`docs/planning/07-spec-engine.md` §17).
     pub fn set_options(&mut self, options: Options) {
+        // An unchanged call is a no-op: an open escape (VIQR `\`) survives a
+        // rule update that changes nothing.
+        if options == self.options {
+            return;
+        }
         let method_changed = options.method != self.options.method;
         self.options = options;
         self.pending_escape = false;
@@ -811,5 +828,16 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn an_unchanged_option_set_keeps_an_open_viqr_escape() {
+        let mut e = engine(Method::Viqr);
+        type_keys(&mut e, "a\\");
+        // A rule update that changes nothing must not end the escape: the quote
+        // is then a literal, not the acute tone.
+        let same = e.options();
+        e.set_options(same);
+        assert_eq!(type_keys(&mut e, "'"), "a'");
     }
 }

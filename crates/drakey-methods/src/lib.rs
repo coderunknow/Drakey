@@ -751,6 +751,13 @@ fn single_character(text: &str) -> Option<char> {
     Some(first)
 }
 
+/// Whether `id` is a valid method id: a lowercase letter or digit, then
+/// lowercase letters, digits, `-` and `_`. The configuration uses the same rule.
+#[must_use]
+pub fn is_valid_method_id(id: &str) -> bool {
+    is_valid_id(id)
+}
+
 fn is_valid_id(id: &str) -> bool {
     let mut chars = id.chars();
     let Some(first) = chars.next() else {

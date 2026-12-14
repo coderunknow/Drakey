@@ -122,6 +122,10 @@ uint32_t drakey_session_status(const DrakeySession *session);
 const char *drakey_session_error(const DrakeySession *session);
 /* 1 when the key was consumed, 0 when the host must pass it on. */
 uint32_t drakey_session_consumed(const DrakeySession *session);
+/* The effect kind of the last call that returned no effect (DRAKEY_SESSION_*
+ * above). Calls such as reset or focus changes can close a preedit window; this
+ * tells the host which effect was produced. A rejected call reports PASS_THROUGH. */
+int32_t drakey_session_effect_kind(const DrakeySession *session);
 /* Code points to delete before the caret (0 unless the effect is a replace). */
 uint32_t drakey_session_before(const DrakeySession *session);
 /* Text of the effect: the replacement, the preedit or the committed preedit. */

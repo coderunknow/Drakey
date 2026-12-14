@@ -62,8 +62,7 @@ What the loader supports today:
 | `repeat_cancels` | Accepted, but only `true`: the engine always cancels a repeated modifier |
 | `[[rule]]` with `key`, `kind`, `priority` | Implemented |
 | `tone`, `shape` (incl. `auto`), `text`, `when` | Implemented |
-| `when = { has_vowel, no_letters, tone_present, position, last_vowel_in }` | Implemented, and only these |
-| `when` with `tone_absent`, `shape_absent_for`, `preceded_by`, `rime_in`, `all`/`any`/`not` | **Not** implemented: a file that uses them is rejected with a message, never half-read |
+| `when` with `has_vowel`, `no_letters`, `tone_present`, `tone_absent`, `position`, `last_vowel_in`, `shape_absent_for`, `preceded_by`, `rime_in`, `all`/`any`/`not` | Implemented, and only these; the rule kinds that take `last_vowel_in` and `shape_absent_for` are named below the table |
 | Rule kinds beyond §3.1 (`literal`, macros) | Not implemented |
 
 A file is rejected when a field is unknown, when a condition is not supported for its rule kind, when
@@ -96,7 +95,7 @@ priority = 100
 key = "w"
 kind = "shape"
 shape = "auto"            # resolves from the last vowel: a→ă, o→ơ, u→ư
-when = { has_vowel = true, shape_absent_for = "auto" }
+when = { has_vowel = true, shape_absent_for = true }
 priority = 90
 
 [[rule]]

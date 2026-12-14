@@ -30,6 +30,9 @@ def main(argv):
     methods = argv[1:] or METHODS
     data = path.read_bytes()
     words = [w for w in data.decode("utf-8").split() if re.fullmatch(r"[a-z]+", w)]
+    if not words:
+        print("the list has no lowercase words a-z", file=sys.stderr)
+        return 1
     print(f"list sha256 {hashlib.sha256(data).hexdigest()[:16]} words {len(words)}")
     for method in methods:
         changed = [w for w in words if sim.render(w + " ", method) != w + " "]
