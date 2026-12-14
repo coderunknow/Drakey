@@ -28,3 +28,5 @@ output and error streams, `std::net`, `TcpStream`, `UdpSocket`, `std::process`, 
 
 Run with `cargo test -p drakey-core --test no_text_in_logs` in CI (the `test` job on the three
 runners). The scan finds no hit in the production code of the five library crates.
+
+Recorded on commit `ab2b68a`: CI run 49317398762, test jobs green on ubuntu, windows and macOS.

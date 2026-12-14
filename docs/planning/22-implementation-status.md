@@ -184,6 +184,16 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   schema are refused, not read with defaults, because a method has no meaningful default; the `apps`
   policy file (`drakey-session`) reads a newer schema as the defaults too: the CLI prints the warning, but
   the C ABI has no warning channel, so a host gets the defaults without a message (open).
+- **CodeRabbit review on `1bab428` and `dea0dd4`: triaged.** Fixed: a leading `..` in a config path is kept
+  rather than popped (`resolve_against`); a rule change closes an open preedit only when it changes the
+  mode, the method or the enabled flag (`apply_rules`, commit `a178eaa`, with a regression test); reset and
+  secure input clear an open window. Disputed: `circumflex` on `a` is a Vietnamese letter (â), so the
+  loader is right to accept it (test `circumflex_on_a_loads_because_a_takes_it`). Not a defect: `display()`
+  on file names is used for messages only; the path itself stays a `PathBuf`. The `expect` in an FFI queue
+  path was removed with the queue; the one-effect-per-call invariant holds (checked by the session's random
+  sequence test, not by the type). CodeRabbit's automatic review is skipped for this open-source repository
+  ("manual review required"); the request `@coderabbitai full review` (comment 7702910097) got no reply.
+  A manual trigger from the owner is needed.
 - **Insert and append `text` takes exactly one Vietnamese letter.** [08 §3.4](08-spec-methods.md) refuses a
   `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
   (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
@@ -243,3 +253,11 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 3. `T-006` corpus generator: full syllable inventory from the letter model, not hand lists. The
    generated *character* inventory exists (`crates/drakey-core/tests/inventory.rs`); the syllable
    inventory and the English corpus do not.
+4. `T-201` migration chain (ADR-0012): the schema is still version 1, so the chain would be empty. Add
+   it when the first schema change is decided, as pure functions, with a test per step.
+5. Phase 0 exit criterion 1 names a `windows-11-arm` runner. The compile check exists (`targets` job); the
+   runner is a non-blocking matrix entry until it is proven ([14 Phase 0 risks](14-roadmap.md)).
+6. Owner decisions still open: D1–D7 ([21](21-open-decisions.md)); ADR-0012 unknown keys (refused in code,
+   ignored in the ADR); the `insert` text length (one letter in code, up to 8 in the spec); the C ABI
+   one-effect-per-call and the policy warning channel; `rw` (the spec's `insert` rule); the human merge.
+7. Adapters need hardware: TSF, IMK, IBus/fcitx5, the 25-app matrix, reference latency and RAM, the M26 typing test.
