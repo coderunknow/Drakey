@@ -170,6 +170,17 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   `is_valid_syllable`; the list is in one place and easy to extend.
 - **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
   reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
+- **Telex `w` after a consonant with no vowel stays literal** (`rw` is `rw`, not `rư`). The spec
+  ([08 §2](08-spec-methods.md)) makes `w` a `ư` only when it is standalone; whether `rw` should give
+  `rư` is a decision for the spec, not a bug fix. The corpus avoids the case (`ruwngf` for `rừng`).
+- **The FFI panic paths are caught, but no test forces a panic.** The `catch_unwind` arms in
+  `drakey-ffi` are not exercised; a test would need a test-only panic hook in production code.
+- **The CI failure at `a665add` has no confirmed root cause.** The annotations carried only a blank
+  tail and the job logs were not retrievable. The method-file checks were rewritten and the next
+  commits passed on all three systems; the cause was not isolated.
+- **Corpus semantics are checked by hand, not by an oracle.** Each row's expected text is written from the
+  standard spelling of the word; the engine and the Python model are checked against it.
+
 - **CI is the only compiler in the authoring environment.** The sandbox had no Rust toolchain and no
   crates.io access, so every build result here comes from GitHub Actions; local developer experience is
   unverified.
