@@ -833,11 +833,22 @@ mod tests {
     #[test]
     fn an_unchanged_option_set_keeps_an_open_viqr_escape() {
         let mut e = engine(Method::Viqr);
-        type_keys(&mut e, "a\\");
-        // A rule update that changes nothing must not end the escape: the quote
-        // is then a literal, not the acute tone.
+        // One word buffer across the whole sequence, as `type_keys` keeps one
+        // for a single call. The rule update sits between the escape and the
+        // quote: it must not end the escape, so the quote is a literal.
+        let mut buffer = String::new();
+        let mut feed = |e: &mut Engine, ch: char| {
+            if let Action::Replace { before, text } = e.key(ch) {
+                let keep = buffer.chars().count().saturating_sub(before);
+                buffer = buffer.chars().take(keep).collect();
+                buffer.push_str(&text);
+            }
+        };
+        feed(&mut e, 'a');
+        feed(&mut e, '\\');
         let same = e.options();
         e.set_options(same);
-        assert_eq!(type_keys(&mut e, "'"), "a'");
+        feed(&mut e, '\'');
+        assert_eq!(buffer, "a'");
     }
 }
