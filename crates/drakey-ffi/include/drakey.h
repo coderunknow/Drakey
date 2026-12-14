@@ -101,6 +101,17 @@ void drakey_session_focus_out(DrakeySession *session);
 /* Load the application policy (the preedit list) from TOML text: 0 when it
  * was loaded, 1 when it was rejected. */
 int32_t drakey_session_set_app_policy(DrakeySession *session, const char *policy);
+/* Remove every per-application rule of the session. */
+void drakey_session_clear_app_rules(DrakeySession *session);
+/* Add one per-application rule: 1 when it was added, 0 when it was refused.
+ * The name is matched case-insensitively. `enabled` of zero switches the
+ * Vietnamese engine off in that application. `method` is one of the
+ * DRAKEY_METHOD_* values; DRAKEY_METHOD_TELEX means "no override". `preedit`
+ * of one asks the session to compose in a preedit window there. `reason` may
+ * be NULL. */
+int32_t drakey_session_add_app_rule(DrakeySession *session, const char *name,
+                                     uint32_t enabled, uint32_t method,
+                                     uint32_t preedit, const char *reason);
 /* Switch the Unicode form and redraw the open word. */
 int32_t drakey_session_set_unicode_form(DrakeySession *session, uint32_t form);
 /* Why the session did what it did (DRAKEY_SESSION_*). */

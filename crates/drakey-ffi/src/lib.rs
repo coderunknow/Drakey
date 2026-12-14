@@ -17,7 +17,7 @@ use std::ptr;
 
 use drakey_core::{Action, Engine, Method, Options, ToneStyle, UnicodeForm};
 use drakey_session::{
-    AppPolicy, Capabilities, Effect, InlineEdit, Outcome, Session, SessionEvent, Status,
+    AppPolicy, AppRule, Capabilities, Effect, InlineEdit, Outcome, Session, SessionEvent, Status,
 };
 
 /// ABI major version.
@@ -759,6 +759,96 @@ pub unsafe extern "C" fn drakey_session_set_app_policy(
     }
 }
 
+/// Removes every per-application rule of the session.
+///
+/// The session goes back to the method and the state it was created with.
+///
+/// # Safety
+/// `session` must be null or a live pointer from [`drakey_session_new`].
+#[no_mangle]
+pub unsafe extern "C" fn drakey_session_clear_app_rules(session: *mut DrakeySession) {
+    if session.is_null() {
+        return;
+    }
+    // SAFETY: non-null and, by contract, a live session handle.
+    let handle = unsafe { &mut *session };
+    handle.inner.clear_app_rules();
+}
+
+/// Adds one per-application rule to the session.
+///
+/// The rule is applied at once and again whenever the focus changes:
+///
+/// * `enabled` of zero switches the Vietnamese engine off in that
+///   application, so the keys are passed through;
+/// * `method` is one of the [`method_id`] values; [`method_id::TELEX`] means
+///   "no override", because Telex is the default method of the session;
+/// * `preedit` of one asks the session to compose in a preedit window in
+///   that application;
+/// * `reason` is a NUL-terminated UTF-8 string that says why the rule
+///   exists; it may be null.
+///
+/// Returns 1 on success and 0 on failure; the message is then available
+/// through [`drakey_session_error`].
+///
+/// # Safety
+/// `session` must be null or a live pointer from [`drakey_session_new`];
+/// `name` and `reason` must be null or NUL-terminated UTF-8 strings.
+#[no_mangle]
+pub unsafe extern "C" fn drakey_session_add_app_rule(
+    session: *mut DrakeySession,
+    name: *const c_char,
+    enabled: u32,
+    method: u32,
+    preedit: u32,
+    reason: *const c_char,
+) -> i32 {
+    if session.is_null() {
+        return 0;
+    }
+    // SAFETY: non-null and, by contract, a live session handle.
+    let handle = unsafe { &mut *session };
+    let name = if name.is_null() {
+        String::new()
+    } else {
+        // SAFETY: the caller promises a NUL-terminated string.
+        unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
+    };
+    if name.trim().is_empty() {
+        handle.error = to_cstring("the rule needs a name");
+        return 0;
+    }
+    let reason = if reason.is_null() {
+        None
+    } else {
+        // SAFETY: the caller promises a NUL-terminated string.
+        let text = unsafe { CStr::from_ptr(reason) }
+            .to_string_lossy()
+            .into_owned();
+        if text.trim().is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    };
+    let method = match method {
+        method_id::SIMPLE_TELEX => Some(Method::SimpleTelex),
+        method_id::VNI => Some(Method::Vni),
+        method_id::VIQR => Some(Method::Viqr),
+        _ => None,
+    };
+    let rule = AppRule {
+        name,
+        enabled: enabled != 0,
+        method,
+        preedit: preedit != 0,
+        reason,
+    };
+    handle.inner.add_app_rule(rule);
+    handle.error = CString::default();
+    1
+}
+
 /// Changes the Unicode form of the composed text and redraws the open word.
 ///
 /// Returns the effect kind, exactly like [`drakey_session_key`].
@@ -1077,6 +1167,81 @@ mod tests {
     }
 
     #[test]
+    fn a_session_applies_an_application_rule() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        let name = CString::new("Editor").unwrap();
+        // SAFETY: live handle created above.
+        let code = unsafe {
+            drakey_session_add_app_rule(
+                session,
+                name.as_ptr(),
+                1,
+                method_id::VNI,
+                1,
+                ptr::null(),
+            )
+        };
+        assert_eq!(code, 1);
+        let app = CString::new("editor").unwrap();
+        // SAFETY: live handle created above.
+        unsafe {
+            drakey_session_set_capabilities(session, 1, 1, 0);
+            drakey_session_focus_in(session, app.as_ptr());
+        }
+        // The rule asks for a preedit window.
+        // SAFETY: live handle created above.
+        let kind = unsafe { drakey_session_key(session, 'a' as u32) };
+        assert_eq!(kind, session_effect::PREEDIT);
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_rule_can_switch_the_engine_off() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        let name = CString::new("Game").unwrap();
+        // SAFETY: live handle created above.
+        let code = unsafe {
+            drakey_session_add_app_rule(session, name.as_ptr(), 0, method_id::TELEX, 0, ptr::null())
+        };
+        assert_eq!(code, 1);
+        let app = CString::new("game").unwrap();
+        // SAFETY: live handle created above.
+        unsafe {
+            drakey_session_set_capabilities(session, 1, 0, 0);
+            drakey_session_focus_in(session, app.as_ptr());
+        }
+        // The key is passed through: the engine stays out of that application.
+        // SAFETY: live handle created above.
+        let kind = unsafe { drakey_session_key(session, 'a' as u32) };
+        assert_eq!(kind, session_effect::PASS_THROUGH);
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
+    fn a_session_refuses_a_rule_without_a_name() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        // SAFETY: live handle created above.
+        let code = unsafe {
+            drakey_session_add_app_rule(
+                session,
+                ptr::null(),
+                1,
+                method_id::TELEX,
+                0,
+                ptr::null(),
+            )
+        };
+        assert_eq!(code, 0);
+        // SAFETY: the accessors only read the live handle.
+        let raw = unsafe { drakey_session_error(session) };
+        assert!(!raw.is_null());
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
     fn a_session_can_write_decomposed_text() {
         let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
         for ch in "vieej".chars() {
@@ -1175,6 +1340,8 @@ mod header_tests {
         "drakey_session_focus_in",
         "drakey_session_focus_out",
         "drakey_session_set_app_policy",
+        "drakey_session_clear_app_rules",
+        "drakey_session_add_app_rule",
         "drakey_session_set_unicode_form",
         "drakey_session_status",
         "drakey_session_error",

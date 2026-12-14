@@ -170,6 +170,13 @@ pub fn to_nfd(text: &str) -> String {
 /// Base letters followed by combining marks are composed when the
 /// combination exists in Vietnamese; everything else is passed through
 /// unchanged, so no text is lost.
+///
+/// A base that already carries a shape (`ư`, `â`, `ê`, `ơ`, `ă`) is taken
+/// apart first, so a tone mark that follows it is composed with the shape and
+/// not with the base: `ư` + U+0301 becomes `ứ` and not `ư` + U+0301. Hosts
+/// that report the shaped base in its precomposed form and the tone as a
+/// combining mark would otherwise be compared with the engine output as if
+/// the two texts were different.
 #[must_use]
 pub fn to_nfc(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
@@ -179,8 +186,9 @@ pub fn to_nfc(text: &str) -> String {
         let Some(ch) = chars.get(index).copied() else {
             break;
         };
-        let mut shape = Shape::Plain;
-        let mut tone = Tone::None;
+        // The base of the cluster: a plain letter, or a letter that already
+        // carries a shape (and maybe a tone) of its own.
+        let (base, mut shape, mut tone, upper) = base_of(ch);
         let mut cursor = index + 1;
         while let Some(next) = chars.get(cursor) {
             match mark(*next) {
@@ -195,24 +203,38 @@ pub fn to_nfc(text: &str) -> String {
                 _ => break,
             }
         }
-        if cursor > index + 1 {
-            if let Some(composed) = compose_letter(ch, shape, tone) {
-                out.push_str(&composed);
-                index = cursor;
-                continue;
-            }
+        if let Some(composed) = compose_letter(base, shape, tone, upper) {
+            out.push_str(&composed);
+            index = cursor;
+            continue;
         }
+        // The combination does not exist in Vietnamese: the base is written as
+        // it is and the marks are handled on their own.
         out.push(ch);
         index += 1;
     }
     out
 }
 
+/// The base letter, the shape, the tone and the case of one character.
+///
+/// A character that is not a precomposed Vietnamese character is its own
+/// base.
+fn base_of(ch: char) -> (char, Shape, Tone, bool) {
+    if ch.is_ascii() {
+        // The plain letters are the hot path of the conversion.
+        return (ch.to_ascii_lowercase(), Shape::Plain, Tone::None, ch.is_uppercase());
+    }
+    match split(ch) {
+        Some(parts) => (parts.base, parts.shape, parts.tone, parts.upper),
+        None => (ch, Shape::Plain, Tone::None, false),
+    }
+}
+
 /// Composes a base letter and its marks into one character.
-fn compose_letter(ch: char, shape: Shape, tone: Tone) -> Option<String> {
-    let upper = ch.is_uppercase();
+fn compose_letter(base: char, shape: Shape, tone: Tone, upper: bool) -> Option<String> {
     let letter = Letter {
-        base: ch.to_ascii_lowercase(),
+        base,
         shape,
         upper,
     };
@@ -257,6 +279,31 @@ mod tests {
         assert_eq!(to_nfc("a\u{0306}"), "ă");
         assert_eq!(to_nfc("u\u{031B}"), "ư");
         assert_eq!(to_nfc("d\u{0335}"), "đ");
+    }
+
+    #[test]
+    fn nfc_composes_a_tone_onto_a_shaped_base() {
+        // The host reports the shape in its precomposed form and the tone as
+        // a combining mark: the two must become one character.
+        assert_eq!(to_nfc("ư\u{0301}"), "ứ");
+        assert_eq!(to_nfc("â\u{0300}"), "ầ");
+        assert_eq!(to_nfc("ơ\u{0323}"), "ợ");
+        assert_eq!(to_nfc("ă\u{0303}"), "ẵ");
+        assert_eq!(to_nfc("Ư\u{0301}"), "Ứ");
+        assert_eq!(to_nfc("Ê\u{0300}"), "Ề");
+    }
+
+    #[test]
+    fn nfc_keeps_a_combination_that_vietnamese_does_not_have() {
+        // There is no tone on `đ`: the mark stays where it is.
+        assert_eq!(to_nfc("đ\u{0301}"), "đ\u{0301}");
+    }
+
+    #[test]
+    fn nfc_leaves_a_precomposed_letter_alone() {
+        for text in ["việt", "Tiếng", "Đường", "ơ ư ă â ê ô đ", "Đ"] {
+            assert_eq!(to_nfc(text), text, "the text {text} changed");
+        }
     }
 
     #[test]

@@ -434,6 +434,29 @@ impl Session {
         self.apply_rules();
     }
 
+    /// Adds one rule to the list and applies it.
+    ///
+    /// A rule for an application that is already on the list replaces the
+    /// old one, so the list never holds two rules for the same application.
+    pub fn add_app_rule(&mut self, rule: AppRule) {
+        let name = rule.name.trim().to_string();
+        self.rules.retain(|old| !old.name.trim().eq_ignore_ascii_case(&name));
+        self.rules.push(rule);
+        self.apply_rules();
+    }
+
+    /// Removes every rule and applies the base settings again.
+    pub fn clear_app_rules(&mut self) {
+        self.rules.clear();
+        self.apply_rules();
+    }
+
+    /// The rules of the session.
+    #[must_use]
+    pub fn app_rules(&self) -> &[AppRule] {
+        &self.rules
+    }
+
     /// Applies the rule of the application in focus.
     fn apply_rules(&mut self) {
         let before = self.mode();
@@ -848,7 +871,9 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppPolicy, Capabilities, Effect, Options, Outcome, Session, SessionEvent, Status};
+    use super::{
+        AppPolicy, AppRule, Capabilities, Effect, Options, Outcome, Session, SessionEvent, Status,
+    };
     use drakey_core::{Method, UnicodeForm};
 
     fn session() -> Session {
@@ -1020,6 +1045,28 @@ mod tests {
         )));
         let outcome = session.key('f');
         assert!(outcome.consumed, "the decomposed text must be recognised");
+        assert_eq!(outcome.status, Status::Ok);
+    }
+
+    #[test]
+    fn a_host_that_reports_a_shaped_base_is_recognised() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: false,
+            surrounding_text: true,
+        });
+        session.key('u');
+        session.key('w');
+        session.key('s');
+        assert_eq!(session.snapshot().text, "ứ");
+        // The host reports the shape in its precomposed form and the tone as
+        // a combining mark, which is the same text.
+        session.event(SessionEvent::SurroundingText(Some(
+            "ư\u{0301}".to_string(),
+        )));
+        let outcome = session.key('e');
+        assert!(outcome.consumed, "the text of the host must be recognised");
         assert_eq!(outcome.status, Status::Ok);
     }
 
