@@ -90,9 +90,7 @@ const FRAGMENTS: &[&str] = &[
 ];
 
 /// The keys and kinds a generated rule may take; most are valid, some are not.
-const KEYS: &[&str] = &[
-    "s", "S", "w", "a", "d", "o", "e", "x", "9", "z", "",
-];
+const KEYS: &[&str] = &["s", "S", "w", "a", "d", "o", "e", "x", "9", "z", ""];
 const KINDS: &[&str] = &[
     "tone",
     "shape",
