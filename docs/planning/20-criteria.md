@@ -150,7 +150,7 @@ Violations are treated as bugs and reverted.
 
 | Area | State |
 |---|---|
-| Engine correctness (M1, M2) | Partially met: transcripts pass, but only 47 rows and no oracle comparison — **not** a pass |
+| Engine correctness (M1, M2) | Partially met: 1,685 golden rows (each method ≥ 200, M1 corpus floor met) agree with the Python model; the Rust engine has not run the corpus on all three OSes yet and there is no oracle comparison (T-116 needs `bamboo-core` from crates.io, which is outside the sandbox allowlist) — **not** a pass |
 | Latency (M14) | Not measured on reference hardware; `drakey bench` exists |
 | Memory/CPU/startup (M15–M17) | Not measurable yet: no adapter, no resident process |
 | App compatibility (M5–M9) | Not started: no TSF adapter |
