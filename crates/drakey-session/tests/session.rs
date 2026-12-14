@@ -182,8 +182,8 @@ fn the_session_can_write_decomposed_text() {
     for ch in "vieejt".chars() {
         host.key(&mut session, ch);
     }
-    // `việt` written with the marks after the base letter.
-    assert_eq!(host.text(), "vie\u{0302}\u{0323}t");
+    // `việt` in NFD: the dot below comes before the circumflex.
+    assert_eq!(host.text(), "vie\u{0323}\u{0302}t");
 }
 
 #[test]

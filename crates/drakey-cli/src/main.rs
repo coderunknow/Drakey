@@ -909,7 +909,7 @@ mod tests {
         assert_eq!(options.unicode, drakey_core::UnicodeForm::Nfd);
         assert_eq!(positional, vec!["vieejt".to_string()]);
         let mut engine = Engine::new(options);
-        assert_eq!(type_into(&mut engine, "vieejt"), "vie\u{0302}\u{0323}t");
+        assert_eq!(type_into(&mut engine, "vieejt"), "vie\u{0323}\u{0302}t");
     }
 
     #[test]

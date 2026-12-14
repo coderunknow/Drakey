@@ -1240,7 +1240,7 @@ mod tests {
             outcome.effects,
             vec![Effect::Replace {
                 before: 1,
-                text: "e\u{0302}\u{0323}".to_string()
+                text: "e\u{0323}\u{0302}".to_string()
             }]
         );
     }

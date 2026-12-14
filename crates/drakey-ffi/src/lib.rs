@@ -1336,9 +1336,9 @@ mod tests {
         let kind = unsafe { drakey_session_set_unicode_form(session, unicode_form_id::NFD) };
         assert_eq!(kind, session_effect::REPLACE);
         // SAFETY: the accessors only read the live handle.
-        assert_eq!(session_text_of(session), "e\u{0302}\u{0323}");
+        assert_eq!(session_text_of(session), "e\u{0323}\u{0302}");
         // SAFETY: the accessors only read the live handle.
-        assert_eq!(session_preview_of(session), "vie\u{0302}\u{0323}");
+        assert_eq!(session_preview_of(session), "vie\u{0323}\u{0302}");
         // SAFETY: freeing the handle we created.
         unsafe { drakey_session_free(session) };
     }

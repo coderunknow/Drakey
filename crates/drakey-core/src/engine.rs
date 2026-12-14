@@ -609,10 +609,10 @@ mod tests {
             e.set_unicode_form(UnicodeForm::Nfd),
             Action::Replace {
                 before: 2,
-                text: "e\u{0302}\u{0323}t".to_string(),
+                text: "e\u{0323}\u{0302}t".to_string(),
             }
         );
-        assert_eq!(e.text(), "vie\u{0302}\u{0323}t");
+        assert_eq!(e.text(), "vie\u{0323}\u{0302}t");
     }
 
     #[test]
@@ -672,7 +672,7 @@ mod tests {
             unicode: UnicodeForm::Nfd,
             ..Options::default()
         });
-        assert_eq!(type_keys(&mut e, "vieejt"), "vie\u{0302}\u{0323}t");
+        assert_eq!(type_keys(&mut e, "vieejt"), "vie\u{0323}\u{0302}t");
     }
 
     #[test]
