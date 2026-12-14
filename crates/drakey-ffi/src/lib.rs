@@ -812,7 +812,9 @@ pub unsafe extern "C" fn drakey_session_add_app_rule(
         String::new()
     } else {
         // SAFETY: the caller promises a NUL-terminated string.
-        unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(name) }
+            .to_string_lossy()
+            .into_owned()
     };
     if name.trim().is_empty() {
         handle.error = to_cstring("the rule needs a name".to_string());
@@ -1172,14 +1174,7 @@ mod tests {
         let name = CString::new("Editor").unwrap();
         // SAFETY: live handle created above.
         let code = unsafe {
-            drakey_session_add_app_rule(
-                session,
-                name.as_ptr(),
-                1,
-                method_id::VNI,
-                1,
-                ptr::null(),
-            )
+            drakey_session_add_app_rule(session, name.as_ptr(), 1, method_id::VNI, 1, ptr::null())
         };
         assert_eq!(code, 1);
         let app = CString::new("editor").unwrap();
@@ -1224,14 +1219,7 @@ mod tests {
         let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
         // SAFETY: live handle created above.
         let code = unsafe {
-            drakey_session_add_app_rule(
-                session,
-                ptr::null(),
-                1,
-                method_id::TELEX,
-                0,
-                ptr::null(),
-            )
+            drakey_session_add_app_rule(session, ptr::null(), 1, method_id::TELEX, 0, ptr::null())
         };
         assert_eq!(code, 0);
         // SAFETY: the accessors only read the live handle.

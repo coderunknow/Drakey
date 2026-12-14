@@ -440,7 +440,8 @@ impl Session {
     /// old one, so the list never holds two rules for the same application.
     pub fn add_app_rule(&mut self, rule: AppRule) {
         let name = rule.name.trim().to_string();
-        self.rules.retain(|old| !old.name.trim().eq_ignore_ascii_case(&name));
+        self.rules
+            .retain(|old| !old.name.trim().eq_ignore_ascii_case(&name));
         self.rules.push(rule);
         self.apply_rules();
     }
@@ -1062,9 +1063,7 @@ mod tests {
         assert_eq!(session.snapshot().text, "ứ");
         // The host reports the shape in its precomposed form and the tone as
         // a combining mark, which is the same text.
-        session.event(SessionEvent::SurroundingText(Some(
-            "ư\u{0301}".to_string(),
-        )));
+        session.event(SessionEvent::SurroundingText(Some("ư\u{0301}".to_string())));
         let outcome = session.key('e');
         assert!(outcome.consumed, "the text of the host must be recognised");
         assert_eq!(outcome.status, Status::Ok);

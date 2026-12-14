@@ -223,7 +223,12 @@ pub fn to_nfc(text: &str) -> String {
 fn base_of(ch: char) -> (char, Shape, Tone, bool) {
     if ch.is_ascii() {
         // The plain letters are the hot path of the conversion.
-        return (ch.to_ascii_lowercase(), Shape::Plain, Tone::None, ch.is_uppercase());
+        return (
+            ch.to_ascii_lowercase(),
+            Shape::Plain,
+            Tone::None,
+            ch.is_uppercase(),
+        );
     }
     match split(ch) {
         Some(parts) => (parts.base, parts.shape, parts.tone, parts.upper),
@@ -233,11 +238,7 @@ fn base_of(ch: char) -> (char, Shape, Tone, bool) {
 
 /// Composes a base letter and its marks into one character.
 fn compose_letter(base: char, shape: Shape, tone: Tone, upper: bool) -> Option<String> {
-    let letter = Letter {
-        base,
-        shape,
-        upper,
-    };
+    let letter = Letter { base, shape, upper };
     let composed = compose(letter, tone)?;
     if upper {
         Some(composed.to_uppercase().collect())
