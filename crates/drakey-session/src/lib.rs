@@ -1602,9 +1602,14 @@ mod tests {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             seed >> 16
         };
-        let keys = ['a', 's', 'w', 'v', 'i', 'e', 'o', 'd', 'j', 'x', 'f', 'r', 'z'];
+        let keys = [
+            'a', 's', 'w', 'v', 'i', 'e', 'o', 'd', 'j', 'x', 'f', 'r', 'z',
+        ];
         let pick = |letters: &[char], n: u32| {
-            letters.get(n as usize % letters.len()).copied().unwrap_or('a')
+            letters
+                .get(n as usize % letters.len())
+                .copied()
+                .unwrap_or('a')
         };
         for _ in 0..5_000 {
             let effects = match next() % 12 {
@@ -1628,13 +1633,19 @@ mod tests {
                     preedit: next() % 2 == 0,
                     reason: None,
                 }]),
-                6 => session
-                    .event(SessionEvent::FocusIn {
-                        app: Some("Editor".to_string()),
-                    })
-                    .effects,
+                6 => {
+                    session
+                        .event(SessionEvent::FocusIn {
+                            app: Some("Editor".to_string()),
+                        })
+                        .effects
+                }
                 7 => session.event(SessionEvent::FocusOut).effects,
-                8 => session.event(SessionEvent::SecureInput(next() % 5 == 0)).effects,
+                8 => {
+                    session
+                        .event(SessionEvent::SecureInput(next() % 5 == 0))
+                        .effects
+                }
                 9 => session.event(SessionEvent::AppTextChanged).effects,
                 10 => session.clear_app_rules(),
                 _ => session.event(SessionEvent::Reset).effects,

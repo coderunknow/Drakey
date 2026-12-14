@@ -789,7 +789,10 @@ shape = "horn"
 when = { last_vowel_in = ["a"] }
 "#;
         let error = load(method).expect_err("horn cannot apply to a");
-        assert!(error.to_string().contains("does not take a horn"), "{error}");
+        assert!(
+            error.to_string().contains("does not take a horn"),
+            "{error}"
+        );
     }
 
     #[test]
