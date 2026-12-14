@@ -214,8 +214,9 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 
 1. `T-104b` widen the condition vocabulary of the method schema to the whole of
    [08 §3.2](08-spec-methods.md), so a method file can express what the engine can do.
-2. `T-109b` `drakey-config`: the user method directory (`<config_dir>/methods/*.toml`); the profiles
-   (named sets of settings) and the per-application rules of schema 1 exist.
+2. `T-109b` `drakey-config`: the implicit user method directory (`<config_dir>/methods/*.toml`). The
+   named one (`method_dir`, listed and checked by `drakey methods --config`) exists, as do the profiles
+   and the per-application rules of schema 1.
 3. `T-110` Windows TSF walking skeleton (needs hardware; the largest remaining unknown).
 4. `T-116` differential harness against `bamboo-core` (dev-dependency) plus the recording tool.
 5. `T-006` corpus generator: full syllable inventory from the letter model, not hand lists. The

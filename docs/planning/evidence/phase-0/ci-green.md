@@ -42,5 +42,5 @@ Runners: `ubuntu-latest`, `windows-latest`, `macos-latest` (GitHub-hosted, stabl
   [`22-implementation-status.md`](../../22-implementation-status.md) §3 are provisional.
 - Performance outside CI runners: the benchmark gate is a regression tripwire (5 ms), not a latency
   measurement against the targets in [`15`](../../15-test-benchmark.md).
-- Anything about the licence surface beyond "no dependencies": `deny.toml` is committed but
-  `cargo-deny` is not wired into CI until the first dependency lands.
+- Anything about the licence surface beyond "no dependencies": `cargo-deny` runs in the `deny`
+  workflow, but with no dependency it checks the policy only; it has no third-party licence to find.

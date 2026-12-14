@@ -73,9 +73,10 @@ cargo test -p drakey-config
 
 ## What is not covered
 
-- The **user method directory** (`<config_dir>/methods/*.toml`) is not implemented: the
-  configuration names a method, not a method file. The CLI can still read a method file with
-  `drakey type --method-file F`.
+- The **user method directory** is partly done: the configuration names it with `method_dir`, and
+  `drakey methods --config` lists and checks its `*.toml` files. The directory is never implied (there
+  is no implicit `<config_dir>/methods/`), a profile cannot name one, and `drakey type` still takes a
+  single method file (`--method-file F`), not a name from the directory.
 - A profile has no inheritance and no condition of its own: it is a flat set of settings that is
   chosen by name.
 - The rules are read but not yet applied by an adapter: the session uses the preedit list and the

@@ -45,7 +45,8 @@ and that both type every transcript row of the corpus to the same text.
   ([08 §3.2](../08-spec-methods.md)) is wider than the loader: `tone_absent`, `shape_absent_for`,
   `preceded_by`, `rime_in` and the boolean composition (`all`/`any`/`not`) are **not** implemented. A
   file that uses them is rejected with a message, never half-read.
-- There is no user method directory yet: `<config_dir>/methods/*.toml` is Phase 2.
+- The configuration names a method directory with `method_dir`; `drakey methods --config` lists and
+  checks its `*.toml` files. The implicit `<config_dir>/methods/` is not read: the directory must be named.
 - The loader is strict by design: a file with a field the schema does not define is rejected. A
   future version may want a warning instead.
 

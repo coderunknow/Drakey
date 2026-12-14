@@ -156,7 +156,7 @@ Violations are treated as bugs and reverted.
 | App compatibility (M5–M9) | Not started: no TSF adapter |
 | Privacy (M24) | Met by construction: no I/O, no network, no logging in the core; must be re-verified per adapter |
 | CI (M21) | Met: three OSes, fmt/clippy/test/doc |
-| Licence (M22) | Met trivially: zero dependencies; `cargo-deny` still to be wired |
+| Licence (M22) | Met: zero dependencies; `cargo-deny` runs in the `deny` workflow on every push and pull request |
 
 Conclusion: **no MVP criterion is satisfied end-to-end**, and none can be until a platform adapter
 exists. What exists is the portable half of Phase 1.
