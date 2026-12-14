@@ -169,6 +169,9 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   but there is no UniKey transcript comparison yet (T-116/T-117).
 - **Nucleus inventory is curated, not exhaustive.** Rare clusters can be rejected by
   `is_valid_syllable`; the list is in one place and easy to extend.
+- **English passthrough is not handled.** Telex and Simple Telex compose 52–55 % of common English words
+  (model measurement, [evidence](evidence/phase-1/passthrough.md)); M4 needs ≤ 0.5 %. Fixing it needs a
+  word list, which the MVP scope excludes. Open decision; the engine behaviour is unchanged.
 - **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
   reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
 - **Telex `w` after a consonant with no vowel stays literal** (`rw` is `rw`, not `rư`). The spec

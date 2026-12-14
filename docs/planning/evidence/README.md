@@ -23,4 +23,5 @@ No evidence, no exit. Cross-compilation and CI logs are not evidence of IME beha
 | [`phase-1/benchmark.md`](phase-1/benchmark.md) | Paired A/B benchmark against the frozen baseline | A micro-benchmark of the engine, not end-to-end latency in an application |
 | [`phase-1/session.md`](phase-1/session.md) | The session layer: capabilities, secure fields, inline/preedit, the surrounding-text guard | No platform adapter: the host is a model, not a real text field |
 | [`phase-1/unicode.md`](phase-1/unicode.md) | The Unicode output forms: NFC by default, NFD on request, the comparison of the host's text | The conversion covers the Vietnamese repertoire, not the whole of Unicode |
+| [`phase-1/passthrough.md`](phase-1/passthrough.md) | M4 English passthrough, model measurement: Telex 55.30 %, VIQR 0.36 %, against ≤ 0.5 % | Not met for Telex and Simple Telex; a model run, not the Rust engine |
 | [`phase-2/config.md`](phase-2/config.md) | The configuration file: the engine settings and the per-application rules | Profiles cannot name a method directory; the directory is named, not implicit; no adapter that dispatches on the focused application |
