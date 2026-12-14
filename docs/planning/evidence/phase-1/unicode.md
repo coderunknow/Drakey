@@ -28,14 +28,16 @@ character is passed through unchanged, so a conversion never loses or invents te
 
 | Text | NFC | NFD |
 |---|---|---|
-| `việt` | `việt` | `vie` + U+0302 + U+0323 + `t` |
+| `việt` | `việt` | `vie` + U+0323 + U+0302 + `t` |
 | `Tiếng` | `Tiếng` | `Tie` + U+0302 + U+0301 + `ng` |
-| `đ` | `đ` | `d` + U+0335 |
+| `đ` | `đ` | `đ` (no canonical decomposition, as in Unicode) |
 | `Đ` | `Đ` | `Đ` (no canonical decomposition) |
 | `ư` | `ư` | `u` + U+031B |
+| `ệ` | `ệ` | `e` + U+0323 + U+0302 |
 
-The shape mark comes before the tone mark, which is the canonical order for the Vietnamese marks
-(all of them have combining class 230).
+The marks of a letter are written in ascending canonical combining class: horn (216), dot below (220),
+and the other marks (230). So the dot below comes before the circumflex, breve or acute, as in the
+Unicode NFD. Composition accepts the marks in either order.
 
 ## Reproduction
 
@@ -53,6 +55,7 @@ cargo test -p drakey-session
   is not normalised. The plan asks for the `unicode-normalization` crate for this
   ([09 §2](../09-spec-charset.md)); the zero-dependency policy of the workspace forbids it for now.
   The conversion is therefore restricted, and a general normalizer is the honest follow-up.
-- `Đ` has no canonical decomposition, so it is left alone in NFD. The behaviour matches the Unicode
-  standard, but it means the NFD form of `đ` and `Đ` have a different number of characters.
+- `đ` and `Đ` have no canonical decomposition, so they are left alone in NFD and NFC. An earlier
+  version split `đ` into `d` + U+0335; that is not canonical, and a host that normalises with Unicode
+  would never match it. The stroke is still an internal shape of the engine, not a mark of the text.
 - No platform adapter exists, so the form has never been negotiated with a real host.

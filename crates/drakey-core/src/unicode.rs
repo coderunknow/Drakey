@@ -25,6 +25,8 @@ const BREVE: char = '\u{0306}';
 /// Combining mark of the horn shape (U+031B).
 const HORN: char = '\u{031B}';
 /// Combining mark of the stroke shape (U+0335).
+/// The stroke of `đ` is not a combining mark in Unicode: `đ` has no canonical
+/// decomposition, so the stroke is never split off or composed (see `to_nfd`).
 const STROKE: char = '\u{0335}';
 
 /// The Unicode form of the text the engine produces.
@@ -84,7 +86,6 @@ fn mark(ch: char) -> Option<Mark> {
         CIRCUMFLEX => Some(Mark::Shape(Shape::Circumflex)),
         BREVE => Some(Mark::Shape(Shape::Breve)),
         HORN => Some(Mark::Shape(Shape::Horn)),
-        STROKE => Some(Mark::Shape(Shape::Stroke)),
         '\u{0300}' => Some(Mark::Tone(Tone::Grave)),
         '\u{0301}' => Some(Mark::Tone(Tone::Acute)),
         '\u{0303}' => Some(Mark::Tone(Tone::Tilde)),
@@ -139,10 +140,25 @@ fn split(ch: char) -> Option<Parts> {
     })
 }
 
+/// The canonical combining class of the marks a Vietnamese letter takes.
+///
+/// NFD writes the marks of a letter in ascending class. Horn is 216, dot below
+/// is 220, and the other marks are 230, so `ệ` is `e` + dot below + circumflex
+/// and `ợ` is `o` + horn + dot below.
+fn combining_class(mark: char) -> u8 {
+    match mark {
+        HORN => 216,
+        '\u{0323}' => 220,
+        _ => 230,
+    }
+}
+
 /// Rewrites the text in NFD: base letter plus combining marks.
 ///
 /// Characters outside the Vietnamese repertoire are passed through unchanged,
-/// so the conversion never loses text.
+/// so the conversion never loses text. `đ` is passed through too: it has no
+/// canonical decomposition, so its NFD is itself (and the stroke that the
+/// engine uses internally is not a mark of the text).
 #[must_use]
 pub fn to_nfd(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -151,16 +167,31 @@ pub fn to_nfd(text: &str) -> String {
             out.push(ch);
             continue;
         };
+        if parts.shape == Shape::Stroke {
+            out.push(ch);
+            continue;
+        }
         let base = if parts.upper {
             parts.base.to_ascii_uppercase()
         } else {
             parts.base
         };
         out.push(base);
-        if let Some(mark) = shape_mark(parts.shape) {
-            out.push(mark);
+        // At most one shape and one tone: write them in canonical order.
+        let shape = shape_mark(parts.shape);
+        let tone = parts.tone.combining().chars().next();
+        match (shape, tone) {
+            (Some(shape), Some(tone)) if combining_class(tone) < combining_class(shape) => {
+                out.push(tone);
+                out.push(shape);
+            }
+            (Some(shape), Some(tone)) => {
+                out.push(shape);
+                out.push(tone);
+            }
+            (Some(mark), None) | (None, Some(mark)) => out.push(mark),
+            (None, None) => {}
         }
-        out.push_str(parts.tone.combining());
     }
     out
 }
@@ -330,16 +361,26 @@ mod tests {
 
     #[test]
     fn nfd_splits_the_letters() {
-        assert_eq!(to_nfd("việt"), "vie\u{0302}\u{0323}t");
+        assert_eq!(to_nfd("việt"), "vie\u{0323}\u{0302}t");
         assert_eq!(to_nfd("ă"), "a\u{0306}");
         assert_eq!(to_nfd("ư"), "u\u{031B}");
-        assert_eq!(to_nfd("đ"), "d\u{0335}");
+        assert_eq!(to_nfd("đ"), "đ");
         assert_eq!(to_nfd("Đ"), "Đ");
     }
 
     #[test]
+    fn nfd_writes_the_marks_in_canonical_order() {
+        // Dot below (class 220) comes before circumflex, breve and acute (230);
+        // horn (216) comes before dot below.
+        assert_eq!(to_nfd("ệ"), "e\u{0323}\u{0302}");
+        assert_eq!(to_nfd("ặ"), "a\u{0323}\u{0306}");
+        assert_eq!(to_nfd("ợ"), "o\u{031B}\u{0323}");
+        assert_eq!(to_nfd("ấ"), "a\u{0302}\u{0301}");
+    }
+
+    #[test]
     fn nfd_keeps_the_case() {
-        assert_eq!(to_nfd("Việt"), "Vie\u{0302}\u{0323}t");
+        assert_eq!(to_nfd("Việt"), "Vie\u{0323}\u{0302}t");
         assert_eq!(to_nfd("Ê"), "E\u{0302}");
     }
 
@@ -348,7 +389,9 @@ mod tests {
         assert_eq!(to_nfc("vie\u{0302}\u{0323}t"), "việt");
         assert_eq!(to_nfc("a\u{0306}"), "ă");
         assert_eq!(to_nfc("u\u{031B}"), "ư");
-        assert_eq!(to_nfc("d\u{0335}"), "đ");
+        // The stroke alone is not a combining mark of Vietnamese: it stays.
+        assert_eq!(to_nfc("d\u{0335}"), "d\u{0335}");
+        assert_eq!(to_nfc("đ"), "đ");
     }
 
     #[test]
