@@ -616,6 +616,16 @@ mod tests {
     }
 
     #[test]
+    fn repeating_a_modifier_cancels_it_and_emits_the_key() {
+        // The specification pins these three cases (07 §7.2): a repeated
+        // tone key, a repeated shape key and a repeated stroke key.
+        for (keys, expected) in [("ass", "as"), ("aww", "aw"), ("ddd", "dd")] {
+            let mut e = engine(Method::Telex);
+            assert_eq!(type_keys(&mut e, keys), expected, "the keys {keys:?}");
+        }
+    }
+
+    #[test]
     fn a_replacement_never_splits_a_letter() {
         let mut e = Engine::new(Options {
             method: Method::Telex,

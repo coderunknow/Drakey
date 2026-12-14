@@ -11,7 +11,7 @@ nothing to install. What exists today is the portable engine plus its test and C
 | `crates/drakey-core` | Telex, Simple Telex, VNI, VIQR; tone placement (old/new style); casing; inline composition; backspace/escape; syllable validation |
 | `crates/drakey-methods` | Reads a method from a TOML file: the four built-in methods ship as data in `data/methods/` |
 | `crates/drakey-session` | What an adapter drives: host capabilities, secure fields, inline or preedit, and a guard against deleting text the host rewrote |
-| `crates/drakey-config` | The configuration file (schema 1): the method, the tone style, the inline policy, the Unicode form and the per-application rules |
+| `crates/drakey-config` | The configuration file (schema 1): the method, the tone style, the inline policy, the Unicode form, the per-application rules and the named profiles |
 | `crates/drakey-cli` | `drakey type / check / replay / bench / validate / method check / config check|show / apps / methods` |
 | `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) with the engine and the session, for the future OS adapters |
 
@@ -33,6 +33,8 @@ cargo run -p drakey-cli -- apps data/apps/preedit.toml
 cargo run -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
 cargo run -p drakey-cli -- config check data/config/drakey.toml
 cargo run -p drakey-cli -- type --config data/config/drakey.toml vieejt
+cargo run -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
+cargo run -p drakey-cli -- config show data/config/drakey.toml --profile vni
 cargo run -p drakey-cli -- type --nfd vieejt                  # decomposed output
 cargo run -p drakey-cli -- --version
 ```

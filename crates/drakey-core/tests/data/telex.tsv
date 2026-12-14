@@ -20,6 +20,10 @@ nam	nam
 ddi	đi
 aw	ă
 w	ư
+# Repeating a modifier cancels it and emits the key (07 §7.2).
+ass	as
+aww	aw
+ddd	dd
 Vieejt	Việt
 nghieengs	nghiếng
 quyeets	quyết

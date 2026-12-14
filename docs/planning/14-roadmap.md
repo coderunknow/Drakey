@@ -31,8 +31,10 @@ one concern, tests included, docs updated.
 | T-115 fuzz harness | ⚠️ property tests only, no `cargo-fuzz` in CI | `tests/properties.rs` |
 | T-104 TOML method loader | ✅ (schema subset; the condition vocabulary is narrower than the plan) | `crates/drakey-methods`, `data/methods/*.toml` |
 | T-109 session/capabilities | ✅ (crate, policy and C ABI; profiles and per-app methods are T-109b) | `crates/drakey-session`, `crates/drakey-ffi` |
-| T-201/T-202 configuration file and per-app rules | ✅ (schema 1; profiles are still missing) | `crates/drakey-config`, `data/config/drakey.toml` |
-| Unicode output forms (09 §2) | ✅ (NFC and NFD) | `crates/drakey-core/src/unicode.rs` |
+| T-201/T-202 configuration file and per-app rules | ✅ (schema 1, with named profiles; the user method directory is still missing) | `crates/drakey-config`, `data/config/drakey.toml` |
+| Unicode output forms (09 §2) | ✅ (NFC and NFD, and the shaped base is composed with its tone) | `crates/drakey-core/src/unicode.rs` |
+| Deletion invariant (07 §10) | ✅ (the count is in code points, the prefix is found by grapheme cluster) | `crates/drakey-core/src/unicode.rs`, `crates/drakey-session` |
+| Generated character inventory (09 §6) | ✅ | `crates/drakey-core/tests/inventory.rs` |
 | T-110…T-114 platform skeletons | ❌ hardware-bound | — |
 | T-116/T-117 oracle + evidence | ❌ hardware-bound | — |
 

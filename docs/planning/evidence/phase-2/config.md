@@ -20,6 +20,9 @@ file, that the file is read strictly, and that the rules are data ([14 T-201/T-2
 | A per-application rule can switch the engine off | integration test |
 | The preedit list is built from the rules | integration test |
 | An application is matched case-insensitively | unit test + integration test |
+| A profile changes the settings of the file | unit test + integration test |
+| A profile can carry its own application rules | unit test |
+| An unknown profile is refused | unit test + integration test |
 | The shipped file is valid | integration test (`data/config/drakey.toml`) |
 | The CLI reads and shows the file | `drakey config check`, `drakey config show`, checked in CI |
 
@@ -43,6 +46,14 @@ reason = "rewrites the text after a commit"
 name = "Some Terminal"
 enabled = false          # the Vietnamese engine stays out
 method = "vni"            # a method for that application
+
+[[profile]]
+name = "vni"              # a named set of settings
+method = "vni"
+
+[[profile.app]]
+name = "Some Terminal"
+enabled = false           # the rules of the profile win over the ones of the file
 ```
 
 The schema version comes first and is checked before anything else is read: a file of an unknown
@@ -54,15 +65,19 @@ setting cannot be silently ignored.
 ```bash
 cargo run -p drakey-cli -- config check data/config/drakey.toml
 cargo run -p drakey-cli -- config show data/config/drakey.toml
+cargo run -p drakey-cli -- config show data/config/drakey.toml --profile vni
+cargo run -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
 cargo run -p drakey-cli -- type --config data/config/drakey.toml vieejt
 cargo test -p drakey-config
 ```
 
 ## What is not covered
 
-- **Profiles** (named sets of settings) and the **user method directory**
-  (`<config_dir>/methods/*.toml`) are not implemented; the schema has one flat set of settings and
-  one list of application rules.
+- The **user method directory** (`<config_dir>/methods/*.toml`) is not implemented: the
+  configuration names a method, not a method file. The CLI can still read a method file with
+  `drakey type --method-file F`.
+- A profile has no inheritance and no condition of its own: it is a flat set of settings that is
+  chosen by name.
 - The rules are read but not yet applied by an adapter: the session uses the preedit list and the
   per-application method, but the *dispatch* to the session (which application has the focus) is the
   job of the platform adapter, which does not exist yet.

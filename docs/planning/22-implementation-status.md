@@ -52,6 +52,10 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 - `drakey_config::Config` reads the configuration file (schema 1): the method, the tone style, the
   inline policy, the Unicode form, the token limit and the per-application rules (name, enabled,
   method override, preedit, reason). An unknown schema version or an unknown field is an error.
+- A **profile** is a named set of settings in the configuration file: it changes the method, the
+  tone style, the inline policy, the Unicode form or the token limit, and it may carry its own
+  per-application rules, which win over the rules of the file. `drakey type --config F --profile P`
+  uses them; a profile that does not exist is an error, never a silent default.
 - The per-application rules reach the session: `Session::set_app_rules` (and `add_app_rule`,
   `clear_app_rules`) apply the rule of the application in focus whenever the focus changes. A rule
   can switch the Vietnamese engine off, choose the method of that application and ask for a preedit
@@ -66,17 +70,18 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests | 143 | letter/tone tables, tone placement, methods, engine, casing, Unicode forms (61), TOML reader and loader (23), session (22), CLI (10), FFI (16), configuration (11) |
+| Unit tests | 150 | letter/tone tables, tone placement, methods, engine, casing, Unicode forms (61), TOML reader and loader (25), session (22), CLI (10), FFI (16), configuration (16) |
 | Transcript tests | 4 suites, 117 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
 | Session tests | 22 | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, the per-application rules, a host simulation |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
+| Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 16 | ABI version, typing over the ABI, the session over the ABI, the session status, the application policy, the application rules, null-pointer safety |
 | CLI unit tests | 10 | JSON reader, effect normalisation, percentiles, the Unicode form |
-| Configuration tests | 8 | the shipped file, the settings, the rules, the rules applied to a session, the refused files |
+| Configuration tests | 16 + 11 | the shipped file, the settings, the rules, the rules applied to a session, the profiles, the refused files (11 unit, 11 integration) |
 | CLI integration (CI) | 15 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show` |
 
 Behaviour evidence, with the exact inputs and limits, is in
@@ -94,7 +99,7 @@ is no platform adapter yet.
 | Fcitx 5 / IBus engines (T-113/T-114) | Not started | Same |
 | `drakey-session` (capabilities, secure fields) | Done: the crate exists, the policy is implemented and the C ABI exposes it | The per-app *method* selection and the profile system still need `drakey-config` |
 | Method files as TOML data (T-104) | Done for the shipped methods: `drakey-methods` reads a file, checks it and builds a `MethodSpec`; `data/methods/*.toml` describes the four built-ins | The schema covers the rule kinds the engine has; the condition vocabulary is smaller than [08 §3.2](08-spec-methods.md) and rejects what it cannot express |
-| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds the engine settings and the per-application rules (name, enabled, method override, preedit) | Profiles (named sets of settings) and the user method directory are still missing |
+| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds the engine settings, the per-application rules (name, enabled, method override, preedit) and the named profiles | The user method directory (`<config_dir>/methods/*.toml`) is still missing |
 | Dictionary / learning / suggestions | Not started | Post-1.0 (ADR-0008) |
 | Plugins (WASM) | Not started | Post-1.0 (ADR-0010) |
 | Installers, signing, updates | Not started | Phase 2+ |
