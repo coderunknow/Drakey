@@ -179,6 +179,13 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 - **The CI failure at `a665add` has no confirmed root cause.** The annotations carried only a blank
   tail and the job logs were not retrievable. The method-file checks were rewritten and the next
   commits passed on all three systems; the cause was not isolated.
+- **Review findings still open (CodeRabbit, 2026-12-14, 21 findings on `6250c5a`).** Fixed: the
+  `--method` precedence (`cli`), the TOML nesting bound (`methods`), the model's pass-through key, and
+  the repeat-to-cancel text. Open, not yet verified against a test: Unicode canonical order and `đ`
+  normalisation (`drakey-core/src/unicode.rs`); rule-conflict normalisation, `double` and `shape = "auto"`
+  vowel selection (`drakey-methods/src/lib.rs`); duplicate and interleaved TOML declarations
+  (`drakey-methods/src/toml.rs`); and nine preedit, mode-change, Escape and surrounding-text findings in
+  `drakey-session/src/lib.rs`. The full list is in the PR review comments.
 - **Corpus semantics are checked by hand, not by an oracle.** Each row's expected text is written from the
   standard spelling of the word; the engine and the Python model are checked against it.
 
