@@ -165,10 +165,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Runs one level of nesting, refusing to go deeper than `MAX_DEPTH`.
-    fn nested<T>(
-        &mut self,
-        parse: impl FnOnce(&mut Self) -> Result<T, Error>,
-    ) -> Result<T, Error> {
+    fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T, Error>) -> Result<T, Error> {
         if self.depth >= MAX_DEPTH {
             return Err(self.error(format!(
                 "the value is nested more than {MAX_DEPTH} levels deep"
