@@ -18,7 +18,7 @@
 
 use std::fmt;
 
-use drakey_core::{to_nfc, to_nfd, Action, Engine, Options, ToneStyle, UnicodeForm};
+use drakey_core::{to_nfc, to_nfd, Action, Engine, Method, Options, ToneStyle, UnicodeForm};
 
 /// What the host application can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,6 +193,25 @@ pub struct AppEntry {
     pub reason: Option<String>,
 }
 
+/// What the session does in one application.
+///
+/// A rule is data: the configuration file holds them, the session applies
+/// them. The name is matched case-insensitively, like every application name
+/// in Drakey.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppRule {
+    /// The application name.
+    pub name: String,
+    /// False when the Vietnamese engine stays out of that application.
+    pub enabled: bool,
+    /// The method to use in that application, if it differs.
+    pub method: Option<Method>,
+    /// True when the application composes in a preedit window.
+    pub preedit: bool,
+    /// Why the rule exists, if the file says so.
+    pub reason: Option<String>,
+}
+
 /// A problem in an application policy file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicyError {
@@ -321,6 +340,10 @@ pub struct Session {
     policy: AppPolicy,
     secure: bool,
     app: Option<String>,
+    /// The per-application rules, applied when the focus changes.
+    rules: Vec<AppRule>,
+    /// The method the session was created with; a rule may override it.
+    base_method: Method,
     /// The session's model of the text at the caret.
     ///
     /// The value comes from the host's report and is then updated with every
@@ -356,6 +379,8 @@ impl Session {
             policy: AppPolicy::default(),
             secure: false,
             app: None,
+            rules: Vec::new(),
+            base_method: options.method,
             surrounding: None,
         }
     }
@@ -388,6 +413,56 @@ impl Session {
     pub fn set_app_policy(&mut self, policy: AppPolicy) {
         let before = self.mode();
         self.policy = policy;
+        self.drop_token_if_the_mode_changed(before);
+    }
+
+    /// Sets the per-application rules.
+    ///
+    /// The rule of the application in focus is applied at once, and again
+    /// whenever the focus changes:
+    ///
+    /// * a rule that is not enabled switches the Vietnamese engine off in
+    ///   that application: the keys are passed through;
+    /// * a rule with a method changes the method of the engine;
+    /// * a rule that asks for a preedit window puts the application on the
+    ///   preedit list, so the session composes in a preedit window.
+    ///
+    /// The open word is dropped when the mode changes, exactly as when the
+    /// capabilities or the policy change.
+    pub fn set_app_rules(&mut self, rules: Vec<AppRule>) {
+        self.rules = rules;
+        self.apply_rules();
+    }
+
+    /// Applies the rule of the application in focus.
+    fn apply_rules(&mut self) {
+        let before = self.mode();
+        let mut options = self.engine.options();
+        options.method = self.base_method;
+        options.enabled = true;
+        let mut preedit: Option<(String, Option<String>)> = None;
+        if let Some(app) = &self.app {
+            let wanted = app.trim();
+            let rule = self
+                .rules
+                .iter()
+                .find(|rule| rule.name.trim().eq_ignore_ascii_case(wanted));
+            if let Some(rule) = rule {
+                options.enabled = rule.enabled;
+                if let Some(method) = rule.method {
+                    options.method = method;
+                }
+                if rule.preedit {
+                    preedit = Some((rule.name.clone(), rule.reason.clone()));
+                }
+            }
+        }
+        // The engine commits the open word when the method changes, so the
+        // text is never re-interpreted by another method.
+        self.engine.set_options(options);
+        if let Some((name, reason)) = preedit {
+            self.policy.add_app(&name, reason.as_deref());
+        }
         self.drop_token_if_the_mode_changed(before);
     }
 
@@ -574,6 +649,7 @@ impl Session {
                 self.app = app;
                 self.engine.reset();
                 self.surrounding = None;
+                self.apply_rules();
                 Outcome::idle(Status::Ok)
             }
             SessionEvent::FocusOut => {
@@ -773,7 +849,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::{AppPolicy, Capabilities, Effect, Options, Outcome, Session, SessionEvent, Status};
-    use drakey_core::UnicodeForm;
+    use drakey_core::{Method, UnicodeForm};
 
     fn session() -> Session {
         Session::new(Options::default())
@@ -1050,6 +1126,68 @@ mod tests {
                 text: "e\u{0302}\u{0323}".to_string()
             }]
         );
+    }
+
+    #[test]
+    fn a_rule_changes_the_session() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.set_app_rules(vec![AppRule {
+            name: "Editor".to_string(),
+            enabled: true,
+            method: Some(Method::Vni),
+            preedit: true,
+            reason: None,
+        }]);
+        session.event(SessionEvent::FocusIn {
+            app: Some("editor".to_string()),
+        });
+        // The application is on the preedit list now.
+        assert!(session.is_preedit());
+        // The method of the engine changed.
+        assert_eq!(session.engine().options().method, Method::Vni);
+    }
+
+    #[test]
+    fn a_rule_can_switch_the_engine_off() {
+        let mut session = session();
+        session.set_app_rules(vec![AppRule {
+            name: "Game".to_string(),
+            enabled: false,
+            method: None,
+            preedit: false,
+            reason: None,
+        }]);
+        session.event(SessionEvent::FocusIn {
+            app: Some("Game".to_string()),
+        });
+        let outcome = session.key('a');
+        assert!(!outcome.consumed);
+        assert!(outcome.effects.is_empty());
+    }
+
+    #[test]
+    fn the_method_goes_back_when_the_focus_leaves_the_application() {
+        let mut session = session();
+        session.set_app_rules(vec![AppRule {
+            name: "Game".to_string(),
+            enabled: true,
+            method: Some(Method::Vni),
+            preedit: false,
+            reason: None,
+        }]);
+        session.event(SessionEvent::FocusIn {
+            app: Some("Game".to_string()),
+        });
+        assert_eq!(session.engine().options().method, Method::Vni);
+        session.event(SessionEvent::FocusIn {
+            app: Some("Editor".to_string()),
+        });
+        assert_eq!(session.engine().options().method, Method::Telex);
     }
 
     #[test]

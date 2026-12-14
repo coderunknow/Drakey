@@ -37,6 +37,12 @@ use drakey_core::{Method, Options, ToneStyle, UnicodeForm};
 use drakey_methods::toml::Value;
 use drakey_session::{AppPolicy, InlineEdit};
 
+/// The rule of one application, as the configuration file describes it.
+///
+/// The type lives in the session crate, because the session is what applies
+/// it; the configuration file only fills it in.
+pub use drakey_session::AppRule;
+
 /// The schema version this loader reads.
 pub const SCHEMA_VERSION: i64 = 1;
 
@@ -54,21 +60,6 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-
-/// The rule for one application.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AppRule {
-    /// The application name; it is matched case-insensitively.
-    pub name: String,
-    /// False when the Vietnamese engine stays out of that application.
-    pub enabled: bool,
-    /// The method to use in that application, if it differs.
-    pub method: Option<Method>,
-    /// True when the application composes in a preedit window.
-    pub preedit: bool,
-    /// Why the rule exists, if the file says so.
-    pub reason: Option<String>,
-}
 
 /// A configuration file.
 #[derive(Debug, Clone, PartialEq, Eq)]

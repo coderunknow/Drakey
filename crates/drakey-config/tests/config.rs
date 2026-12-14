@@ -6,7 +6,7 @@
 
 use drakey_config::Config;
 use drakey_core::{Method, Options, ToneStyle, UnicodeForm};
-use drakey_session::InlineEdit;
+use drakey_session::{Capabilities, InlineEdit, Session, SessionEvent};
 
 /// The configuration file that ships with the project.
 const SHIPPED: &str = include_str!("../../../data/config/drakey.toml");
@@ -78,6 +78,33 @@ fn the_preedit_list_is_built_from_the_rules() {
     let entry = policy.entries().first().expect("the entry is on the list");
     assert_eq!(entry.name, "Editor");
     assert_eq!(entry.reason.as_deref(), Some("rewrites the text"));
+}
+
+#[test]
+fn a_rule_changes_the_session() {
+    let config = Config::parse(
+        "schema = 1\n\
+         method = \"telex\"\n\
+         \n\
+         [[app]]\n\
+         name = \"Editor\"\n\
+         method = \"vni\"\n\
+         preedit = true\n",
+    )
+    .expect("the file is valid");
+    let mut session = Session::new(config.options());
+    session.set_capabilities(Capabilities {
+        delete_before: true,
+        preedit: true,
+        surrounding_text: false,
+    });
+    session.set_app_rules(config.rules.clone());
+    session.event(SessionEvent::FocusIn {
+        app: Some("editor".to_string()),
+    });
+    // The application is on the preedit list now, and the method changed.
+    assert!(session.is_preedit());
+    assert_eq!(session.engine().options().method, Method::Vni);
 }
 
 #[test]
