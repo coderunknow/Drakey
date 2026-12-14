@@ -27,6 +27,9 @@ confidence-threshold = 0.8
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# The workspace crates depend on each other by path, without a version. That is not a
+# wildcard on a registry crate, so only path dependencies are exempt.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
