@@ -27,5 +27,13 @@ jobs:
       # check always sees the same graph that the build sees.
       - name: resolve the dependency graph
         run: cargo generate-lockfile
-      - name: check licences, advisories, bans and sources
-        run: cargo deny check
+      # One step per category: a failure names the category in the step list,
+      # so the failing rule is visible without the job log.
+      - name: check licences
+        run: cargo deny check licenses
+      - name: check bans
+        run: cargo deny check bans
+      - name: check sources
+        run: cargo deny check sources
+      - name: check advisories
+        run: cargo deny check advisories
