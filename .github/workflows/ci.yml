@@ -25,10 +25,17 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # windows-11-arm is named by Phase 0 exit criterion 1. It stays non-blocking
+    # until it has passed on its own (14-roadmap, Phase 0 risks).
+    continue-on-error: ${{ matrix.experimental == true }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: windows-11-arm
+            experimental: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
