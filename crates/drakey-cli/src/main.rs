@@ -284,7 +284,7 @@ fn cmd_type(args: &[String]) -> ExitCode {
     };
     if wants_stdin {
         if wants_json || !positional.is_empty() {
-            eprintln!("error: --stdin reads the keys from standard input; it takes no keys and no --json");
+            eprintln!("error: --stdin takes its keys from input, not from arguments");
             return ExitCode::FAILURE;
         }
         let mut input = String::new();
