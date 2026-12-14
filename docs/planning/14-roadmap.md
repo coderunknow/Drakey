@@ -19,7 +19,7 @@ one concern, tests included, docs updated.
 | T-002 workspace + lints (partial: 5 of 9 crates) | ✅ | `Cargo.toml`, `clippy.toml`, `crates/*` |
 | T-003 CI matrix (Ubuntu/Windows/macOS; fmt, clippy, test, doc, MSRV, CLI) | ✅ (`cargo-deny` runs in `deny.yml`; `cargo-audit` is covered by its advisories check; the Windows arm64 and macOS Intel legs are not added) | `.github/workflows/ci.yml`, `deny.yml` |
 | T-004 CLI replay tool | ✅ | `drakey-cli type/check/bench/validate` |
-| T-005 golden transcripts (612 rows across 4 methods) | ✅ (meets the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
+| T-005 golden transcripts (1,685 rows across 4 methods; ≥200 per method) | ✅ (meets the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
 | T-009 evidence convention | ✅ (folder + template) | `docs/planning/evidence/README.md` |
 | T-101 core types | ✅ | `crates/drakey-core/src/{letter,tone,syllable}.rs` |
 | T-102 validation + property tests | ✅ (approx.) | `syllable.rs`, `tests/properties.rs` |

@@ -162,6 +162,14 @@ pub enum Effect {
 pub enum DeleteSpec { Graphemes(u16), CodePoints(u16), Utf16(u16), Bytes(u16) }
 ```
 
+**Implemented subset (2026-12-14, open gap).** `drakey-session` emits three effects, not the
+nine above: `Replace { before: usize, text }` (the `Insert` and `ReplaceBefore` roles, with the count in
+code points), `Preedit { text }` (no `caret` or `visible` fields), and `CommitPreedit { text }`. A closed
+preedit is cleared with `Preedit { text: "" }`; `ClearPreedit` is not implemented. `Restore`,
+`CandidateWindow`, `Status`, and `DeleteSpec` are not implemented; they belong to the adapter tasks
+(T-111, T-204, T-209). Each session call returns at most one effect (see
+[22 §5](22-implementation-status.md)).
+
 Rules:
 
 1. **Effects are declarative and bounded.** `ReplaceBefore` can never delete more than

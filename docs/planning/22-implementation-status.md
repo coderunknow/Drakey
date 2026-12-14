@@ -71,7 +71,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Layer | Count | Notes |
 |---|---|---|
 | Unit tests | 150 | letter/tone tables, tone placement, methods, engine, casing, Unicode forms (61), TOML reader and loader (25), session (22), CLI (10), FFI (16), configuration (16) |
-| Transcript tests | 4 suites, 612 rows | one file per method in `crates/drakey-core/tests/data/` |
+| Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
