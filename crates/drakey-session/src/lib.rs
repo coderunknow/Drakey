@@ -660,17 +660,22 @@ impl Session {
         self.with_pending(outcome)
     }
 
-    /// Puts the commits the host has not received in front of `outcome`.
+    /// Delivers the commits the host has not received, when `outcome` has no
+    /// effect of its own.
     ///
-    /// They are older than anything the outcome does, so they come first.
-    fn with_pending(&mut self, mut outcome: Outcome) -> Outcome {
-        if self.pending.is_empty() {
+    /// The C ABI carries one effect per call. A key's own effect (a replace or
+    /// a preedit) is what the host must apply to keep the typed text right, so
+    /// it is never displaced: the commit waits in `pending` for the next call
+    /// that has no effect. Nothing is dropped and nothing is repeated.
+    fn with_pending(&mut self, outcome: Outcome) -> Outcome {
+        if self.pending.is_empty() || !outcome.effects.is_empty() {
             return outcome;
         }
-        let mut effects = std::mem::take(&mut self.pending);
-        effects.append(&mut outcome.effects);
-        outcome.effects = effects;
-        outcome
+        Outcome {
+            consumed: outcome.consumed,
+            effects: std::mem::take(&mut self.pending),
+            status: outcome.status,
+        }
     }
 
     /// Delete one typed key.
@@ -1462,12 +1467,47 @@ mod tests {
             surrounding_text: false,
         });
         let outcome = session.key('a');
+        // The key's own replace holds the single effect slot; the commit
+        // waits for the next call that has no effect.
+        assert!(matches!(outcome.effects[..], [Effect::Replace { .. }]));
+        let next = session.event(SessionEvent::AppTextChanged);
         assert_eq!(
-            outcome.effects.first(),
-            Some(&Effect::CommitPreedit {
+            next.effects,
+            vec![Effect::CommitPreedit {
                 text: "vi".to_string()
-            }),
+            }],
             "the composed text must reach the host"
+        );
+    }
+
+    #[test]
+    fn the_key_after_a_queued_commit_still_has_its_effect() {
+        // The commit and the key's own effect both reach the host: the
+        // commit first, then the replace of the key. A host that reads only
+        // one effect per key would lose the second.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.key('v');
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: false,
+        });
+        let outcome = session.key('a');
+        assert_eq!(outcome.effects.len(), 1, "{:?}", outcome.effects);
+        assert!(matches!(outcome.effects[0], Effect::Replace { .. }));
+        // The commit was not lost: the next call with no effect of its own
+        // delivers it. A focus event that changes nothing has no effect.
+        let next = session.event(SessionEvent::AppTextChanged);
+        assert_eq!(
+            next.effects,
+            vec![Effect::CommitPreedit {
+                text: "v".to_string()
+            }]
         );
     }
 
@@ -1485,19 +1525,16 @@ mod tests {
             preedit: true,
             surrounding_text: false,
         });
-        let first = session.key('a');
-        assert!(first
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::CommitPreedit { .. })));
-        let second = session.key('b');
-        assert!(
-            !second
+        let mut commits = 0;
+        for _ in 0..3 {
+            let outcome = session.event(SessionEvent::AppTextChanged);
+            commits += outcome
                 .effects
                 .iter()
-                .any(|e| matches!(e, Effect::CommitPreedit { .. })),
-            "the commit must not be repeated"
-        );
+                .filter(|e| matches!(e, Effect::CommitPreedit { .. }))
+                .count();
+        }
+        assert_eq!(commits, 1, "the commit is delivered exactly once");
     }
 
     #[test]
