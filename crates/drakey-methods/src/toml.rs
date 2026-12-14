@@ -170,7 +170,9 @@ impl<'a> Parser<'a> {
         parse: impl FnOnce(&mut Self) -> Result<T, Error>,
     ) -> Result<T, Error> {
         if self.depth >= MAX_DEPTH {
-            return Err(self.error(format!("the value is nested more than {MAX_DEPTH} levels deep")));
+            return Err(self.error(format!(
+                "the value is nested more than {MAX_DEPTH} levels deep"
+            )));
         }
         self.depth += 1;
         let result = parse(self);
