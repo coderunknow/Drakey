@@ -1469,7 +1469,7 @@ mod tests {
         let outcome = session.key('a');
         // The key's own replace holds the single effect slot; the commit
         // waits for the next call that has no effect.
-        assert!(matches!(outcome.effects[..], [Effect::Replace { .. }]));
+        assert!(matches!(outcome.effects.as_slice(), [Effect::Replace { .. }]));
         let next = session.event(SessionEvent::AppTextChanged);
         assert_eq!(
             next.effects,
@@ -1498,8 +1498,7 @@ mod tests {
             surrounding_text: false,
         });
         let outcome = session.key('a');
-        assert_eq!(outcome.effects.len(), 1, "{:?}", outcome.effects);
-        assert!(matches!(outcome.effects[0], Effect::Replace { .. }));
+        assert!(matches!(outcome.effects.as_slice(), [Effect::Replace { .. }]));
         // The commit was not lost: the next call with no effect of its own
         // delivers it. A focus event that changes nothing has no effect.
         let next = session.event(SessionEvent::AppTextChanged);
