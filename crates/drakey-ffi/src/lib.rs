@@ -815,7 +815,7 @@ pub unsafe extern "C" fn drakey_session_add_app_rule(
         unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
     };
     if name.trim().is_empty() {
-        handle.error = to_cstring("the rule needs a name");
+        handle.error = to_cstring("the rule needs a name".to_string());
         return 0;
     }
     let reason = if reason.is_null() {
