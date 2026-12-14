@@ -15,7 +15,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-methods` | Method files: a dependency-free TOML reader (`toml`) and the method schema loader (`load`) | Implemented, tested |
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
 | `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
-| `crates/drakey-cli` | `drakey type [--json] [--nfd] [--config F] / check / replay / bench [--json] / validate / method check / config check|show / apps / methods` + JSON reader | Implemented, exercised by CI |
+| `crates/drakey-cli` | `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate / method check / config check|show / apps / methods` + JSON reader | Implemented, exercised by CI |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
@@ -82,7 +82,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | FFI tests | 16 | ABI version, typing over the ABI, the session over the ABI, the session status, the application policy, the application rules, null-pointer safety |
 | CLI unit tests | 10 | JSON reader, effect normalisation, percentiles, the Unicode form |
 | Configuration tests | 16 + 11 | the shipped file, the settings, the rules, the rules applied to a session, the profiles, the refused files (11 unit, 11 integration) |
-| CLI integration (CI) | 15 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show` |
+| CLI integration (CI) | 18 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --stdin` (one word per line, with the rejected `--stdin` plus keys), `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show` |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there

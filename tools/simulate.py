@@ -437,7 +437,12 @@ class Engine:
         self.word = Word()
         self.pending_escape = False
 
-    def key(self, ch: str) -> None:
+    def key(self, ch: str) -> bool:
+        """Type one key. Returns True when the key is passed through unchanged.
+
+        A pass-through key (a space, a digit that is not an operator) closes
+        the word and is typed as it is, so the host must append it itself.
+        """
         if self.escape_char is not None and self.escape_char == ch and self.pending_escape:
             self.pending_escape = False
             self.close()
@@ -471,6 +476,8 @@ class Engine:
             self.emit()
         else:
             self.close()
+            return True
+        return False
 
 
 def render(keys: str, method: str, tone_style: str = "old") -> str:
@@ -479,7 +486,12 @@ def render(keys: str, method: str, tone_style: str = "old") -> str:
     buffer = ""
     for ch in keys:
         before = engine.shown
-        engine.key(ch)
+        passed = engine.key(ch)
+        if passed:
+            # The word is kept as it is: closing it clears the engine's text
+            # but not the host's, and the key is typed after the word.
+            buffer += ch
+            continue
         # The host applies the action: the common prefix of the old and the
         # new text stays, the rest is replaced.
         common = 0

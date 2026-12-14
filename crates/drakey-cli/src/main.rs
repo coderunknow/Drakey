@@ -16,6 +16,7 @@ drakey — Vietnamese input engine tools
 USAGE:
   drakey type [--method M] [--method-file F] [--config F] [--profile P] [--tone-style S]
               [--nfd] [--json] <keys>
+  drakey type [--method M] [--config F] [--profile P] [--tone-style S] [--nfd] --stdin
   drakey check <transcript.tsv>...
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
@@ -181,8 +182,24 @@ fn type_into(engine: &mut Engine, keys: &str) -> String {
     buffer
 }
 
+/// Types every line of `input` as its own word and returns one result per line.
+///
+/// The engine is reset before each line: a line never continues the word of
+/// the line before it, even when that word ended in an open modifier such as
+/// the first `a` of `aa`.
+fn type_lines(engine: &mut Engine, input: &str) -> Vec<String> {
+    input
+        .lines()
+        .map(|line| {
+            engine.reset();
+            type_into(engine, line)
+        })
+        .collect()
+}
+
 fn cmd_type(args: &[String]) -> ExitCode {
     let wants_json = args.iter().any(|arg| arg == "--json");
+    let wants_stdin = args.iter().any(|arg| arg == "--stdin");
     let mut method_file: Option<String> = None;
     let mut config_file: Option<String> = None;
     let mut profile: Option<String> = None;
@@ -214,7 +231,7 @@ fn cmd_type(args: &[String]) -> ExitCode {
                 profile = Some(value.clone());
             }
             index += 2;
-        } else if arg == "--json" {
+        } else if arg == "--json" || arg == "--stdin" {
             index += 1;
         } else {
             filtered.push(arg.to_string());
@@ -265,6 +282,21 @@ fn cmd_type(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if wants_stdin {
+        if wants_json || !positional.is_empty() {
+            eprintln!("error: --stdin reads the keys from standard input; it takes no keys and no --json");
+            return ExitCode::FAILURE;
+        }
+        let mut input = String::new();
+        if let Err(err) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input) {
+            eprintln!("error: cannot read standard input: {err}");
+            return ExitCode::FAILURE;
+        }
+        for line in type_lines(&mut engine, &input) {
+            println!("{line}");
+        }
+        return ExitCode::SUCCESS;
+    }
     if wants_json {
         // NDJSON: one line per key, for adapter debugging and diffing.
         for ch in keys.chars() {
@@ -815,6 +847,15 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 mod tests {
     use super::{bench_json, describe, percentile, type_into};
     use drakey_core::{Action, Engine, Options};
+
+    #[test]
+    fn stdin_lines_are_independent_words() {
+        // `aa` leaves the engine with an open `a`; the next line must not
+        // see it, so the second line is typed as a plain `a`.
+        let mut engine = Engine::new(Options::default());
+        assert_eq!(type_lines(&mut engine, "aa\na\n"), vec!["â", "a"]);
+        assert_eq!(type_lines(&mut engine, "vieejt nam\n"), vec!["việt nam"]);
+    }
 
     #[test]
     fn type_into_matches_engine() {
