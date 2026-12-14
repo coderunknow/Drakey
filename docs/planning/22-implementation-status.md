@@ -184,6 +184,10 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   schema are refused, not read with defaults, because a method has no meaningful default; the `apps`
   policy file (`drakey-session`) reads a newer schema as the defaults too: the CLI prints the warning, but
   the C ABI has no warning channel, so a host gets the defaults without a message (open).
+- **Insert and append `text` takes exactly one Vietnamese letter.** [08 §3.4](08-spec-methods.md) refuses a
+  `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
+  (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
+  text needs an engine change. Stricter than the spec, and not yet decided by the owner.
 - **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
   reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
 - **Telex `w` after a consonant with no vowel stays literal** (`rw` is `rw`, not `rư`). The spec

@@ -50,6 +50,8 @@ and that both type every transcript row of the corpus to the same text.
 - `<config_dir>/methods/*.toml` is read implicitly (T-109b): `drakey methods --config` and
   `drakey diagnose` list and check it, next to `method_dir` when both exist.
 - A method file of a newer schema version is refused, not read with defaults (08 §3.4).
+- `insert`/`append` `text` must be exactly one Vietnamese letter. [08 §3.4](../08-spec-methods.md) allows up to
+  8 characters; the difference is recorded in [22 §5](../../22-implementation-status.md), open for the owner.
 - The loader is strict by design: a file with a field the schema does not define is rejected. A
   future version may want a warning instead.
 
