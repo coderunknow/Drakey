@@ -141,11 +141,16 @@ struct Entry {
     value: Value,
 }
 
+/// The deepest array or inline table the parser accepts. The parser recurses
+/// once per level, so without a bound a hostile file overflows the stack.
+const MAX_DEPTH: usize = 64;
+
 struct Parser<'a> {
     input: &'a str,
     pos: usize,
     line: usize,
     column: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -155,7 +160,22 @@ impl<'a> Parser<'a> {
             pos: 0,
             line: 1,
             column: 1,
+            depth: 0,
         }
+    }
+
+    /// Runs one level of nesting, refusing to go deeper than `MAX_DEPTH`.
+    fn nested<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.error(format!("the value is nested more than {MAX_DEPTH} levels deep")));
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
     }
 
     fn error(&self, message: impl Into<String>) -> Error {
@@ -362,11 +382,11 @@ impl<'a> Parser<'a> {
             }
             Some('[') => {
                 let _ = self.bump();
-                Ok(Value::Array(self.array()?))
+                Ok(Value::Array(self.nested(|p| p.array())?))
             }
             Some('{') => {
                 let _ = self.bump();
-                Ok(Value::Table(self.inline_table()?))
+                Ok(Value::Table(self.nested(|p| p.inline_table())?))
             }
             Some(ch) if ch == 't' || ch == 'f' => self.boolean(),
             Some(ch) if ch == '+' || ch == '-' || ch.is_ascii_digit() => self.number(),
@@ -880,5 +900,14 @@ mod tests {
     fn rejects_trailing_garbage() {
         let error = parse("id = \"a\" oops\n").expect_err("error");
         assert!(error.message.contains("unexpected"), "{}", error.message);
+    }
+
+    #[test]
+    fn nesting_is_bounded_not_a_stack_overflow() {
+        let deep = format!("a = {}1{}\n", "[".repeat(200), "]".repeat(200));
+        let error = parse(&deep).expect_err("too deep");
+        assert!(error.message.contains("nested"), "{}", error.message);
+        let shallow = format!("a = {}1{}\n", "[".repeat(8), "]".repeat(8));
+        assert!(parse(&shallow).is_ok());
     }
 }
