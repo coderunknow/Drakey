@@ -71,7 +71,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 218 | core 71 (engine 24, Unicode 13, methods 10, syllables 10, conditions 5, letters 4, specs 3, tone 1, crate root 1), session 41, methods 43 (loader 25, TOML reader 18), configuration 24, FFI 20, CLI 19 (incl. JSON reader 4). Counted from the `#[test]` attributes in the committed files; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
+| Unit tests (`src/`) | 223 | core 72 (engine 25, Unicode 13, methods 10, syllables 10, conditions 5, letters 4, specs 3, tone 1, crate root 1), session 42, methods 46 (loader 25, TOML reader 21), configuration 24, FFI 20, CLI 19 (incl. JSON reader 4). Counted from the `#[test]` attributes in the committed files; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
