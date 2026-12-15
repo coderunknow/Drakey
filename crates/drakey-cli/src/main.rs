@@ -4,6 +4,7 @@
 //! identical to the one the OS adapters call.
 
 mod json;
+mod serve;
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -18,6 +19,7 @@ USAGE:
               [--macros F] [--nfd] [--json] <keys>
   drakey type [--method M] [--config F] [--profile P] [--tone-style S] [--nfd] --stdin
   drakey shell [--method M] [--tone-style S] [--nfd]   (type a line, read the text; :quit ends)
+  drakey serve [--bind ADDR] [--allow-host NAME]...   (browser playground; 127.0.0.1:7878)
   drakey check <transcript.tsv|->...   (\"-\" reads standard input)
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
@@ -50,6 +52,7 @@ fn main() -> ExitCode {
     match command.as_str() {
         "type" => cmd_type(rest),
         "shell" => cmd_shell(rest),
+        "serve" => cmd_serve(rest),
         "check" => cmd_check(rest),
         "replay" => cmd_replay(rest),
         "bench" => cmd_bench(rest),
@@ -398,6 +401,48 @@ fn cmd_shell(args: &[String]) -> ExitCode {
     let mut out = std::io::stdout().lock();
     let mut prompt = std::io::stderr().lock();
     match run_shell(&mut engine, stdin.lock(), &mut out, &mut prompt) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The host names the playground accepts by default: the loopback names.
+const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
+
+/// Runs the browser playground. It listens on the loopback address unless
+/// `--bind` says otherwise, and then it accepts only the host names it knows:
+/// the loopback names, plus each `--allow-host`.
+fn cmd_serve(args: &[String]) -> ExitCode {
+    const USAGE: &str = "usage: drakey serve [--bind ADDR] [--allow-host NAME]...";
+    let mut bind = String::from("127.0.0.1:7878");
+    let mut allowed: Vec<String> = LOOPBACK_HOSTS
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    let mut index = 0;
+    while let Some(arg) = args.get(index) {
+        match (arg.as_str(), args.get(index + 1)) {
+            ("--bind", Some(value)) => bind = value.clone(),
+            ("--allow-host", Some(value)) => allowed.push(value.clone()),
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        }
+        index += 2;
+    }
+    let listener = match std::net::TcpListener::bind(&bind) {
+        Ok(listener) => listener,
+        Err(err) => {
+            eprintln!("error: cannot listen on {bind}: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    eprintln!("drakey playground: http://{bind}/ (Ctrl-C stops it; typed text is not logged)");
+    match serve::serve(&listener, &allowed) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");

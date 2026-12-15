@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drakey playground</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Drakey playground</h1>
+    <p>Type keys the way you would for the chosen method. Each line is one piece of text.
+      The engine runs on this computer. The text is not logged and is not sent anywhere.</p>
+
+    <div class="options" role="group" aria-label="Typing options">
+      <label>Method
+        <select id="method">
+          <option value="telex" selected>Telex</option>
+          <option value="simple-telex">Simple Telex</option>
+          <option value="vni">VNI</option>
+          <option value="viqr">VIQR</option>
+        </select>
+      </label>
+      <label>Tone placement
+        <select id="tone">
+          <option value="old" selected>Old style (hòa)</option>
+          <option value="new">New style (hoà)</option>
+        </select>
+      </label>
+      <label>Output form
+        <select id="form">
+          <option value="nfc" selected>Precomposed (NFC)</option>
+          <option value="nfd">Decomposed (NFD)</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="panes">
+      <section>
+        <label for="keys">Keys</label>
+        <textarea id="keys" rows="10" spellcheck="false" placeholder="vieejt nam"></textarea>
+      </section>
+      <section>
+        <h2>Text</h2>
+        <pre id="text" aria-live="polite" aria-label="Typed text"></pre>
+        <button id="copy" type="button">Copy text</button>
+      </section>
+    </div>
+    <p id="message" role="status"></p>
+  </main>
+</body>
+</html>
