@@ -5,6 +5,8 @@
 //! invalid escapes are errors) so a malformed recording fails loudly instead of
 //! being silently ignored.
 
+use std::collections::HashSet;
+
 /// A parsed JSON value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
@@ -133,7 +135,9 @@ impl Parser {
 
     fn parse_number(&mut self) -> Result<Json, String> {
         let start = self.pos;
-        self.eat('-');
+        if self.peek() == Some('-') {
+            self.pos += 1;
+        }
         match self.peek() {
             Some('0') => {
                 self.pos += 1;
@@ -208,8 +212,8 @@ impl Parser {
                 if !(0xDC00..=0xDFFF).contains(&second) {
                     return Err("high surrogate must be followed by a low surrogate".to_string());
                 }
-                let scalar = 0x10000
-                    + (((u32::from(first) - 0xD800) << 10) | (u32::from(second) - 0xDC00));
+                let scalar =
+                    0x10000 + (((u32::from(first) - 0xD800) << 10) | (u32::from(second) - 0xDC00));
                 char::from_u32(scalar).ok_or_else(|| "invalid Unicode scalar value".to_string())
             }
             0xDC00..=0xDFFF => Err("unpaired low surrogate".to_string()),
@@ -271,6 +275,7 @@ impl Parser {
     fn parse_object(&mut self, depth: usize) -> Result<Json, String> {
         self.expect('{')?;
         let mut members = Vec::new();
+        let mut keys = HashSet::new();
         self.skip_whitespace();
         if self.peek() == Some('}') {
             self.pos += 1;
@@ -281,7 +286,7 @@ impl Parser {
             let key = self.parse_string()?;
             self.skip_whitespace();
             self.expect(':')?;
-            if members.iter().any(|(existing, _)| existing == &key) {
+            if !keys.insert(key.clone()) {
                 return Err(format!("duplicate object key {key:?}"));
             }
             let value = self.parse_value(depth + 1)?;

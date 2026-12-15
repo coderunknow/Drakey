@@ -124,6 +124,13 @@ jobs:
             run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'
           fi
           exit "$fail"
+      - name: upload bounded check details for the PR summary
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-report-${{ matrix.os }}
+          path: ${{ runner.temp }}/ci-report.md
+          if-no-files-found: ignore
       - name: the configuration may name the method file
         shell: bash
         run: |
@@ -203,7 +210,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
+      pull-requests: write
     steps:
+      - name: download bounded check details
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: ci-report-*
+          path: ${{ runner.temp }}/ci-reports
+          merge-multiple: true
       - name: link the failed run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -212,5 +227,15 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
           TARGET_RESULT: ${{ needs.targets.result }}
         run: |
-          body=$(printf 'CI checks failed.\n\n- Test matrix: %s\n- Cross-target checks: %s\n\n[Open the workflow run](%s) for logs.' "$TEST_RESULT" "$TARGET_RESULT" "$RUN_URL")
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body"
+          report="$RUNNER_TEMP/comment.md"
+          {
+            printf 'CI checks failed.\n\n- Test matrix: %s\n- Cross-target checks: %s\n\n[Open the workflow run](%s) for full logs.\n' "$TEST_RESULT" "$TARGET_RESULT" "$RUN_URL"
+            for file in "$RUNNER_TEMP"/ci-reports/*; do
+              [ -f "$file" ] || continue
+              printf '\n'
+              cat "$file"
+            done
+          } > "$report"
+          head -c 55000 "$report" > "$RUNNER_TEMP/comment.trimmed"
+          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.trimmed" > "$RUNNER_TEMP/comment.json"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"

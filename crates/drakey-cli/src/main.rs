@@ -941,9 +941,13 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let config = read_bounded(std::path::Path::new(&path))
-        .and_then(|text| drakey_config::Config::load(&text).map(|loaded| loaded.config).map_err(|error| error.to_string()));
+        .and_then(|text| drakey_config::Config::load(&text).map_err(|error| error.to_string()));
     match config {
-        Ok(config) => {
+        Ok(loaded) => {
+            for warning in &loaded.warnings {
+                println!("config warning: {warning}");
+            }
+            let config = loaded.config;
             println!("config {name}: ok");
             let mut files = Vec::new();
             for dir in config_method_dirs(&path, &config) {
@@ -958,8 +962,8 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
             let mut failed = 0usize;
             let mut checked_count = files.len();
             for file in &files {
-                let checked = read_bounded(file)
-                    .map(|text| check_method_text(&text, false).1.is_none());
+                let checked =
+                    read_bounded(file).map(|text| check_method_text(&text, false).1.is_none());
                 if !matches!(checked, Ok(true)) {
                     failed += 1;
                 }
@@ -977,8 +981,8 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
             selected.dedup();
             for file in selected {
                 checked_count += 1;
-                let checked = read_bounded(&file)
-                    .map(|text| check_method_text(&text, false).1.is_none());
+                let checked =
+                    read_bounded(&file).map(|text| check_method_text(&text, false).1.is_none());
                 if !matches!(checked, Ok(true)) {
                     failed += 1;
                 }
@@ -1108,7 +1112,7 @@ fn method_file_for_id(
 ) -> Result<std::path::PathBuf, String> {
     for dir in config_method_dirs(config_path, config) {
         for file in method_files(&dir)? {
-            let Ok(text) = std::fs::read_to_string(&file) else {
+            let Ok(text) = read_bounded(&file) else {
                 continue;
             };
             if let Ok(method) = drakey_methods::load(&text) {
@@ -1532,8 +1536,9 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_method_text, describe, expected_effects, method_file_for_id, method_paths,
-        percentile, resolve_against, self_test, type_into, type_lines, validate_batch,
+        bench_json, check_method_text, describe, expected_effects, method_file_for_id,
+        method_paths, percentile, resolve_against, self_test, type_into, type_lines,
+        validate_batch,
     };
     use drakey_core::{Action, Engine, Options};
 
@@ -1548,6 +1553,13 @@ mod tests {
         let (json, all_valid) = validate_batch("việt\n", true);
         assert!(all_valid);
         assert_eq!(json, "{\"line\":1,\"word\":\"việt\",\"valid\":true}\n");
+
+        let (json, all_valid) = validate_batch("việt\n\nnam\n", true);
+        assert!(all_valid);
+        assert_eq!(
+            json,
+            "{\"line\":1,\"word\":\"việt\",\"valid\":true}\n{\"line\":3,\"word\":\"nam\",\"valid\":true}\n"
+        );
     }
 
     #[test]
@@ -1618,12 +1630,14 @@ mod tests {
     #[test]
     fn replay_expected_effects_are_strict_and_can_assert_an_empty_list() {
         let empty = super::json::parse("{\"effects\":[]}").expect("valid JSON");
-        assert_eq!(expected_effects(&empty).expect("valid effects"), Some(vec![]));
+        assert_eq!(
+            expected_effects(&empty).expect("valid effects"),
+            Some(vec![])
+        );
 
-        let replace = super::json::parse(
-            "{\"effects\":[{\"t\":\"replace\",\"del\":2,\"text\":\"é\"}]}",
-        )
-        .expect("valid JSON");
+        let replace =
+            super::json::parse("{\"effects\":[{\"t\":\"replace\",\"del\":2,\"text\":\"é\"}]}")
+                .expect("valid JSON");
         assert_eq!(
             expected_effects(&replace).expect("valid effects"),
             Some(vec![("replace".into(), 2, "é".into())])
@@ -1666,7 +1680,11 @@ mod tests {
 
     #[test]
     fn invalid_option_values_and_missing_values_are_errors() {
-        for args in [vec!["--method"], vec!["--method=nope"], vec!["--unicode", "utf16"]] {
+        for args in [
+            vec!["--method"],
+            vec!["--method=nope"],
+            vec!["--unicode", "utf16"],
+        ] {
             let args = args.into_iter().map(str::to_string).collect::<Vec<_>>();
             assert!(super::parse_options(&args).is_err(), "{args:?}");
         }

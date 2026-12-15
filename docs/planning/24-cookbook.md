@@ -87,7 +87,7 @@ row first.
 
 ## 6. When CI fails and you cannot read the logs
 
-The workflow writes each failing check into a PR comment (`publish failure details`). Read it with:
+The workflow uploads bounded failure details and writes a PR summary comment (`report failed checks`). Read it with:
 
 ```bash
 gh api "repos/OWNER/REPO/issues/PR/comments?per_page=100" \

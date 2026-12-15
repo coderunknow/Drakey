@@ -154,13 +154,15 @@ fn type_line(engine: &mut Engine, keys: &str) -> String {
 /// Returns the error of the write or of the rename.
 pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
     let mut temporary = None;
     let mut file = None;
     for _ in 0..32 {
         let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let mut candidate = path.as_os_str().to_owned();
-        candidate.push(format!(".tmp-{}-{sequence}", std::process::id()));
-        let candidate = Path::new(&candidate);
+        let candidate = parent.join(format!(".drakey-{}-{sequence}.tmp", std::process::id()));
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -185,9 +187,8 @@ pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
         )
     })?;
     let write_result = (|| {
-        let mut file = file.ok_or_else(|| {
-            std::io::Error::other("temporary settings file was not opened")
-        })?;
+        let mut file =
+            file.ok_or_else(|| std::io::Error::other("temporary settings file was not opened"))?;
         file.write_all(text.as_bytes())?;
         file.sync_all()
     })();
@@ -368,6 +369,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(sentinel_text, "keep me");
         assert_eq!(saved, "schema = 1\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn long_configuration_names_still_save_with_a_short_temporary_name() {
+        let dir = std::env::temp_dir().join(format!("drakey-settings-long-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join(format!("{}.toml", "a".repeat(245)));
+        write_atomically(&path, "schema = 1\n").expect("save long filename");
+        assert_eq!(std::fs::read_to_string(&path).expect("saved config"), "schema = 1\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
