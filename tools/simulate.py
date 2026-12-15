@@ -461,9 +461,11 @@ class Engine:
         the word and is typed as it is, so the host must append it itself.
         """
         if self.escape_char is not None and self.escape_char == ch and self.pending_escape:
+            # A doubled escape types one literal backslash: the word ends and
+            # the host types the key itself, as the Rust engine's PassThrough.
             self.pending_escape = False
             self.close()
-            return
+            return True
         if self.escape_char is not None and self.escape_char == ch:
             self.pending_escape = True
             self.emit()

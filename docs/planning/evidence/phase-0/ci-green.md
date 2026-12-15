@@ -14,7 +14,7 @@
 | Commit | Run | Result |
 |---|---|---|
 | `6a1250e` | ci push 49317759133 | success on `ubuntu-latest`, `windows-latest`, `macos-latest`, `windows-11-arm`, and the cross-target check |
-| `eb64818` | ci push 49423527241 | success on `ubuntu-latest`, `windows-latest`, `macos-latest`, `windows-11-arm`, and the cross-target check; `fmt`, `deny`, `fuzz` and `bench` also success on this head (push and pull_request) |
+| `eb64818` | ci push 49423527241 | success on `ubuntu-latest`, `windows-latest`, `macos-latest`, `windows-11-arm`, and the cross-target check; `deny` also success on push and pull_request; `fmt` ran only on pull_request; `fuzz` and `bench` ran only on push (their triggers) |
 
 - `windows-11-arm` (Phase 0 criterion 1) has now passed on two runs: `6a1250e` (49317759133) and
   `eb64818` (49423527241). The rule in this file was "non-blocking until it has passed more than once".
