@@ -120,8 +120,18 @@ impl std::error::Error for Error {}
 /// A parsed document: the root table.
 pub type Document = BTreeMap<String, Value>;
 
+/// Maximum size for a single human-authored method, configuration or policy document.
+pub const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
+
 /// Parse a TOML document.
 pub fn parse(input: &str) -> Result<Document, Error> {
+    if input.len() > MAX_DOCUMENT_BYTES {
+        return Err(Error {
+            line: 1,
+            column: 1,
+            message: format!("document exceeds {MAX_DOCUMENT_BYTES} bytes"),
+        });
+    }
     Parser::new(input).document()
 }
 
@@ -798,6 +808,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{parse, Value};
+
+    #[test]
+    fn rejects_documents_larger_than_the_resource_limit() {
+        let input = "#".repeat(super::MAX_DOCUMENT_BYTES + 1);
+        let error = parse(&input).expect_err("oversized document");
+        assert!(error.message.contains("exceeds"), "{error}");
+    }
 
     #[test]
     fn reads_a_table_of_scalars() {

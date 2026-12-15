@@ -16,7 +16,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
 | `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
 | `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate [--stdin] [--json] / method check / config check\|show / apps / methods / diagnose` + strict bounded JSON reader | Implemented, exercised by CI |
-| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; compiled, linted and unit-tested by the `settings` CI job. Not run in a window here; not checked by cargo-deny yet |
+| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. Settings reads are capped at 1 MiB. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; compiled, linted and unit-tested by the `settings` CI job. Not run in a window here; not checked by cargo-deny yet |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
@@ -95,16 +95,18 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   replacement, and are mode `0600` on Unix. Collision retries support concurrent writers; short temporary
   names support long config filenames. This prevents following a pre-created `.tmp` symlink and avoids
   exposing newly written config contents to other local users.
-- **CLI resource/correctness hardening:** benchmark `--iters` now controls iterations and is bounded; unknown
-  method/style/Unicode option values are errors. The JSONL reader validates JSON number syntax, surrogate
-  pairs and duplicate object keys, with a 1 MiB per-document limit.
+- **CLI resource/correctness hardening:** configuration, method and policy documents are capped at 1 MiB;
+  transcript files and `type --stdin` at 64 MiB; batch validation stays capped at 1 MiB. Methods directories
+  are limited to 256 TOML files and 4,096 entries, and directory iteration errors are reported instead of
+  silently skipped. Benchmark `--iters` is bounded; unknown method/style/Unicode values are errors. The JSONL
+  reader validates number syntax, surrogate pairs and duplicate object keys with a 1 MiB document limit.
 
 ### Test inventory
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 288 | core 87, session 56, methods 48, configuration 34, FFI 21, CLI 42. Counted from the `#[test]` attributes in the source at this head; tests have not been executed in this audit. |
-| Settings app unit tests | 12 | Includes save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety and long-filename regression coverage; built in its separate workspace. |
+| Unit tests (`src/`) | 291 | core 87, session 56, methods 49, configuration 34, FFI 21, CLI 44. Counted from the `#[test]` attributes in the source at this head; the latest CI runs the suite on Linux, Windows and macOS. |
+| Settings app unit tests | 13 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety and long-filename regression coverage; built in its separate workspace and verified by its latest CI run. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
@@ -115,7 +117,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 21 | ABI version, typing over the ABI, the session over the ABI, the restore over the ABI, the session status, the application policy, the application rules, null-pointer safety |
-| CLI unit tests | 42 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch validation, percentiles, option errors, settings paths and text-expansion file checks |
+| CLI unit tests | 44 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch and file reads, method-directory limits, percentiles, option errors, settings paths and text-expansion file checks |
 | Configuration tests | 34 unit + 21 integration | the shipped file, settings, rules, duplicate-name rejection, rules applied to a session, profiles, refused files, text-expansion schema/entries |
 | CLI integration (CI) | 30 invocations | `check` ×4 methods, `replay`, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe diagnostics, method/config/profile/macro checks, server E2E, `--version` |
 

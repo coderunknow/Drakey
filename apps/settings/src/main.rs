@@ -9,7 +9,7 @@ use std::path::Path;
 use drakey_config::Config;
 use drakey_core::{Method, ToneStyle, UnicodeForm};
 use drakey_session::InlineEdit;
-use drakey_settings::{apply, type_text, write_atomically, Settings};
+use drakey_settings::{apply, read_settings_file, type_text, write_atomically, Settings};
 use eframe::egui;
 
 const DEFAULT_FILE: &str = "drakey.toml";
@@ -54,7 +54,7 @@ impl SettingsWindow {
     }
 
     fn load(&mut self) {
-        match std::fs::read_to_string(&self.path) {
+        match read_settings_file(Path::new(&self.path)) {
             Ok(text) => {
                 // The text is kept even when it does not load, so that a save
                 // compares with the file as it is and never overwrites it.
@@ -79,7 +79,7 @@ impl SettingsWindow {
     fn save(&mut self) {
         // A file changed since it was read holds someone else's edit: a save
         // would replace it, so the window refuses until the file is reloaded.
-        let on_disk = match std::fs::read_to_string(&self.path) {
+        let on_disk = match read_settings_file(Path::new(&self.path)) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(error) => {

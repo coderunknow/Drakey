@@ -7,13 +7,35 @@
 //! A file is written only when its new text still loads with the chosen
 //! settings, so a save can never leave a file that Drakey refuses.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use drakey_config::Config;
 use drakey_core::{Action, Engine, Method, Options, ToneStyle, UnicodeForm};
 use drakey_session::InlineEdit;
+
+/// Largest settings document accepted by the settings application.
+pub const MAX_SETTINGS_FILE_BYTES: u64 = 1024 * 1024;
+
+/// Read a settings file without allowing an unexpectedly large file to exhaust memory.
+///
+/// # Errors
+///
+/// Returns an I/O error if the file cannot be read, is not UTF-8, or exceeds the limit.
+pub fn read_settings_file(path: &Path) -> std::io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let mut text = String::new();
+    file.take(MAX_SETTINGS_FILE_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_SETTINGS_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("settings file exceeds {MAX_SETTINGS_FILE_BYTES} bytes"),
+        ));
+    }
+    Ok(text)
+}
 
 /// The settings the window edits.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -350,6 +372,22 @@ mod tests {
         let text = type_text(&nfd, "vieejt");
         assert!(!text.contains('\u{1EC7}'), "{text}");
         assert!(text.chars().count() > 5, "{text}");
+    }
+
+    #[test]
+    fn settings_file_reader_enforces_the_size_limit() {
+        let dir = std::env::temp_dir().join(format!(
+            "drakey-settings-read-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join("drakey.toml");
+        std::fs::write(&path, "#".repeat(super::MAX_SETTINGS_FILE_BYTES as usize + 1))
+            .expect("write oversized config");
+        let result = super::read_settings_file(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        let error = result.expect_err("oversized settings file is refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 
     #[cfg(unix)]

@@ -18,6 +18,7 @@ USAGE:
   drakey type [--method M] [--method-file F] [--config F] [--profile P] [--tone-style S]
               [--macros F] [--nfd] [--json] <keys>
   drakey type [--method M] [--config F] [--profile P] [--tone-style S] [--nfd] --stdin
+               (standard input capped at 64 MiB)
   drakey shell [--method M] [--tone-style S] [--nfd]   (type a line, read the text; :quit ends)
   drakey serve [--bind ADDR] [--allow-host NAME]...   (browser playground; 127.0.0.1:7878)
   drakey check <transcript.tsv|->...   (\"-\" reads standard input)
@@ -313,11 +314,13 @@ fn cmd_type(args: &[String]) -> ExitCode {
             eprintln!("error: --stdin takes its keys from input, not from arguments");
             return ExitCode::FAILURE;
         }
-        let mut input = String::new();
-        if let Err(err) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input) {
-            eprintln!("error: cannot read standard input: {err}");
-            return ExitCode::FAILURE;
-        }
+        let input = match read_stdin_bounded(std::io::stdin(), MAX_TRANSCRIPT_BYTES) {
+            Ok(input) => input,
+            Err(error) => {
+                eprintln!("error: cannot read standard input: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
         for line in type_lines(&mut engine, &input) {
             println!("{line}");
         }
@@ -460,10 +463,9 @@ fn cmd_check(args: &[String]) -> ExitCode {
     for path in &positional {
         // A transcript from another tool can be piped in with `-`.
         let read = if path == "-" {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map(|_| text)
+            read_stdin_bounded(std::io::stdin(), MAX_TRANSCRIPT_BYTES)
         } else {
-            std::fs::read_to_string(path)
+            read_bounded_with_limit(std::path::Path::new(path), MAX_TRANSCRIPT_BYTES)
         };
         let data = match read {
             Ok(data) => data,
@@ -571,7 +573,7 @@ fn cmd_replay(args: &[String]) -> ExitCode {
         eprintln!("usage: drakey replay <transcript.jsonl>");
         return ExitCode::FAILURE;
     };
-    let data = match std::fs::read_to_string(path) {
+    let data = match read_bounded_with_limit(std::path::Path::new(path), MAX_TRANSCRIPT_BYTES) {
         Ok(data) => data,
         Err(err) => {
             eprintln!("error: cannot read {path}: {err}");
@@ -1065,7 +1067,7 @@ fn cmd_methods(args: &[String]) -> ExitCode {
         }
     }
     for file in &files {
-        let text = match std::fs::read_to_string(file) {
+        let text = match read_bounded(file) {
             Ok(text) => text,
             Err(err) => {
                 eprintln!("{}: cannot read the file: {err}", file.display());
@@ -1138,10 +1140,26 @@ fn method_file_for_id(
 fn method_files(dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
     let shown = dir.display();
     let entries = std::fs::read_dir(dir).map_err(|err| format!("cannot read {shown}: {err}"))?;
-    let paths: Vec<std::path::PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .collect();
+    let mut paths = Vec::new();
+    let mut entry_count = 0usize;
+    for entry in entries {
+        entry_count += 1;
+        if entry_count > MAX_METHOD_DIR_ENTRIES {
+            return Err(format!(
+                "{shown}: directory exceeds the {MAX_METHOD_DIR_ENTRIES}-entry limit"
+            ));
+        }
+        let entry = entry.map_err(|err| format!("cannot read an entry in {shown}: {err}"))?;
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("toml") {
+            if paths.len() == MAX_METHOD_FILES {
+                return Err(format!(
+                    "{shown}: directory exceeds the {MAX_METHOD_FILES}-method-file limit"
+                ));
+            }
+            paths.push(path);
+        }
+    }
     Ok(method_paths(paths))
 }
 
@@ -1173,7 +1191,7 @@ fn cmd_method(args: &[String]) -> ExitCode {
     }
     let mut failures = 0usize;
     for path in paths {
-        let text = match std::fs::read_to_string(path) {
+        let text = match read_bounded(std::path::Path::new(path)) {
             Ok(text) => text,
             Err(err) => {
                 eprintln!("{path}: cannot read the file: {err}");
@@ -1238,21 +1256,37 @@ fn resolve_against(config_path: &str, named: &str) -> std::path::PathBuf {
 /// A real file is a few kilobytes; the bound stops a wrong path (a log, a disk
 /// image) from filling memory before the file is refused.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
+/// Larger allowance for transcript corpora and streamed text operations.
+const MAX_TRANSCRIPT_BYTES: u64 = 64 * 1024 * 1024;
+/// Bound entries before collecting or parsing a user-configured methods directory.
+const MAX_METHOD_DIR_ENTRIES: usize = 4096;
+const MAX_METHOD_FILES: usize = 256;
 
 /// Reads a configuration, method or text-expansion file, refusing one larger
 /// than [`MAX_FILE_BYTES`].
 fn read_bounded(path: &std::path::Path) -> Result<String, String> {
-    use std::io::Read;
+    read_bounded_with_limit(path, MAX_FILE_BYTES)
+}
+
+fn read_bounded_with_limit(path: &std::path::Path, limit: u64) -> Result<String, String> {
     let shown = path.display();
     let file = std::fs::File::open(path).map_err(|err| format!("cannot read {shown}: {err}"))?;
+    read_reader_bounded(file, limit)
+        .map_err(|err| format!("cannot read {shown}: {err}"))
+}
+
+fn read_stdin_bounded(input: impl std::io::Read, limit: u64) -> Result<String, String> {
+    read_reader_bounded(input, limit)
+}
+
+fn read_reader_bounded(input: impl std::io::Read, limit: u64) -> Result<String, String> {
+    use std::io::Read;
     let mut text = String::new();
-    // One byte past the bound is read, so a file of exactly the bound passes
-    // and a larger one is seen to be larger.
-    file.take(MAX_FILE_BYTES + 1)
-        .read_to_string(&mut text)
-        .map_err(|err| format!("cannot read {shown}: {err}"))?;
-    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_FILE_BYTES {
-        return Err(format!("{shown}: larger than {MAX_FILE_BYTES} bytes"));
+    // One byte past the bound distinguishes an exactly-full input from a
+    // truncated oversized input without ever buffering the rest.
+    input.take(limit.saturating_add(1)).read_to_string(&mut text)?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > limit {
+        return Err(format!("input exceeds {limit} bytes"));
     }
     Ok(text)
 }
@@ -1419,7 +1453,7 @@ fn cmd_apps(args: &[String]) -> ExitCode {
         eprintln!("usage: drakey apps <policy.toml>");
         return ExitCode::FAILURE;
     };
-    let text = match std::fs::read_to_string(path) {
+    let text = match read_bounded(std::path::Path::new(path)) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("error: cannot read {path}: {err}");
@@ -1847,6 +1881,29 @@ mod tests {
             drakey_config::Config::parse("schema = 1\nmethod = \"nobody\"\n").expect("config");
         let error = method_file_for_id("/nonexistent-drakey/drakey.toml", &config, "nobody");
         assert!(error.expect_err("no file").contains("nobody"));
+    }
+
+    #[test]
+    fn bounded_reader_accepts_the_limit_and_refuses_one_extra_byte() {
+        let exact = super::read_reader_bounded(std::io::Cursor::new(b"abcd"), 4);
+        let oversized = super::read_reader_bounded(std::io::Cursor::new(b"abcde"), 4);
+        assert!(matches!(&exact, Ok(value) if value == "abcd"));
+        assert!(oversized.unwrap_err().contains("exceeds 4 bytes"));
+    }
+
+    #[test]
+    fn method_directory_rejects_too_many_toml_files() {
+        let root = std::env::temp_dir().join(format!(
+            "drakey-many-methods-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("directory");
+        for index in 0..=super::MAX_METHOD_FILES {
+            std::fs::write(root.join(format!("method-{index}.toml")), "").expect("create method");
+        }
+        let result = super::method_files(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(result.unwrap_err().contains("method-file limit"));
     }
 
     #[test]

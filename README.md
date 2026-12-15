@@ -63,6 +63,11 @@ cargo run -p drakey-cli -- type --nfd vieejt                  # decomposed outpu
 cargo run -p drakey-cli -- --version
 ```
 
+CLI input is bounded to avoid accidental large-file allocation: configuration, method and policy files
+are limited to 1 MiB; transcript files and `type --stdin` are limited to 64 MiB; batch syllable
+validation keeps its 1 MiB limit. A configured methods directory may contain at most 256 TOML method
+files and 4,096 total entries.
+
 ## Design in one paragraph
 
 A method is *data*: the same rule interpreter runs the built-in methods and a method that was loaded
