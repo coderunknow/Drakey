@@ -170,7 +170,7 @@ pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        match options.open(candidate) {
+        match options.open(&candidate) {
             Ok(opened) => {
                 temporary = Some(candidate.to_path_buf());
                 file = Some(opened);
