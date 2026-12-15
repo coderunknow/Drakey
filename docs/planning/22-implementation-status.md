@@ -21,6 +21,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
 | `data/config/drakey.toml` | The configuration file, schema 1 | Implemented, checked by CI |
+| `docs/user-guide.md` | English and Vietnamese guide to the current CLI, settings preview, limits, privacy, and pre-alpha limitations | Draft for current preview; not a complete 1.0 user guide |
 | `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and an MSRV gate on Ubuntu/Windows/macOS; bounded diagnostics uploaded for test-matrix and cross-target compile failures | Implemented |
 
 Dependency count: **zero** external crates. The core is `std`-only and `#![forbid(unsafe_code)]`; the FFI
