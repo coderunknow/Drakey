@@ -1252,12 +1252,13 @@ mod tests {
         session.key('a');
         session.key(' ');
         // The engine writes "a" and a combining circumflex; the host reports the
-        // precomposed letter.
+        // precomposed letter, which is one code point. The host deletes that
+        // letter and the space: two code points, not the three of the word.
         let outcome = session.restore_last_word(Some("xin \u{e2} "));
         assert_eq!(
             outcome.effects,
             vec![Effect::Replace {
-                before: 3,
+                before: 2,
                 text: "aa ".to_string()
             }]
         );
@@ -1539,7 +1540,10 @@ mod tests {
         assert!(outcome.consumed);
         // The host deletes code points, and the decomposed "á" is two of them.
         let effects = outcome.effects.as_slice();
-        assert!(matches!(effects, [Effect::Replace { before: 2, .. }]), "{effects:?}");
+        assert!(
+            matches!(effects, [Effect::Replace { before: 2, .. }]),
+            "{effects:?}"
+        );
     }
 
     #[test]
