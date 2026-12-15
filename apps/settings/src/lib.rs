@@ -417,10 +417,8 @@ mod tests {
     fn a_temporary_candidate_never_creates_the_destination_early() {
         use std::sync::atomic::AtomicU64;
 
-        let dir = std::env::temp_dir().join(format!(
-            "drakey-settings-collision-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("drakey-settings-collision-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
         let destination_name = format!(".drakey-{}-0.tmp", std::process::id());
         let path = dir.join(destination_name);
@@ -428,7 +426,8 @@ mod tests {
 
         let (temporary, mut file) = super::create_temporary_file(&path, &sequence)
             .expect("allocator skips the destination collision");
-        file.write_all(b"complete settings").expect("write temporary");
+        file.write_all(b"complete settings")
+            .expect("write temporary");
         assert_eq!(sequence.load(std::sync::atomic::Ordering::Relaxed), 2);
         assert!(
             !path.exists(),
