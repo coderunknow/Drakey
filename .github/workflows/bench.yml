@@ -233,7 +233,16 @@ jobs:
               )
           lines.append(f"checksums seen: {checksums}")
           text = "\n".join(lines)
-          print(text)
+          # Annotations are the record the run keeps: one per repetition and
+          # one summary, inside the per-step annotation limit.
+          for index, (b, c) in enumerate(zip(sides["baseline"], sides["candidate"]), 1):
+              print(
+                  f"::notice title=Pre-change A/B rep {index}::baseline p50={b['p50_us']}us "
+                  f"p99={b['p99_us']}us total={b['total_ms']}ms checksum={b['checksum']} | "
+                  f"candidate p50={c['p50_us']}us p99={c['p99_us']}us "
+                  f"total={c['total_ms']}ms checksum={c['checksum']}"
+              )
+          print(f"::notice title=Pre-change A/B summary::{' | '.join(lines)}")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
               summary.write("### Paired benchmark vs pre-change\n\n```\n" + text + "\n```\n")
           PY
