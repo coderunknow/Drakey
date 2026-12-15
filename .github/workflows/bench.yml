@@ -39,7 +39,7 @@ jobs:
       ITERS: "20000"
       REPS: "5"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: candidate
           fetch-depth: 0
@@ -47,7 +47,7 @@ jobs:
       - name: read frozen baseline
         run: echo "BASELINE_REF=$(tr -d '[:space:]' < candidate/bench/baseline.sha)" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ github.repository }}
           ref: ${{ env.BASELINE_REF }}
@@ -173,7 +173,7 @@ jobs:
       ITERS: "20000"
       REPS: "5"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: candidate
           fetch-depth: 0
@@ -181,7 +181,7 @@ jobs:
       - name: read pre-change baseline
         run: echo "BASELINE_REF=$(tr -d '[:space:]' < candidate/bench/pre-change.sha)" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: ${{ github.repository }}
           ref: ${{ env.BASELINE_REF }}
