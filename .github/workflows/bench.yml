@@ -252,3 +252,93 @@ jobs:
         with:
           name: paired-bench-pre-change-${{ github.run_id }}
           path: paired.jsonl
+
+  # Fresh-run baseline for production-readiness work. The source SHA is frozen
+  # before product changes in bench/fresh-baseline.sha. Each later push runs
+  # that exact source and the candidate interleaved on the same runner with the
+  # same harness, compiler flags, workload, and repetitions. This job is kept
+  # separate from both the project baseline and the branch-base comparison.
+  paired-fresh-baseline:
+    name: paired A/B vs fresh frozen baseline (ubuntu, release)
+    runs-on: ubuntu-latest
+    env:
+      ITERS: "20000"
+      REPS: "5"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          fetch-depth: 0
+
+      - name: read fresh frozen baseline
+        run: echo "BASELINE_REF=$(tr -d '[:space:]' < candidate/bench/fresh-baseline.sha)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.BASELINE_REF }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: build both trees
+        run: |
+          cargo build --release --manifest-path baseline/Cargo.toml --bin drakey
+          cargo build --release --manifest-path candidate/Cargo.toml --bin drakey
+
+      - name: run paired benchmark
+        run: |
+          set -euo pipefail
+          out=paired-fresh.jsonl
+          : > "$out"
+          for i in $(seq 1 "$REPS"); do
+            b="$(baseline/target/release/drakey bench --iters "$ITERS" --json)"
+            c="$(candidate/target/release/drakey bench --iters "$ITERS" --json)"
+            echo "{\"side\":\"baseline\",\"rep\":$i,\"raw\":$b}" >> "$out"
+            echo "{\"side\":\"candidate\",\"rep\":$i,\"raw\":$c}" >> "$out"
+            echo "baseline  $b"
+            echo "candidate $c"
+          done
+
+      - name: summarize raw results
+        env:
+          BASELINE_REF: ${{ env.BASELINE_REF }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, statistics
+          rows = [json.loads(line) for line in open("paired-fresh.jsonl")]
+          sides = {"baseline": [], "candidate": []}
+          for row in rows:
+              sides[row["side"]].append(row["raw"])
+          checksums = sorted({raw["checksum"] for side in sides.values() for raw in side})
+          lines = [
+              f"baseline {os.environ['BASELINE_REF']} vs candidate "
+              f"{os.environ['GITHUB_SHA']}, {len(sides['baseline'])} interleaved reps",
+          ]
+          for field in ("p50_us", "p99_us", "total_ms"):
+              b = [raw[field] for raw in sides["baseline"]]
+              c = [raw[field] for raw in sides["candidate"]]
+              lines.append(
+                  f"{field}: median {statistics.median(b):.3f} -> {statistics.median(c):.3f} "
+                  f"(stdev {statistics.stdev(b):.3f} -> {statistics.stdev(c):.3f}; "
+                  f"best {min(b):.3f} -> {min(c):.3f})"
+              )
+          lines.append(f"checksums seen: {checksums}")
+          text = "\n".join(lines)
+          for index, (b, c) in enumerate(zip(sides["baseline"], sides["candidate"]), 1):
+              print(
+                  f"::notice title=Fresh-baseline A/B rep {index}::baseline p50={b['p50_us']}us "
+                  f"p99={b['p99_us']}us total={b['total_ms']}ms checksum={b['checksum']} | "
+                  f"candidate p50={c['p50_us']}us p99={c['p99_us']}us "
+                  f"total={c['total_ms']}ms checksum={c['checksum']}"
+              )
+          print(f"::notice title=Fresh-baseline A/B summary::{' | '.join(lines)}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### Paired benchmark vs fresh frozen baseline\n\n```\n" + text + "\n```\n")
+          PY
+
+      - name: upload raw results
+        uses: actions/upload-artifact@v4
+        with:
+          name: paired-bench-fresh-${{ github.run_id }}
+          path: paired-fresh.jsonl
