@@ -17,6 +17,7 @@ USAGE:
   drakey type [--method M] [--method-file F] [--config F] [--profile P] [--tone-style S]
               [--macros F] [--nfd] [--json] <keys>
   drakey type [--method M] [--config F] [--profile P] [--tone-style S] [--nfd] --stdin
+  drakey shell [--method M] [--tone-style S] [--nfd]   (type a line, read the text; :quit ends)
   drakey check <transcript.tsv|->...   (\"-\" reads standard input)
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
@@ -48,6 +49,7 @@ fn main() -> ExitCode {
     let rest = args.get(1..).unwrap_or(&[]);
     match command.as_str() {
         "type" => cmd_type(rest),
+        "shell" => cmd_shell(rest),
         "check" => cmd_check(rest),
         "replay" => cmd_replay(rest),
         "bench" => cmd_bench(rest),
@@ -348,6 +350,61 @@ fn cmd_type(args: &[String]) -> ExitCode {
     }
     println!("{}", type_into(&mut engine, &keys));
     ExitCode::SUCCESS
+}
+
+/// The help that `drakey shell` prints on `:help`.
+const SHELL_HELP: &str = "Type keys as in `drakey type`. Each line is one piece of text: the \
+result is printed under it, and the next line starts fresh. :help shows this, :quit (or \
+the end of input) ends.";
+
+/// Runs the interactive shell: one line of keys in, one line of text out.
+///
+/// The prompt goes to `prompt` (standard error in the program), so `out` holds
+/// only the results and can be copied as they are.
+fn run_shell(
+    engine: &mut Engine,
+    mut input: impl std::io::BufRead,
+    out: &mut impl std::io::Write,
+    prompt: &mut impl std::io::Write,
+) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut line = String::new();
+    loop {
+        write!(prompt, "drakey> ")?;
+        prompt.flush()?;
+        line.clear();
+        if input.read_line(&mut line)? == 0 {
+            writeln!(prompt)?;
+            return Ok(());
+        }
+        match line.trim_end_matches(['\r', '\n']) {
+            ":quit" => return Ok(()),
+            ":help" => writeln!(out, "{SHELL_HELP}")?,
+            keys => {
+                engine.reset();
+                writeln!(out, "{}", type_into(engine, keys))?;
+            }
+        }
+    }
+}
+
+fn cmd_shell(args: &[String]) -> ExitCode {
+    let (options, positional) = parse_options(args);
+    if !positional.is_empty() {
+        eprintln!("usage: drakey shell [--method M] [--tone-style S] [--nfd]");
+        return ExitCode::FAILURE;
+    }
+    let mut engine = Engine::new(options);
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout().lock();
+    let mut prompt = std::io::stderr().lock();
+    match run_shell(&mut engine, stdin.lock(), &mut out, &mut prompt) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn cmd_check(args: &[String]) -> ExitCode {
@@ -1213,6 +1270,33 @@ mod tests {
         let mut engine = Engine::new(Options::default());
         assert_eq!(type_lines(&mut engine, "aa\na\n"), vec!["â", "a"]);
         assert_eq!(type_lines(&mut engine, "vieejt nam\n"), vec!["việt nam"]);
+    }
+
+    #[test]
+    fn the_shell_types_each_line_and_stops_at_quit() {
+        let mut engine = Engine::new(Options::default());
+        let input = std::io::Cursor::new("vieejt\naa\nvieejt nam\n:quit\nvieejt\n");
+        let mut out = Vec::new();
+        let mut prompt = Vec::new();
+        let result = super::run_shell(&mut engine, input, &mut out, &mut prompt);
+        assert!(result.is_ok(), "{result:?}");
+        // The line after `:quit` is never read, and `aa` does not carry over.
+        let text = String::from_utf8(out).expect("utf-8");
+        assert_eq!(text, "việt\nâ\nviệt nam\n");
+        let prompt = String::from_utf8(prompt).expect("utf-8");
+        assert!(prompt.starts_with("drakey> "));
+    }
+
+    #[test]
+    fn the_shell_ends_cleanly_at_the_end_of_input() {
+        let mut engine = Engine::new(Options::default());
+        let mut out = Vec::new();
+        let mut prompt = Vec::new();
+        let input = std::io::Cursor::new("vieejt");
+        let result = super::run_shell(&mut engine, input, &mut out, &mut prompt);
+        assert!(result.is_ok(), "{result:?}");
+        let text = String::from_utf8(out).expect("utf-8");
+        assert_eq!(text, "việt\n");
     }
 
     #[test]

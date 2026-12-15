@@ -20,6 +20,16 @@ No external dependencies; the core is `unsafe`-free. Details and honest gaps:
 
 ## Try it
 
+Needs the Rust toolchain (install with [rustup](https://rustup.rs); `rust-toolchain.toml` selects stable).
+
+To type Vietnamese by hand, start the shell and type a line of keys:
+
+```bash
+cargo run -p drakey-cli -- shell        # vieejt -> việt, aa -> â, :quit ends
+```
+
+The shell does not type into other applications yet; the OS adapters that do that are not built.
+
 ```bash
 cargo test --workspace
 cargo run -p drakey-cli -- type --method telex vieejt        # việt
