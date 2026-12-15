@@ -155,7 +155,7 @@ jobs:
           fi
 
       - name: upload raw results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: paired-bench-${{ github.run_id }}
           path: paired.jsonl
@@ -248,7 +248,7 @@ jobs:
           PY
 
       - name: upload raw results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: paired-bench-pre-change-${{ github.run_id }}
           path: paired.jsonl
