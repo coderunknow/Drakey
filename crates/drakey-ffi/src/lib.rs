@@ -616,7 +616,9 @@ pub unsafe extern "C" fn drakey_session_restore_last_word(
     };
     // SAFETY: non-null and, by contract, a live session handle.
     let handle = unsafe { &mut *session };
-    match catch_unwind(AssertUnwindSafe(|| handle.inner.restore_last_word(around.as_deref()))) {
+    match catch_unwind(AssertUnwindSafe(|| {
+        handle.inner.restore_last_word(around.as_deref())
+    })) {
         Ok(outcome) => handle.record(outcome),
         Err(_) => handle.fail_closed(),
     }

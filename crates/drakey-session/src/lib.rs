@@ -18,7 +18,9 @@
 
 use std::fmt;
 
-use drakey_core::{to_nfc, to_nfd, Action, Engine, Macros, Method, Options, ToneStyle, UnicodeForm};
+use drakey_core::{
+    to_nfc, to_nfd, Action, Engine, Macros, Method, Options, ToneStyle, UnicodeForm,
+};
 
 /// What the host application can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
