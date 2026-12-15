@@ -348,7 +348,7 @@ impl<'a> Parser<'a> {
                 return Err(self.error(conflict_message(&full)));
             }
             for depth in current.len() + 1..full.len() {
-                dotted.push(full[..depth].to_vec());
+                dotted.push(full.iter().take(depth).cloned().collect());
             }
             entries.push(Entry { path: full, value });
         }
