@@ -86,13 +86,13 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 255 | core 85, session 50, methods 47, configuration 30, FFI 21, CLI 22. Counted from the `#[test]` attributes in the committed files at this head. No per-module split is kept here, because it goes stale; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
+| Unit tests (`src/`) | 257 | core 85, session 52, methods 47, configuration 30, FFI 21, CLI 22. Counted from the `#[test]` attributes in the committed files at this head. No per-module split is kept here, because it goes stale; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
-| Session tests | 50 unit + 8 integration | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, the per-application rules, text expansion in a preedit window, the restore of the last word, a host simulation |
+| Session tests | 52 unit + 8 integration | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, the per-application rules, text expansion in a preedit window, the restore of the last word, a host simulation |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
 | Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
