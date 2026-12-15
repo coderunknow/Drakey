@@ -1897,12 +1897,15 @@ mod tests {
     fn method_directory_rejects_too_many_toml_files() {
         let root = std::env::temp_dir().join(format!("drakey-many-methods-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("directory");
-        for index in 0..=super::MAX_METHOD_FILES {
+        for index in 0..super::MAX_METHOD_FILES {
             std::fs::write(root.join(format!("method-{index}.toml")), "").expect("create method");
         }
-        let result = super::method_files(&root);
+        let at_limit = super::method_files(&root);
+        std::fs::write(root.join("method-one-too-many.toml"), "").expect("create extra method");
+        let over_limit = super::method_files(&root);
         let _ = std::fs::remove_dir_all(&root);
-        assert!(result.unwrap_err().contains("method-file limit"));
+        assert!(at_limit.is_ok(), "256 method files are accepted");
+        assert!(over_limit.unwrap_err().contains("method-file limit"));
     }
 
     #[test]
