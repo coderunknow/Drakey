@@ -410,8 +410,14 @@ mod tests {
             .filter_map(Result::ok)
             .count();
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(expected.contains(&saved), "saved file must be one complete write");
-        assert!(Config::parse(&saved).is_ok(), "saved TOML must parse: {saved:?}");
+        assert!(
+            expected.contains(&saved),
+            "saved file must be one complete write"
+        );
+        assert!(
+            Config::parse(&saved).is_ok(),
+            "saved TOML must parse: {saved:?}"
+        );
         assert_eq!(files, 1, "concurrent temporary files were left behind");
     }
 
