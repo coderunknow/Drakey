@@ -812,7 +812,10 @@ mod tests {
     #[test]
     fn enforces_the_document_size_limit_at_its_boundary() {
         let exact = "#".repeat(super::MAX_DOCUMENT_BYTES);
-        assert!(parse(&exact).is_ok(), "a document exactly at the limit is valid");
+        assert!(
+            parse(&exact).is_ok(),
+            "a document exactly at the limit is valid"
+        );
         let oversized = "#".repeat(super::MAX_DOCUMENT_BYTES + 1);
         let error = parse(&oversized).expect_err("oversized document");
         assert!(error.message.contains("exceeds"), "{error}");
