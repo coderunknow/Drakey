@@ -1,4 +1,4 @@
-# GA readiness (production-ready 1.0), assessed at head `72fc7a2`
+# GA readiness (production-ready 1.0), assessed at head `6a24b8a`
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
@@ -54,6 +54,18 @@ claim about a platform that has no adapter yet.
 - M26 and the human merge of this pull request are human acts.
 - D1–D7 and the open review threads that need an owner decision are not decided here.
 - Branch protection on `main` cannot be read with the available token (HTTP 403), so it is not verified.
+
+## Open review findings (blockers for merge)
+
+- `PRRT_kwDOWRkWxc7DthAn`: decomposed host text can make the surrounding-text deletion count wrong
+  (correctness). Needs grapheme-aligned offsets or an owner decision to abandon the token. Open.
+- `PRRT_kwDOWRkWxc7Dteh3`: a preedit token-limit rollover does not commit the closed word. Part of the
+  rollover-contract decision. Open, owner.
+- `PRRT_kwDOWRkWxc7EOkl3`, `PRRT_kwDOWRkWxc7EOkly`: owner decisions (token-limit gap, `t_elex` alias).
+  Replied, open.
+
+`PRRT_kwDOWRkWxc7D0931` (queued commits in the C ABI) is answered and resolved: the current session returns
+at most one effect per call, and a test pins the exact sequence.
 
 ## What this round did
 
