@@ -629,12 +629,10 @@ impl Session {
         match action {
             Action::PassThrough => Outcome::idle(Status::Ok),
             Action::Replace { before, text } => {
-                if before > 0 && !self.surrounding_ends_with(previous) {
-                    return self.abandon();
-                }
                 if self.is_preedit() {
-                    // The window shows the whole composed text: `text` is
-                    // only the part of it that changed.
+                    // The composed text is not in the document: nothing is
+                    // deleted from it, so the text around the caret is not
+                    // checked. The window shows the whole composed text.
                     Outcome {
                         consumed: true,
                         effects: vec![Effect::Preedit {
@@ -643,6 +641,11 @@ impl Session {
                         status: Status::Ok,
                     }
                 } else {
+                    // An inline edit deletes `before` characters of the
+                    // document, so they must still be the ones written.
+                    if before > 0 && !self.surrounding_ends_with(previous) {
+                        return self.abandon();
+                    }
                     self.apply_write(before, &text);
                     Outcome {
                         consumed: true,
@@ -1565,6 +1568,27 @@ mod tests {
         assert!(outcome.consumed);
         match outcome.effects.as_slice() {
             [Effect::Preedit { text }] => assert_eq!(text, "c"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_preedit_is_not_checked_against_the_text_around_the_caret() {
+        // The composed text of a preedit is not in the document, so text
+        // around the caret that does not end with it is no reason to drop it.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.event(SessionEvent::SurroundingText(Some("x".to_string())));
+        session.key('a');
+        let outcome = session.key('s');
+        assert_eq!(outcome.status, Status::Ok);
+        assert!(outcome.consumed);
+        match outcome.effects.as_slice() {
+            [Effect::Preedit { text }] => assert_eq!(text, "\u{e1}"),
             other => panic!("{other:?}"),
         }
     }
