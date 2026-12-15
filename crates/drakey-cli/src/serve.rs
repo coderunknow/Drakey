@@ -133,7 +133,7 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
 }
 
 fn read_line(reader: &mut impl BufRead, line: &mut String) -> Result<usize, u16> {
-    let bytes = reader.read_line(line).map_err(|_| 400)?;
+    let bytes = reader.read_line(line).map_err(|_| 400u16)?;
     if bytes != 0 {
         let Some(content) = line.strip_suffix("\r\n") else {
             return Err(400);
