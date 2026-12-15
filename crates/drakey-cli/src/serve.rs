@@ -73,6 +73,7 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
     let mut origin = None;
     let mut drakey_header = false;
     let mut length: usize = 0;
+    let mut length_seen = false;
     loop {
         line.clear();
         if read_line(&mut reader, &mut line)? == 0 {
@@ -90,7 +91,12 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
             "host" => return Err(400),
             "origin" => origin = Some(value.to_string()),
             REQUEST_HEADER => drakey_header = true,
-            "content-length" => length = value.parse().map_err(|_| 400u16)?,
+            // Two lengths, even when equal, are ambiguous about the body.
+            "content-length" if length_seen => return Err(400),
+            "content-length" => {
+                length = value.parse().map_err(|_| 400u16)?;
+                length_seen = true;
+            }
             "transfer-encoding" => return Err(501),
             _ => {}
         }
@@ -258,10 +264,16 @@ fn answer(stream: &mut TcpStream, allowed: &[String]) -> std::io::Result<()> {
     write_response(stream, &response)
 }
 
-/// Serves connections until accepting one fails.
+/// Serves connections until the process stops.
+///
+/// A failed accept (a connection aborted before it was taken, or a full table
+/// of open files) does not end the playground: the next connection is still
+/// served, after a short pause that keeps a persistent failure from spinning.
 pub fn serve(listener: &TcpListener, allowed: &[String]) -> std::io::Result<()> {
     loop {
-        serve_one(listener, allowed)?;
+        if serve_one(listener, allowed).is_err() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
@@ -290,6 +302,13 @@ mod tests {
              {extra}Content-Length: {}\r\n\r\n{body}",
             body.len()
         )
+    }
+
+    #[test]
+    fn two_content_lengths_are_refused_even_when_equal() {
+        let text = "POST /api/type HTTP/1.1\r\nHost: localhost\r\n\
+                    Content-Length: 1\r\nContent-Length: 1\r\n\r\nx";
+        assert_eq!(read_request(text.as_bytes()).err(), Some(400));
     }
 
     #[test]

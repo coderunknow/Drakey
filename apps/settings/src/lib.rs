@@ -90,7 +90,8 @@ pub fn apply(original: &str, settings: &Settings) -> Result<String, String> {
         {
             Some(index) => {
                 if let Some(line) = lines.get_mut(index) {
-                    *line = text;
+                    let updated = with_comment(line.as_str(), &text);
+                    *line = updated;
                 }
             }
             None => {
@@ -187,6 +188,15 @@ fn unicode_name(form: UnicodeForm) -> &'static str {
     }
 }
 
+/// `text`, with the comment that `old` ends with, so a replaced setting keeps
+/// its note. The values the window writes never contain `#`.
+fn with_comment(old: &str, text: &str) -> String {
+    match old.find('#') {
+        Some(at) => format!("{text} {}", old.get(at..).unwrap_or_default()),
+        None => text.to_string(),
+    }
+}
+
 /// Whether `line` assigns `key` (`key = ...`), and not a longer key that
 /// starts with it.
 fn is_assignment(line: &str, key: &str) -> bool {
@@ -245,6 +255,14 @@ mod tests {
         ] {
             assert!(text.lines().any(|kept| kept == line), "{line}");
         }
+    }
+
+    #[test]
+    fn a_replaced_setting_keeps_its_comment() {
+        let file = "schema = 1\nmethod = \"telex\" # the everyday method\n";
+        let text = apply(file, &vni_settings()).expect("applies");
+        let wanted = "method = \"vni\" # the everyday method";
+        assert!(text.lines().any(|line| line == wanted), "{text}");
     }
 
     #[test]

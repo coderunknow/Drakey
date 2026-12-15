@@ -392,12 +392,15 @@ pub struct Session {
     /// Whether the session was created enabled. A focus change without a rule
     /// restores this value, so a session created disabled stays disabled.
     base_enabled: bool,
-    /// The session's model of the text at the caret.
+    /// The session's model of the text at the caret, in the host's own code
+    /// points.
     ///
     /// The value comes from the host's report and is then updated with every
     /// edit the session asks for, so the safety check compares the host's
-    /// text with the text the session believes it wrote. `None` means the
-    /// text is not known: the session then trusts the host.
+    /// text with the text the session believes it wrote. It is kept raw,
+    /// because a deletion counts the host's code points, which differ from
+    /// the engine's when the host decomposes text. `None` means the text is
+    /// not known: the session then trusts the host.
     surrounding: Option<String>,
     /// The word the session ended last, while the host can still undo it.
     last_word: Option<LastWord>,
@@ -668,9 +671,10 @@ impl Session {
                 } else {
                     // An inline edit deletes `before` characters of the
                     // document, so they must still be the ones written.
-                    if before > 0 && !self.surrounding_ends_with(previous) {
-                        return self.abandon();
-                    }
+                    let before = match self.host_deletion(previous, before) {
+                        Some(count) => count,
+                        None => return self.abandon(),
+                    };
                     self.apply_write(before, &text);
                     Outcome {
                         consumed: true,
@@ -703,13 +707,14 @@ impl Session {
         let Some(text) = around else {
             return Outcome::idle(Status::Unsupported);
         };
-        // The host's text is compared in the form the engine writes, as the
-        // surrounding text is when the host reports it.
-        let document = self.normalize(text);
-        if !document.ends_with(&last.written) {
-            return Outcome::idle(Status::SurroundingMismatch);
-        }
-        let before = last.written.chars().count();
+        // The host's text is compared in the form the engine writes; the
+        // deletion counts the host's own code points.
+        let form = self.engine.options().unicode;
+        let written = last.written.chars().count();
+        let before = match host_span(form, text, &last.written, written) {
+            Some(count) => count,
+            None => return Outcome::idle(Status::SurroundingMismatch),
+        };
         self.surrounding = None;
         Outcome {
             consumed: true,
@@ -801,9 +806,10 @@ impl Session {
                 match action {
                     Action::PassThrough => Outcome::idle(Status::Ok),
                     Action::Replace { before, text } => {
-                        if before > 0 && !self.surrounding_ends_with(&previous) {
-                            return self.abandon();
-                        }
+                        let before = match self.host_deletion(&previous, before) {
+                            Some(count) => count,
+                            None => return self.abandon(),
+                        };
                         self.apply_write(before, &text);
                         Outcome {
                             consumed: true,
@@ -845,9 +851,10 @@ impl Session {
         match action {
             Action::PassThrough => Outcome::idle(Status::Ok),
             Action::Replace { before, text } => {
-                if before > 0 && !self.surrounding_ends_with(&previous) {
-                    return self.abandon();
-                }
+                let before = match self.host_deletion(&previous, before) {
+                    Some(count) => count,
+                    None => return self.abandon(),
+                };
                 self.apply_write(before, &text);
                 Outcome {
                     consumed: true,
@@ -904,7 +911,7 @@ impl Session {
                 }
             }
             SessionEvent::SurroundingText(text) => {
-                self.surrounding = text.map(|text| self.normalize(&text));
+                self.surrounding = text;
                 Outcome::idle(Status::Ok)
             }
             SessionEvent::AppTextChanged => {
@@ -981,9 +988,10 @@ impl Session {
                 Outcome::idle(Status::Ok)
             }
             Action::Replace { before, text } => {
-                if before > 0 && !self.surrounding_ends_with(&previous) {
-                    return self.abandon();
-                }
+                let before = match self.host_deletion(&previous, before) {
+                    Some(count) => count,
+                    None => return self.abandon(),
+                };
                 self.apply_write(before, &text);
                 // A macro closes the word in this same edit, so the document
                 // ends with the expansion and its break key.
@@ -1071,17 +1079,6 @@ impl Session {
         }
     }
 
-    /// Rewrites host text into the Unicode form the engine produces.
-    ///
-    /// The safety check compares the host's text with the engine's output, so
-    /// both must use the same form (`docs/planning/09-spec-charset.md` §2).
-    fn normalize(&self, text: &str) -> String {
-        match self.engine.options().unicode {
-            UnicodeForm::Nfc => to_nfc(text),
-            UnicodeForm::Nfd => to_nfd(text),
-        }
-    }
-
     /// Records an inline edit in the session's model of the document.
     ///
     /// The edit deletes `before` characters at the caret and inserts `text`,
@@ -1104,18 +1101,20 @@ impl Session {
         Outcome::idle(Status::SurroundingMismatch)
     }
 
-    /// True when the text at the caret still ends with what the engine wrote.
-    ///
-    /// The check is made against the session's model of the document, which
-    /// holds the host's last report updated with the session's own edits, so
-    /// it describes the text the session is about to replace.
+    /// The host code points to delete for an edit that replaces the last
+    /// `before` characters of `previous`, or `None` when the host's text does
+    /// not verify the edit.
     ///
     /// When the host does not report the surrounding text, nothing is checked:
     /// the session trusts the host and the engine only deletes what it wrote.
-    fn surrounding_ends_with(&self, previous: &str) -> bool {
+    fn host_deletion(&self, previous: &str, before: usize) -> Option<usize> {
+        if before == 0 {
+            return Some(0);
+        }
+        let form = self.engine.options().unicode;
         match &self.surrounding {
-            None => true,
-            Some(text) => text.ends_with(previous),
+            None => Some(before),
+            Some(host) => host_span(form, host, previous, before),
         }
     }
 
@@ -1142,6 +1141,49 @@ impl Session {
             vec![Effect::CommitPreedit { text }]
         }
     }
+}
+
+/// Rewrites text into the Unicode form the engine produces.
+///
+/// The safety check compares the host's text with the engine's output, so
+/// both must use the same form (`docs/planning/09-spec-charset.md` §2).
+fn to_form(form: UnicodeForm, text: &str) -> String {
+    match form {
+        UnicodeForm::Nfc => to_nfc(text),
+        UnicodeForm::Nfd => to_nfd(text),
+    }
+}
+
+/// The host code points to delete so that the text before the caret ends with
+/// `previous`, with its last `before` characters replaced.
+///
+/// The host's text is compared in the engine's form, but the host deletes its
+/// own code points, and a decomposed host has more of them than the composed
+/// text the engine wrote. The count is the smallest number of trailing code
+/// points whose removal leaves text that, followed by the replaced tail, is the
+/// host's text in the engine's form. `None` when the host text does not end
+/// with `previous` or no count matches.
+fn host_span(form: UnicodeForm, host: &str, previous: &str, before: usize) -> Option<usize> {
+    // Only the end of the host's text is compared, so the cost does not grow
+    // with the document. The window is far longer than any word and its marks.
+    let window_len = 2 * previous.chars().count() + 32;
+    let mut window: Vec<char> = host.chars().rev().take(window_len).collect();
+    window.reverse();
+    let text: String = window.iter().collect();
+    let whole = to_form(form, &text);
+    if !whole.ends_with(previous) {
+        return None;
+    }
+    if whole == text {
+        // Already in the engine's form, so its characters are the host's.
+        return Some(before);
+    }
+    let kept = previous.chars().count().checked_sub(before)?;
+    let tail: String = previous.chars().skip(kept).collect();
+    (0..=window.len()).find(|&count| {
+        let kept: String = window.iter().take(window.len() - count).collect();
+        to_form(form, &kept) + &tail == whole
+    })
 }
 
 #[cfg(test)]
@@ -1476,6 +1518,52 @@ mod tests {
         let outcome = session.key('f');
         assert!(outcome.consumed, "the decomposed text must be recognised");
         assert_eq!(outcome.status, Status::Ok);
+    }
+
+    #[test]
+    fn a_decomposed_host_is_edited_with_its_own_code_points() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: false,
+            surrounding_text: true,
+        });
+        session.event(SessionEvent::SurroundingText(Some("x".to_string())));
+        session.key('a');
+        session.key('s');
+        // The host reports the text decomposed: "a" then a combining acute.
+        session.event(SessionEvent::SurroundingText(Some(
+            "xa\u{0301}".to_string(),
+        )));
+        let outcome = session.key('f');
+        assert!(outcome.consumed);
+        // The host deletes code points, and the decomposed "á" is two of them.
+        let effects = outcome.effects.as_slice();
+        assert!(matches!(effects, [Effect::Replace { before: 2, .. }]), "{effects:?}");
+    }
+
+    #[test]
+    fn a_full_preedit_word_is_committed_before_the_rollover() {
+        let mut session = Session::new(Options {
+            max_token_chars: 2,
+            ..Options::default()
+        });
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.set_inline_edit(InlineEdit::Never);
+        session.key('a');
+        session.key('s');
+        let outcome = session.key('a');
+        assert!(!outcome.consumed, "the key goes through to the host");
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::CommitPreedit {
+                text: "á".to_string()
+            }]
+        );
     }
 
     #[test]

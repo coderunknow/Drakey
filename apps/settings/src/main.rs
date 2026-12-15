@@ -55,14 +55,18 @@ impl SettingsWindow {
 
     fn load(&mut self) {
         match std::fs::read_to_string(&self.path) {
-            Ok(text) => match Config::parse(&text) {
-                Ok(config) => {
-                    self.settings = Settings::from_config(&config);
-                    self.file_text = text;
-                    self.message = format!("Loaded {}.", self.path);
+            Ok(text) => {
+                // The text is kept even when it does not load, so that a save
+                // compares with the file as it is and never overwrites it.
+                match Config::parse(&text) {
+                    Ok(config) => {
+                        self.settings = Settings::from_config(&config);
+                        self.message = format!("Loaded {}.", self.path);
+                    }
+                    Err(error) => self.message = format!("Not loaded: {error}"),
                 }
-                Err(error) => self.message = format!("Not loaded: {error}"),
-            },
+                self.file_text = text;
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 self.settings = Settings::default();
                 self.file_text = String::new();
@@ -73,6 +77,20 @@ impl SettingsWindow {
     }
 
     fn save(&mut self) {
+        // A file changed since it was read holds someone else's edit: a save
+        // would replace it, so the window refuses until the file is reloaded.
+        let on_disk = match std::fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => {
+                self.message = format!("Not saved: cannot read {}: {error}", self.path);
+                return;
+            }
+        };
+        if on_disk != self.file_text {
+            self.message = "Not saved: the file changed on disk. Reload it first.".to_string();
+            return;
+        }
         let text = match apply(&self.file_text, &self.settings) {
             Ok(text) => text,
             Err(reason) => {
