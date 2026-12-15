@@ -193,7 +193,7 @@ fn type_lines(engine: &mut Engine, input: &str) -> Vec<String> {
 fn cmd_type(args: &[String]) -> ExitCode {
     let wants_json = args.iter().any(|arg| arg == "--json");
     let wants_stdin = args.iter().any(|arg| arg == "--stdin");
-    let mut method_file: Option<String> = None;
+    let mut method_file: Option<std::path::PathBuf> = None;
     let mut config_file: Option<String> = None;
     let mut profile: Option<String> = None;
     let mut filtered: Vec<String> = Vec::new();
@@ -201,11 +201,11 @@ fn cmd_type(args: &[String]) -> ExitCode {
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
         if let Some(value) = arg.strip_prefix("--method-file=") {
-            method_file = Some(value.to_string());
+            method_file = Some(std::path::PathBuf::from(value));
             index += 1;
         } else if arg == "--method-file" {
             if let Some(value) = args.get(index + 1) {
-                method_file = Some(value.clone());
+                method_file = Some(std::path::PathBuf::from(value));
             }
             index += 2;
         } else if let Some(value) = arg.strip_prefix("--config=") {
@@ -269,7 +269,7 @@ fn cmd_type(args: &[String]) -> ExitCode {
                             method_file = Some(resolve_against(path, named));
                         }
                         (None, Some(id)) => match method_file_for_id(path, &config, id) {
-                            Ok(found) => method_file = Some(found.display().to_string()),
+                            Ok(found) => method_file = Some(found),
                             Err(message) => {
                                 eprintln!("error: {path}: {message}");
                                 return ExitCode::FAILURE;
@@ -607,12 +607,14 @@ fn cmd_bench(args: &[String]) -> ExitCode {
 }
 
 /// Builds an engine from a method file, or from the built-in method.
-fn load_method(path: Option<&str>, options: Options) -> Result<Engine, String> {
+fn load_method(path: Option<&std::path::Path>, options: Options) -> Result<Engine, String> {
     let Some(path) = path else {
         return Ok(Engine::new(options));
     };
-    let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
-    let method = drakey_methods::load(&text).map_err(|err| format!("{path}: {err}"))?;
+    // The path is opened as given: a lossy string would name another file.
+    let shown = path.display();
+    let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {shown}: {err}"))?;
+    let method = drakey_methods::load(&text).map_err(|err| format!("{shown}: {err}"))?;
     Ok(Engine::from_spec(method.spec(), options))
 }
 
@@ -911,7 +913,7 @@ fn cmd_method(args: &[String]) -> ExitCode {
 /// removed, so the path that is printed is the path the user knows. A `..`
 /// that climbs above a relative start is kept, and a path that stays absolute
 /// keeps its root.
-fn resolve_against(config_path: &str, named: &str) -> String {
+fn resolve_against(config_path: &str, named: &str) -> std::path::PathBuf {
     use std::path::{Component, PathBuf};
     let path = std::path::Path::new(config_path);
     let base = match path.parent() {
@@ -939,7 +941,7 @@ fn resolve_against(config_path: &str, named: &str) -> String {
     for component in kept {
         resolved.push(component.as_os_str());
     }
-    resolved.to_string_lossy().into_owned()
+    resolved
 }
 
 /// Reads a configuration file.
@@ -1041,7 +1043,7 @@ fn cmd_config_show(args: &[String]) -> ExitCode {
         println!("method_id: {id}");
     }
     if let Some(method_file) = &config.method_file {
-        println!("method_file: {}", resolve_against(path, method_file));
+        println!("method_file: {}", resolve_against(path, method_file).display());
     }
     println!("tone_style: {}", config.tone_style.name());
     println!("inline_edit: {}", config.inline_edit.name());
@@ -1230,6 +1232,28 @@ mod tests {
         let (lines, failure) = check_method_text(CLEAN_METHOD, true);
         assert!(failure.is_none());
         assert!(!lines.iter().any(|line| line.starts_with("warning: ")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_method_file_with_a_non_utf8_name_loads_under_that_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = std::env::temp_dir().join(format!("drakey-nonutf8-{}", std::process::id()));
+        let methods = root.join("methods");
+        std::fs::create_dir_all(&methods).expect("directory");
+        let file = methods.join(std::ffi::OsStr::from_bytes(b"mine\xff.toml"));
+        std::fs::write(
+            &file,
+            "schema = 1\nid = \"mine\"\n\n[[rule]]\nkey = \"z\"\nkind = \"remove_all\"\n",
+        )
+        .expect("write");
+        let config =
+            drakey_config::Config::parse("schema = 1\nmethod = \"mine\"\n").expect("config");
+        let config_path = root.join("drakey.toml");
+        let found = method_file_for_id(config_path.to_str().expect("utf-8"), &config, "mine");
+        let loaded = found.and_then(|path| load_method(Some(path.as_path()), Options::default()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(loaded.is_ok(), "{:?}", loaded.err());
     }
 
     #[test]
