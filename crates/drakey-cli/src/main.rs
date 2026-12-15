@@ -704,7 +704,8 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
                 match method_files(&dir) {
                     Ok(found) => files.extend(found),
                     Err(_) => {
-                        println!("method files: the method directory {dir} cannot be read");
+                        let shown = dir.display();
+                        println!("method files: the method directory {shown} cannot be read");
                         problems += 1;
                     }
                 }
@@ -770,7 +771,9 @@ fn cmd_methods(args: &[String]) -> ExitCode {
     let mut files = Vec::new();
     for dir in &dirs {
         match method_files(dir) {
-            Ok(found) if found.is_empty() => eprintln!("note: {dir} holds no method files"),
+            Ok(found) if found.is_empty() => {
+                eprintln!("note: {} holds no method files", dir.display())
+            }
             Ok(found) => files.extend(found),
             Err(message) => {
                 eprintln!("error: {message}");
@@ -805,13 +808,16 @@ fn cmd_methods(args: &[String]) -> ExitCode {
 
 /// The directories of method files a configuration names: its `method_dir`, then
 /// the `methods` directory beside the file when that exists (spec 08 §3).
-fn config_method_dirs(config_path: &str, config: &drakey_config::Config) -> Vec<String> {
+fn config_method_dirs(
+    config_path: &str,
+    config: &drakey_config::Config,
+) -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
     if let Some(named) = config.method_dir.as_deref() {
         dirs.push(resolve_against(config_path, named));
     }
     let implicit = resolve_against(config_path, "methods");
-    if std::path::Path::new(&implicit).is_dir() && !dirs.contains(&implicit) {
+    if implicit.is_dir() && !dirs.contains(&implicit) {
         dirs.push(implicit);
     }
     dirs
@@ -846,8 +852,9 @@ fn method_file_for_id(
 ///
 /// The paths stay as the file system gave them: a name that is not UTF-8 is
 /// still read under its own name. `display()` is for messages only.
-fn method_files(dir: &str) -> Result<Vec<std::path::PathBuf>, String> {
-    let entries = std::fs::read_dir(dir).map_err(|err| format!("cannot read {dir}: {err}"))?;
+fn method_files(dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
+    let shown = dir.display();
+    let entries = std::fs::read_dir(dir).map_err(|err| format!("cannot read {shown}: {err}"))?;
     let paths: Vec<std::path::PathBuf> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
