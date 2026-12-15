@@ -1906,6 +1906,21 @@ mod tests {
     }
 
     #[test]
+    fn method_directory_enforces_the_total_entry_limit() {
+        let root = std::env::temp_dir().join(format!("drakey-many-entries-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("directory");
+        for index in 0..super::MAX_METHOD_DIR_ENTRIES {
+            std::fs::write(root.join(format!("entry-{index}.txt")), "").expect("create entry");
+        }
+        let at_limit = super::method_files(&root);
+        std::fs::write(root.join("one-too-many.txt"), "").expect("create extra entry");
+        let over_limit = super::method_files(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(at_limit.is_ok(), "4096 entries are accepted");
+        assert!(over_limit.unwrap_err().contains("entry limit"));
+    }
+
+    #[test]
     fn method_paths_keeps_the_toml_files_in_order() {
         let paths = ["b.toml", "notes.txt", "a.toml", "c.TOML", "no-extension"]
             .iter()

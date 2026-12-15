@@ -105,7 +105,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 291 | core 87, session 56, methods 49, configuration 34, FFI 21, CLI 44. Counted from the `#[test]` attributes in the source at this head; the latest CI runs the suite on Linux, Windows and macOS. |
+| Unit tests (`src/`) | 292 | core 87, session 56, methods 49, configuration 34, FFI 21, CLI 45. Counted from the `#[test]` attributes in the source at this head; the latest CI runs the suite on Linux, Windows and macOS. |
 | Settings app unit tests | 13 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety and long-filename regression coverage; built in its separate workspace and verified by its latest CI run. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
@@ -117,7 +117,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 21 | ABI version, typing over the ABI, the session over the ABI, the restore over the ABI, the session status, the application policy, the application rules, null-pointer safety |
-| CLI unit tests | 44 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch and file reads, method-directory limits, percentiles, option errors, settings paths and text-expansion file checks |
+| CLI unit tests | 45 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch and file reads, method-directory limits, percentiles, option errors, settings paths and text-expansion file checks |
 | Configuration tests | 34 unit + 21 integration | the shipped file, settings, rules, duplicate-name rejection, rules applied to a session, profiles, refused files, text-expansion schema/entries |
 | CLI integration (CI) | 30 invocations | `check` ×4 methods, `replay`, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe diagnostics, method/config/profile/macro checks, server E2E, `--version` |
 
