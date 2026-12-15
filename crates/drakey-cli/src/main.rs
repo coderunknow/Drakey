@@ -367,7 +367,6 @@ fn run_shell(
     out: &mut impl std::io::Write,
     prompt: &mut impl std::io::Write,
 ) -> std::io::Result<()> {
-    use std::io::Write as _;
     let mut line = String::new();
     loop {
         write!(prompt, "drakey> ")?;
