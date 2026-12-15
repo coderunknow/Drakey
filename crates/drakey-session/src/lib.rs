@@ -2149,6 +2149,34 @@ mod tests {
     }
 
     #[test]
+    fn each_commit_is_delivered_by_the_call_that_makes_it() {
+        // Two letters committed by two mode switches: every call returns at
+        // most one effect, so no commit waits for a later call that the host
+        // might never make.
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: true,
+            preedit: true,
+            surrounding_text: true,
+        });
+        let mut committed = Vec::new();
+        for (letter, inline) in [('v', InlineEdit::Never), ('i', InlineEdit::Never)] {
+            session.set_inline_edit(inline);
+            let typed = session.key(letter);
+            assert_eq!(typed.effects.len(), 1, "{:?}", typed.effects);
+            let switched = session.set_inline_edit(InlineEdit::Always);
+            assert!(switched.len() <= 1, "{switched:?}");
+            for effect in switched {
+                if let Effect::CommitPreedit { text } = effect {
+                    committed.push(text);
+                }
+            }
+            session.set_inline_edit(InlineEdit::Auto);
+        }
+        assert_eq!(committed, vec!["v".to_string(), "i".to_string()]);
+    }
+
+    #[test]
     fn a_session_created_disabled_stays_disabled_without_a_rule() {
         // The base setting is the session's, not a constant: a focus change
         // with no rule must not switch the engine on.
