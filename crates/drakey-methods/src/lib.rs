@@ -1205,10 +1205,12 @@ tone = "acute"
 
     #[test]
     fn an_id_that_spells_a_built_in_method_another_way_is_refused() {
-        let method = "schema = 1\nid = \"t_elex\"\n";
-        let error = load(method).expect_err("error");
+        let rule = "\n[[rule]]\nkey = \"s\"\nkind = \"tone\"\ntone = \"acute\"\n";
+        let refused = format!("schema = 1\nid = \"t_elex\"\n{rule}");
+        let error = load(&refused).expect_err("error");
         assert!(error.message.contains("built-in"), "{}", error.message);
-        assert!(load("schema = 1\nid = \"my-telex\"\n").is_ok());
+        let accepted = format!("schema = 1\nid = \"my-telex\"\n{rule}");
+        assert!(load(&accepted).is_ok());
     }
 
     #[test]
