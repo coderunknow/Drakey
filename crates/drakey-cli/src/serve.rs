@@ -238,7 +238,7 @@ fn valid_port(port: Option<&str>) -> bool {
             !port.is_empty()
                 && port.bytes().all(|byte| byte.is_ascii_digit())
                 && port.parse::<u16>().is_ok()
-        },
+        }
     }
 }
 
@@ -389,8 +389,7 @@ mod tests {
         assert_eq!(respond(&request(rebound), &allowed()).status, 403);
         let ipv6 = "GET / HTTP/1.1\r\nHost: [::1]:7878\r\n\r\n";
         assert_eq!(respond(&request(ipv6), &allowed()).status, 200);
-        let expanded_ipv6 =
-            "GET / HTTP/1.1\r\nHost: [0:0:0:0:0:0:0:1]:7878\r\n\r\n";
+        let expanded_ipv6 = "GET / HTTP/1.1\r\nHost: [0:0:0:0:0:0:0:1]:7878\r\n\r\n";
         assert_eq!(respond(&request(expanded_ipv6), &allowed()).status, 200);
         let no_host = "GET / HTTP/1.1\r\n\r\n";
         assert_eq!(respond(&request(no_host), &allowed()).status, 400);
