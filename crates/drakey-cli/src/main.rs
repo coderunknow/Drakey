@@ -719,7 +719,10 @@ fn cmd_bench(args: &[String]) -> ExitCode {
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
         if arg == "--max-p99-us" {
-            let Some(value) = args.get(index + 1).and_then(|value| value.parse::<f64>().ok()) else {
+            let Some(value) = args
+                .get(index + 1)
+                .and_then(|value| value.parse::<f64>().ok())
+            else {
                 eprintln!("error: --max-p99-us needs a finite non-negative number");
                 return ExitCode::FAILURE;
             };
@@ -741,7 +744,10 @@ fn cmd_bench(args: &[String]) -> ExitCode {
             limit = Some(value);
             index += 1;
         } else if arg == "--iters" {
-            let Some(value) = args.get(index + 1).and_then(|value| value.parse::<usize>().ok()) else {
+            let Some(value) = args
+                .get(index + 1)
+                .and_then(|value| value.parse::<usize>().ok())
+            else {
                 eprintln!("error: --iters needs an integer from 1 to {MAX_ITERS}");
                 return ExitCode::FAILURE;
             };

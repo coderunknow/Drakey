@@ -378,7 +378,10 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("directory");
         let path = dir.join(format!("{}.toml", "a".repeat(245)));
         write_atomically(&path, "schema = 1\n").expect("save long filename");
-        assert_eq!(std::fs::read_to_string(&path).expect("saved config"), "schema = 1\n");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("saved config"),
+            "schema = 1\n"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -397,7 +400,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
+            let mode = std::fs::metadata(&path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(mode, 0o600, "settings must be private to the user");
         }
         let _ = std::fs::remove_dir_all(&dir);
