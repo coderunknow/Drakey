@@ -267,6 +267,9 @@ impl<'a> Parser<'a> {
         let mut current: Vec<Segment> = Vec::new();
         // Every table or array element a header has opened, by full path.
         let mut headers: Vec<Vec<Segment>> = Vec::new();
+        // Tables that a dotted key created implicitly (`a.b = 1` creates `a`).
+        // TOML forbids a header from opening one of them later.
+        let mut dotted: Vec<Vec<Segment>> = Vec::new();
         let mut arrays: BTreeMap<Vec<Segment>, usize> = BTreeMap::new();
 
         loop {
@@ -292,6 +295,10 @@ impl<'a> Parser<'a> {
                 // element of that array: `[[a]]` followed by `[[a.b]]` means
                 // `b` inside the first element of `a`.
                 let path = expand_path(&path, &arrays);
+                if dotted.contains(&path) {
+                    let name = render(&path);
+                    return Err(self.error(format!("'{}' was defined by dotted keys", name)));
+                }
                 if is_array {
                     let count = arrays.entry(path.clone()).or_insert(0);
                     let index = *count;
@@ -339,6 +346,9 @@ impl<'a> Parser<'a> {
             }
             if conflicts(&entries, &headers, &full, true) {
                 return Err(self.error(conflict_message(&full)));
+            }
+            for depth in current.len() + 1..full.len() {
+                dotted.push(full[..depth].to_vec());
             }
             entries.push(Entry { path: full, value });
         }
@@ -1017,6 +1027,16 @@ mod tests {
         // A header cannot name a key that already holds a value.
         assert!(parse("[a]\nb = 1\n[a.b]\nc = 2\n").is_err());
         assert!(parse("when = true\n[when]\nh = 1\n").is_err());
+    }
+
+    #[test]
+    fn a_table_made_by_dotted_keys_cannot_be_reopened_by_a_header() {
+        assert!(parse("a.b = 1\n[a]\n").is_err());
+        assert!(parse("[x]\na.b.c = 1\n[x.a.b]\n").is_err());
+        // The header opens a different table under the same parent: valid.
+        assert!(parse("[x]\na.b = 1\n[x.c]\nd = 2\n").is_ok());
+        // A dotted key under a header table does not block the header's own parent.
+        assert!(parse("[a.b]\nc.d = 1\n[a]\n").is_ok());
     }
 
     #[test]
