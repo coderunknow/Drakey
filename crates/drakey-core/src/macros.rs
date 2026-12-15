@@ -121,8 +121,7 @@ mod tests {
 
     #[test]
     fn a_valid_table_looks_up_its_keys_exactly() {
-        let macros =
-            Macros::new(vec![entry("vn", "Việt Nam"), entry("hn", "Hà Nội")]).expect("ok");
+        let macros = Macros::new(vec![entry("vn", "Việt Nam"), entry("hn", "Hà Nội")]).expect("ok");
         assert_eq!(macros.len(), 2);
         assert_eq!(macros.lookup("vn"), Some("Việt Nam"));
         assert_eq!(macros.lookup("VN"), None, "matching is case-sensitive");
@@ -142,7 +141,9 @@ mod tests {
         for bad in ["", "v n", "v1", "vn-", "á", "a\\"] {
             assert_eq!(
                 Macros::new(vec![entry(bad, "x")]),
-                Err(MacroError::Key { key: bad.to_string() }),
+                Err(MacroError::Key {
+                    key: bad.to_string()
+                }),
                 "key {bad:?}"
             );
         }
@@ -157,7 +158,10 @@ mod tests {
 
     #[test]
     fn a_text_must_be_non_empty_bounded_and_printable() {
-        assert!(matches!(Macros::new(vec![entry("vn", "")]), Err(MacroError::Text { .. })));
+        assert!(matches!(
+            Macros::new(vec![entry("vn", "")]),
+            Err(MacroError::Text { .. })
+        ));
         assert!(matches!(
             Macros::new(vec![entry("vn", "a\nb")]),
             Err(MacroError::Text { .. })
@@ -169,14 +173,19 @@ mod tests {
         let at_limit = "x".repeat(MAX_TEXT_LEN);
         assert!(Macros::new(vec![entry("vn", &at_limit)]).is_ok());
         let over = "x".repeat(MAX_TEXT_LEN + 1);
-        assert!(matches!(Macros::new(vec![entry("vn", &over)]), Err(MacroError::Text { .. })));
+        assert!(matches!(
+            Macros::new(vec![entry("vn", &over)]),
+            Err(MacroError::Text { .. })
+        ));
     }
 
     #[test]
     fn a_repeated_key_is_refused_with_its_name() {
         assert_eq!(
             Macros::new(vec![entry("vn", "a"), entry("vn", "b")]),
-            Err(MacroError::Duplicate { key: "vn".to_string() })
+            Err(MacroError::Duplicate {
+                key: "vn".to_string()
+            })
         );
     }
 }

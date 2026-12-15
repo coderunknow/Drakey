@@ -1326,8 +1326,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("drakey-macros-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("directory");
         let file = root.join("macros.toml");
-        std::fs::write(&file, "schema = 1\n[[macro]]\nkey = \"vn\"\ntext = \"Việt Nam\"\n")
-            .expect("write");
+        std::fs::write(
+            &file,
+            "schema = 1\n[[macro]]\nkey = \"vn\"\ntext = \"Việt Nam\"\n",
+        )
+        .expect("write");
         let path = file.to_str().expect("utf-8").to_string();
         let loaded = super::load_macros(&path);
         let _ = std::fs::remove_dir_all(&root);
