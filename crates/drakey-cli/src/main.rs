@@ -1848,7 +1848,7 @@ mod tests {
         let accepted = super::read_bounded(&exact);
         let _ = std::fs::remove_dir_all(&root);
         let message = refused.expect_err("larger than the bound");
-        assert!(message.contains("larger than"), "{message}");
+        assert!(message.contains("exceeds"), "{message}");
         assert!(accepted.is_ok(), "a file of exactly the bound is read");
     }
 
