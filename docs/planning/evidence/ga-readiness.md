@@ -1,4 +1,4 @@
-# GA readiness (production-ready 1.0), assessed at head `6a24b8a`
+# GA readiness (production-ready 1.0), assessed at head `229464d`
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
@@ -29,7 +29,7 @@ claim about a platform that has no adapter yet.
 | P15 | Settings and candidates usable by keyboard and screen reader | **Blocked** | There is no settings application or candidate UI (T-208 is not built). |
 | P16 | SBOM and notices shipped with every artefact | **Partly** | `THIRD-PARTY-NOTICES.md` exists and states that nothing is bundled. No artefact exists, so no SBOM is generated. |
 | P17 | Reproducible build verified for unsigned artefacts | **Blocked** | No artefacts. |
-| P18 | Documentation complete, Vietnamese and English | **Not met** | Planning and developer documentation exist in English. No user guide, in either language. |
+| P18 | Documentation complete, Vietnamese and English | **Partly** | [`docs/user-guide.md`](../../user-guide.md) now has English and Vietnamese guidance for the current CLI/settings preview. It is explicitly a pre-alpha guide; there are no native input-method installation, platform troubleshooting, or complete 1.0 user docs yet. |
 | P19 | Support process: issue templates, triage labels, response expectations | **Partly** | Issue templates (bug, feature, configuration) and `CONTRIBUTING.md`, `GOVERNANCE.md`, `SECURITY.md` exist. The triage labels and response expectations are not yet set on the repository. |
 | P20 | ≥ 30 % of beta users still active after two weeks | **Blocked** | No beta. |
 
@@ -52,26 +52,26 @@ claim about a platform that has no adapter yet.
 ## Human and owner items
 
 - M26 and the human merge of this pull request are human acts.
-- D1–D7 and the open review threads that need an owner decision are not decided here.
+- D1–D7 remain open owner decisions (`21-open-decisions.md`). No unresolved PR review thread remained at assessed head `229464d`; CodeRabbit's automated check was skipped under the repository's manual-trigger policy.
 - Branch protection on `main` cannot be read with the available token (HTTP 403), so it is not verified.
 
-## Open review findings (blockers for merge)
+## Review findings
 
-- `PRRT_kwDOWRkWxc7DthAn`: fixed. The deletion count is in the host's code points (tests in the session crate).
-- `PRRT_kwDOWRkWxc7Dteh3`: outdated. The preedit rollover commits the closed word; a regression test pins it.
-- `PRRT_kwDOWRkWxc7EOkl3`: fixed. An escaped literal follows the token limit (engine, session, simulator).
-  The contract choice is the owner's to confirm.
-- `PRRT_kwDOWRkWxc7EOkly`: fixed by owner decision (2026-12-15): only canonical built-in ids are built-in;
-  `t_elex` is an ordinary method id.
+All PR review threads were resolved at assessed head `229464d`. Recently verified fixes include linear duplicate-key detection in JSON replay, bounded method-ID reads, atomic settings temp-name collision avoidance, strict playground Host/header parsing, and bounded CI diagnostics for test and cross-target failures. These review resolutions are not GA evidence; the current CodeRabbit check is skipped because a maintainer must manually trigger it.
 
-`PRRT_kwDOWRkWxc7D0931` (queued commits in the C ABI) is answered and resolved: the current session returns
-at most one effect per call, and a test pins the exact sequence.
-
-## What this round did
+## Work recorded in this assessment
 
 - Engine: the macro lookup costs nothing when no table is loaded (`expansion()` returns before copying keys).
 - Files: the configuration, method and text-expansion files are read with a 1 MiB bound, checked before parsing.
 - Parser: a deterministic corpus of hostile and generated inputs, including 4,096 levels of nesting, is refused
   without a panic or an overflow.
+- Settings: the atomic-save allocator avoids choosing the destination as its own temporary name; regression
+  coverage checks the destination remains absent until the complete temporary is ready.
+- Playground: duplicate Origin headers, invalid header-name characters and non-decimal Content-Length values
+  are rejected, in addition to strict Host-authority checks.
+- CI: same-repository PR summaries can carry bounded cross-target compiler details; fork builds retain downloadable
+  artifacts, and the cookbook documents both paths.
+- Documentation: an English/Vietnamese pre-alpha user guide now covers the current preview, with its gaps stated.
 
-These improve robustness. They do not change any criterion above from blocked or not met to met.
+These improve robustness and documentation. They do not make Drakey GA; P18 is only partly met, and the native
+platform, installer, matrix, security-review, release, and human-evidence gates remain outstanding.
