@@ -4,7 +4,8 @@
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
 platform coverage of §2.1, and the phase gates of §4. Most of them need things that this repository does not
 contain and that cannot be produced in a CI sandbox: the native platform adapters (TSF, IMK, IBus, Fcitx 5),
-a settings application, signed installers, a 25-application matrix on each platform, and 24-hour soaks.
+signed installers, a 25-application matrix on each platform, and 24-hour soaks. The separate settings
+application exists, but its keyboard and screen-reader usability and candidate UI are not yet evidenced.
 
 This file records, for each criterion, what is met, what is only partly met, and what blocks the rest. A
 criterion is marked **met** only with a test or a file in this repository that shows it. Nothing here is a
@@ -12,7 +13,7 @@ claim about a platform that has no adapter yet.
 
 | # | Criterion (target) | Status | Evidence or blocker |
 |---|---|---|---|
-| P1 | Word-level correctness, 500-word corpus, ≥ 99.7 % | **Not met** | The method corpora exist (1,711 transcript rows across four methods, `crates/drakey-core/tests/data/`). The 500-word corpus does not exist in the repository, so the run cannot be made. |
+| P1 | Word-level correctness, 500-word corpus, ≥ 99.7 % | **Not met** | The method corpora exist (1,685 non-comment transcript rows across four methods, `crates/drakey-core/tests/data/`). The 500-word corpus does not exist in the repository, so the run cannot be made. |
 | P2 | English false positives ≤ 0.1 % | **Not met** | Not measured. Telex and Simple Telex fail the English passthrough target M4 (documented non-goal, `22-implementation-status.md` §5). |
 | P3 | App matrix, ≥ 25 apps per platform, 0 lost or duplicated keys | **Blocked** | Needs platform adapters and the applications on each OS. None exists yet. |
 | P4 | Added latency p99 ≤ 4 ms | **Partly** | The core is measured: `drakey bench` p99 ≈ 0.12–0.2 µs per key on CI (see `evidence/phase-2/bench-baseline.md`). Latency added inside a host application is not measured: no adapter. |
@@ -26,7 +27,7 @@ claim about a platform that has no adapter yet.
 | P12 | Logs text-free, verified by scan | **Partly** | A textual scan (`no_text_in_logs.rs`) runs in CI for the library crates. The CLI is excluded by design: it prints the typed text as its output. The scan is textual, not semantic. |
 | P13 | No network calls except an explicit update check | **Met for the library, not for shipped binaries** | The library crates have no network or process code and no external dependencies (a CI test checks both). No update check exists, so none is made. |
 | P14 | Security review of the FFI and the update path, issues closed | **Not met** | No independent review has been done. `SECURITY.md` describes the process. There is no update path. |
-| P15 | Settings and candidates usable by keyboard and screen reader | **Blocked** | There is no settings application or candidate UI (T-208 is not built). |
+| P15 | Settings and candidates usable by keyboard and screen reader | **Partly** | A separate settings app exists in `apps/settings`; keyboard and screen-reader usability are not evidenced, and the candidate UI (T-208) is not built. |
 | P16 | SBOM and notices shipped with every artefact | **Partly** | `THIRD-PARTY-NOTICES.md` exists and states that nothing is bundled. No artefact exists, so no SBOM is generated. |
 | P17 | Reproducible build verified for unsigned artefacts | **Blocked** | No artefacts. |
 | P18 | Documentation complete, Vietnamese and English | **Partly** | [`docs/user-guide.md`](../../user-guide.md) now has English and Vietnamese guidance for the current CLI/settings preview. It is explicitly a pre-alpha guide; there are no native input-method installation, platform troubleshooting, or complete 1.0 user docs yet. |

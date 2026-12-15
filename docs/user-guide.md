@@ -50,7 +50,7 @@ cargo run -p drakey-cli -- type --config data/config/drakey.toml vieejt
 cargo run -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
 ```
 
-Command-line options override configuration and profile settings. To select a standalone method file, use `--method-file PATH`; paths named by a configuration are resolved relative to that configuration file. `drakey methods --config PATH` checks and lists discovered method files. See `data/config/drakey.toml` and `data/methods/` for examples.
+Command-line options override configuration and profile settings. A profile's `method` may name a built-in method or a custom method ID, for example `method = "ascii-check"`; the ID must resolve to exactly one file in `method_dir` or the `methods/` directory beside the configuration. Duplicate IDs are refused instead of picking a file by sort order. Use `method_file = "methods/custom.toml"` when selecting a specific file is clearer. To select a standalone method file, use `--method-file PATH`; paths named by a configuration are resolved relative to that configuration file. `drakey methods --config PATH` checks and lists discovered method files. See `data/config/drakey.toml` and `data/methods/` for examples.
 
 ### 5. Validate words and process input
 
@@ -150,7 +150,7 @@ cargo run -p drakey-cli -- type --config data/config/drakey.toml vieejt
 cargo run -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
 ```
 
-Tùy chọn trên dòng lệnh được ưu tiên hơn cấu hình và hồ sơ. Dùng `--method-file PATH` để chọn tệp phương thức riêng; đường dẫn trong cấu hình được tính tương đối với thư mục chứa tệp cấu hình. `drakey methods --config PATH` liệt kê và kiểm tra các tệp phương thức được tìm thấy. Xem `data/config/drakey.toml` và `data/methods/` để tham khảo.
+Tùy chọn trên dòng lệnh được ưu tiên hơn cấu hình và hồ sơ. Trường `method` trong hồ sơ có thể là phương thức dựng sẵn hoặc ID phương thức tùy chỉnh, ví dụ `method = "ascii-check"`; ID phải khớp chính xác một tệp trong `method_dir` hoặc thư mục `methods/` cạnh tệp cấu hình. Nếu nhiều tệp trùng ID, lệnh từ chối thay vì tự chọn theo thứ tự tên. Có thể dùng `method_file = "methods/custom.toml"` để chỉ rõ một tệp. Dùng `--method-file PATH` để chọn tệp phương thức riêng; đường dẫn trong cấu hình được tính tương đối với thư mục chứa tệp cấu hình. `drakey methods --config PATH` liệt kê và kiểm tra các tệp phương thức được tìm thấy. Xem `data/config/drakey.toml` và `data/methods/` để tham khảo.
 
 ### 5. Kiểm tra từ và xử lý dữ liệu đầu vào
 

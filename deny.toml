@@ -1,6 +1,6 @@
 # Supply-chain policy (docs/planning/06-rust-stack-and-licenses.md §4).
-# The workspace has no external dependencies yet; this file is the gate that
-# applies the moment the first one lands.
+# The portable root workspace has no registry dependencies. The separate
+# settings workspace uses this same policy through its dedicated CI workflow.
 [graph]
 targets = []
 

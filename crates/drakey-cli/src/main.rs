@@ -875,18 +875,22 @@ fn load_method(path: Option<&std::path::Path>, options: Options) -> Result<Engin
 /// Returns the lines to print on standard output and the reason the file
 /// fails, if it does. A warning is reported but only fails the file under
 /// `strict`.
-fn check_method_text(text: &str, strict: bool) -> (Vec<String>, Option<String>) {
+fn check_method_text(
+    text: &str,
+    strict: bool,
+) -> (Vec<String>, Option<String>, Option<String>) {
     match drakey_methods::load(text) {
         Ok(method) => {
             let rules = method.spec.rules.len();
+            let id = method.id.clone();
             let mut lines = vec![format!("ok: {} ({rules} rules)", method.id)];
             lines.extend(method.warnings.iter().map(|w| format!("warning: {w}")));
             let count = method.warnings.len();
             let failure =
                 (strict && count > 0).then(|| format!("{count} warning(s) under --strict"));
-            (lines, failure)
+            (lines, failure, Some(id))
         }
-        Err(error) => (Vec::new(), Some(error.to_string())),
+        Err(error) => (Vec::new(), Some(error.to_string()), None),
     }
 }
 
@@ -980,6 +984,11 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
             if let Some(named) = config.method_file.as_deref() {
                 selected.push(resolve_against(&path, named));
             }
+            let profile_ids: Vec<&str> = config
+                .profiles
+                .iter()
+                .filter_map(|profile| profile.method_id.as_deref())
+                .collect();
             for profile in &config.profiles {
                 if let Some(named) = profile.method_file.as_deref() {
                     selected.push(resolve_against(&path, named));
@@ -999,6 +1008,11 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
                 failed += 1;
             }
             if let Some(id) = config.method_id.as_deref() {
+                if method_file_for_id(&path, &config, id).is_err() {
+                    failed += 1;
+                }
+            }
+            for id in profile_ids {
                 if method_file_for_id(&path, &config, id).is_err() {
                     failed += 1;
                 }
@@ -1066,6 +1080,9 @@ fn cmd_methods(args: &[String]) -> ExitCode {
             }
         }
     }
+    files.sort();
+    files.dedup();
+    let mut ids = std::collections::BTreeMap::new();
     for file in &files {
         let text = match read_bounded(file) {
             Ok(text) => text,
@@ -1075,13 +1092,25 @@ fn cmd_methods(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let (lines, failure) = check_method_text(&text, false);
+        let (lines, failure, id) = check_method_text(&text, false);
         for line in lines {
             println!("{}: {line}", file.display());
         }
         if let Some(reason) = failure {
             eprintln!("{}: {reason}", file.display());
             failures += 1;
+        }
+        if let Some(id) = id {
+            if let Some(previous) = ids.get(&id) {
+                eprintln!(
+                    "{}: duplicate method id {id:?}; also defined by {}",
+                    file.display(),
+                    previous.display()
+                );
+                failures += 1;
+            } else {
+                ids.insert(id, file.clone());
+            }
         }
     }
     if failures == 0 {
@@ -1118,6 +1147,7 @@ fn method_file_for_id(
     config: &drakey_config::Config,
     id: &str,
 ) -> Result<std::path::PathBuf, String> {
+    let mut found = None;
     for dir in config_method_dirs(config_path, config) {
         for file in method_files(&dir)? {
             let Ok(text) = read_bounded(&file) else {
@@ -1125,12 +1155,55 @@ fn method_file_for_id(
             };
             if let Ok(method) = drakey_methods::load(&text) {
                 if method.id == id {
-                    return Ok(file);
+                    if found.is_some() {
+                        return Err(format!(
+                            "multiple method files define the method {id:?}; select one with 'method_file'"
+                        ));
+                    }
+                    found = Some(file);
                 }
             }
         }
     }
-    Err(format!("no method file defines the method {id:?}"))
+    found.ok_or_else(|| format!("no method file defines the method {id:?}"))
+}
+
+/// Validates every method source selected by a configuration or one of its profiles.
+fn validate_config_methods(
+    config_path: &str,
+    config: &drakey_config::Config,
+) -> Result<(), String> {
+    if config.method_file.is_some() && config.method_id.is_some() {
+        return Err("use a method id or a method_file, not both".to_string());
+    }
+    let mut explicit_files = Vec::new();
+    let mut method_ids = std::collections::BTreeSet::new();
+    if let Some(named) = config.method_file.as_deref() {
+        explicit_files.push(resolve_against(config_path, named));
+    }
+    if let Some(id) = config.method_id.as_deref() {
+        method_ids.insert(id.clone());
+    }
+    for profile in &config.profiles {
+        if let Some(named) = profile.method_file.as_deref() {
+            explicit_files.push(resolve_against(config_path, named));
+        }
+        if let Some(id) = profile.method_id.as_deref() {
+            method_ids.insert(id.clone());
+        }
+    }
+    explicit_files.sort();
+    explicit_files.dedup();
+    for file in explicit_files {
+        let text = read_bounded(&file)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        drakey_methods::load(&text)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+    }
+    for id in method_ids {
+        method_file_for_id(config_path, config, &id)?;
+    }
+    Ok(())
 }
 
 /// The method files of a directory, in name order.
@@ -1199,7 +1272,7 @@ fn cmd_method(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let (lines, failure) = check_method_text(&text, strict);
+        let (lines, failure, _) = check_method_text(&text, strict);
         for line in lines {
             println!("{path}: {line}");
         }
@@ -1355,13 +1428,17 @@ fn cmd_config_check(args: &[String]) -> ExitCode {
     let mut failures = 0usize;
     for path in args {
         match load_config(path) {
-            Ok(config) => {
-                println!(
+            Ok(config) => match validate_config_methods(path, &config) {
+                Ok(()) => println!(
                     "{path}: ok: schema {}, {} application rules",
                     config.schema,
                     config.rules.len()
-                );
-            }
+                ),
+                Err(message) => {
+                    eprintln!("error: {path}: {message}");
+                    failures += 1;
+                }
+            },
             Err(message) => {
                 eprintln!("{message}");
                 failures += 1;
@@ -1772,21 +1849,22 @@ mod tests {
 
     #[test]
     fn a_warning_is_reported_but_not_fatal_without_strict() {
-        let (lines, failure) = check_method_text(METHOD_WITH_A_WARNING, false);
+        let (lines, failure, id) = check_method_text(METHOD_WITH_A_WARNING, false);
         assert!(failure.is_none());
+        assert_eq!(id.as_deref(), Some("demo"));
         assert!(lines.iter().any(|line| line.starts_with("warning: ")));
     }
 
     #[test]
     fn a_warning_is_fatal_under_strict() {
-        let (lines, failure) = check_method_text(METHOD_WITH_A_WARNING, true);
+        let (lines, failure, _) = check_method_text(METHOD_WITH_A_WARNING, true);
         assert!(failure.is_some());
         assert!(lines.iter().any(|line| line.starts_with("warning: ")));
     }
 
     #[test]
     fn a_clean_method_passes_under_strict() {
-        let (lines, failure) = check_method_text(CLEAN_METHOD, true);
+        let (lines, failure, _) = check_method_text(CLEAN_METHOD, true);
         assert!(failure.is_none());
         assert!(!lines.iter().any(|line| line.starts_with("warning: ")));
     }
@@ -1875,6 +1953,67 @@ mod tests {
         let found = method_file_for_id(config_path.to_str().expect("utf-8"), &config, "mine");
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(found.expect("found"), file);
+    }
+
+    #[test]
+    fn duplicate_method_ids_are_rejected_instead_of_choosing_a_file() {
+        let root = std::env::temp_dir().join(format!("drakey-duplicate-id-{}", std::process::id()));
+        let methods = root.join("methods");
+        std::fs::create_dir_all(&methods).expect("directory");
+        let method = "schema = 1\nid = \"same\"\n\n[[rule]]\nkey = \"z\"\nkind = \"insert\"\ntext = \"q\"\n";
+        std::fs::write(methods.join("one.toml"), method).expect("first method");
+        std::fs::write(methods.join("two.toml"), method).expect("second method");
+        let config = drakey_config::Config::parse(
+            "schema = 1\nmethod = \"same\"\nmethod_dir = \"methods\"\n",
+        )
+        .expect("config");
+        let config_path = root.join("drakey.toml");
+        let result = method_file_for_id(config_path.to_str().expect("utf-8"), &config, "same");
+        let _ = std::fs::remove_dir_all(&root);
+        let error = result.expect_err("ambiguous method IDs must be refused");
+        assert!(error.contains("multiple method files"), "{error}");
+    }
+
+    #[test]
+    fn config_method_validation_checks_ids_once_and_rejects_ambiguity() {
+        let root = std::env::temp_dir().join(format!(
+            "drakey-config-method-validation-{}",
+            std::process::id()
+        ));
+        let methods = root.join("methods");
+        std::fs::create_dir_all(&methods).expect("directory");
+        let method = "schema = 1\nid = \"same\"\n\n[[rule]]\nkey = \"z\"\nkind = \"insert\"\ntext = \"q\"\n";
+        std::fs::write(methods.join("one.toml"), method).expect("method");
+        let config = drakey_config::Config::parse(
+            "schema = 1\nmethod = \"same\"\nmethod_dir = \"methods\"\n\n[[profile]]\nname = \"again\"\nmethod = \"same\"\n",
+        )
+        .expect("config");
+        let config_path = root.join("drakey.toml");
+        let path = config_path.to_str().expect("utf-8");
+        let valid = validate_config_methods(path, &config);
+        std::fs::write(methods.join("two.toml"), method).expect("duplicate method");
+        let ambiguous = validate_config_methods(path, &config);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(valid.is_ok(), "{valid:?}");
+        let error = ambiguous.expect_err("duplicate IDs must be rejected");
+        assert!(error.contains("multiple method files"), "{error}");
+    }
+
+    #[test]
+    fn config_method_validation_checks_profile_method_files() {
+        let root = std::env::temp_dir().join(format!(
+            "drakey-config-profile-method-file-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("directory");
+        let config = drakey_config::Config::parse(
+            "schema = 1\n\n[[profile]]\nname = \"custom\"\nmethod_file = \"missing.toml\"\n",
+        )
+        .expect("config");
+        let config_path = root.join("drakey.toml");
+        let result = validate_config_methods(config_path.to_str().expect("utf-8"), &config);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(result.expect_err("missing profile file").contains("missing.toml"));
     }
 
     #[test]

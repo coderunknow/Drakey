@@ -16,16 +16,15 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
 | `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
 | `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate [--stdin] [--json] / method check / config check\|show / apps / methods / diagnose` + strict bounded JSON reader | Implemented, exercised by CI |
-| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. Settings reads are capped at 1 MiB. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; compiled, linted and unit-tested by the `settings` CI job. Not run in a window here; not checked by cargo-deny yet |
+| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. Settings reads are capped at 1 MiB. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; the CI workflow is configured to format, lint, test and build on Ubuntu, Windows and macOS, and run cargo-deny for the app graph on Ubuntu. Native window display is not tested; no native IME is integrated |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
 | `data/config/drakey.toml` | The configuration file, schema 1 | Implemented, checked by CI |
 | `docs/user-guide.md` | English and Vietnamese guide to the current CLI, settings preview, limits, privacy, and pre-alpha limitations | Draft for current preview; not a complete 1.0 user guide |
-| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and an MSRV gate on Ubuntu/Windows/macOS; bounded diagnostics uploaded for test-matrix and cross-target compile failures | Implemented |
+| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and MSRV gate; Ubuntu, Windows x64, Windows ARM64 and macOS matrix; bounded diagnostics for test and cross-target failures; third-party actions pinned to verified commit SHAs | Implemented; Windows ARM64 is now blocking, settings matrix and action upgrades await CI verification |
 
-Dependency count: **zero** external crates. The core is `std`-only and `#![forbid(unsafe_code)]`; the FFI
-crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` comment.
+The portable root workspace has **zero** registry dependencies; the core is `std`-only and `#![forbid(unsafe_code)]`. The separate settings workspace depends on `eframe` 0.38 and its transitive GUI stack; the settings workflow now checks that dependency graph against `deny.toml`. No release artifacts or complete generated third-party notice inventory exist yet. The FFI crate is the only current root crate allowed `unsafe`, and every block carries a `SAFETY` comment.
 
 ### Engine surface
 
@@ -90,8 +89,10 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 - **Privacy-safe diagnostics:** `drakey diagnose --config F` now validates bounded method files referenced
   by the main config and its profiles, resolves method ids, and checks discovered method directories.
   The report omits configured directories and paths; it can be shared without disclosing the user's home.
-- **Configuration ambiguity checks:** duplicate profile names and duplicate application rules are rejected
-  case-insensitively rather than silently selecting the first matching entry.
+- **Configuration and method-source checks:** duplicate profile names and duplicate application rules are
+  rejected case-insensitively. `config check` validates explicit method paths and resolves method IDs in the
+  base configuration and profiles. Duplicate valid method IDs fail closed instead of selecting by filename
+  order; a profile can choose a custom ID or explicit method path and replaces the base method source.
 - **Safer settings writes:** settings are saved through a unique `create_new` temporary file, synced before
   replacement, and are mode `0600` on Unix. Collision retries support concurrent writers; short temporary
   names support long config filenames. The allocator skips a temporary candidate that matches the chosen
@@ -113,7 +114,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 298 | core 87, session 56, methods 51, configuration 34, FFI 21, CLI 49. Counted from the `#[test]` attributes in the source at this head; CI runs the suite on Linux, Windows and macOS. |
+| Unit tests (`src/`) | 302 | core 87, session 56, methods 51, configuration 35, FFI 21, CLI 52. Counted from the `#[test]` attributes in the source at this head; CI runs the suite on Linux, Windows and macOS. |
 | Settings app unit tests | 14 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety, long-filename and temporary/destination-collision regression coverage; built in its separate workspace and verified by its latest CI run. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
@@ -125,9 +126,9 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 21 | ABI version, typing over the ABI, the session over the ABI, the restore over the ABI, the session status, the application policy, the application rules, null-pointer safety |
-| CLI unit tests | 46 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch and file reads, method-directory limits, strict playground Host authority parsing, percentiles, option errors, settings paths and text-expansion file checks |
-| Configuration tests | 34 unit + 21 integration | the shipped file, settings, rules, duplicate-name rejection, rules applied to a session, profiles, refused files, text-expansion schema/entries |
-| CLI integration (CI) | 30 invocations | `check` ×4 methods, `replay`, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe diagnostics, method/config/profile/macro checks, server E2E, `--version` |
+| CLI unit tests | 52 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch and file reads, method-directory limits and duplicate-ID refusal, config method-source resolution, strict playground HTTP parsing, percentiles, option errors, settings paths and text-expansion file checks |
+| Configuration tests | 35 unit + 21 integration | the shipped file, settings, rules, duplicate-name rejection, rules applied to a session, profiles, refused files, text-expansion schema/entries |
+| CLI integration (CI) | 30 named checks + 11 config/method-source E2E commands | Named checks cover `check` ×4 methods, `replay`, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe diagnostics, method/config/profile and macros, server E2E, and `--version`; dedicated commands cover custom method IDs, missing references, and duplicate-ID refusal. |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
@@ -144,7 +145,7 @@ is no platform adapter yet.
 | Fcitx 5 / IBus engines (T-113/T-114) | Not started | Same |
 | `drakey-session` (capabilities, secure fields) | Done: the crate exists, the policy is implemented and the C ABI exposes it | The per-app *method* selection and the profile system still need `drakey-config` |
 | Method files as TOML data (T-104, T-104b) | Done for the shipped methods: `drakey-methods` reads a file, checks it and builds a `MethodSpec`; `data/methods/*.toml` describes the four built-ins | The schema covers the rule kinds the engine has and the whole condition set of [08 §3.2](08-spec-methods.md) (`when`, with `all`/`any`/`not` to depth 4); a condition the engine cannot express is a load error |
-| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds the engine settings, the per-application rules (name, enabled, method override, preedit) and the named profiles; a method id in `method` names a file in `method_dir` or the implicit `<config_dir>/methods/` (T-109b) | No migration chain yet (only schema 1 exists); a profile names a built-in method or a method file, not an id |
+| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds engine settings, per-application rules, and named profiles; top-level and profile method IDs resolve under `method_dir` or the implicit `<config_dir>/methods/` (T-109b) | No migration chain yet (only schema 1 exists); per-app method overrides remain built-in-only |
 | Dictionary / learning / suggestions | Not started | Post-1.0 (ADR-0008) |
 | Plugins (WASM) | Not started | Post-1.0 (ADR-0010) |
 | Installers, signing, updates | Not started | Phase 2+ |

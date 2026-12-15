@@ -90,9 +90,7 @@ drakey/
 determinism obvious), but this is not a hard requirement; `alloc` is allowed with a fixed-capacity
 fast path for the token buffer.
 
-**Implementation status (2026-12-13):** only `drakey-core`, `drakey-cli` and `drakey-ffi` exist; the
-other crates in the tree are targets, not placeholders. Details, test counts and deviations are in
-[22-implementation-status.md](22-implementation-status.md).
+**Implementation status:** the portable workspace now also includes configuration, method loading and session crates, plus the separate settings application. No platform adapter exists. The current crate inventory, test counts and deviations are maintained in [22-implementation-status.md](22-implementation-status.md).
 
 **Language budget:** Rust everywhere except (a) the fcitx5 facade (~300–600 lines C++), (b) the macOS
 app shell (Swift/ObjC, IMK is Objective-C), (c) packaging scripts. No C++/Swift business logic.

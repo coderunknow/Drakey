@@ -1,6 +1,6 @@
 //! A dependency-free reader for the subset of TOML that method files use.
 //!
-//! The workspace has no external crates (see
+//! The portable root workspace has no registry crates (see
 //! `docs/planning/06-rust-stack-and-licenses.md` §4), so method files are
 //! read by a small parser that covers exactly what the schema needs:
 //!

@@ -73,13 +73,16 @@ impl std::error::Error for Error {}
 pub struct Profile {
     /// The name of the profile; it is matched case-insensitively.
     pub name: String,
-    /// The input method, if the profile changes it.
+    /// The input method, if the profile changes it. A custom method id uses
+    /// `Method::Telex` as the fallback while its method file is resolved.
     pub method: Option<Method>,
+    /// The id of a custom method, if the profile's `method` names one.
+    pub method_id: Option<String>,
     /// The method file, if the profile changes it.
     ///
-    /// A profile that names a method file replaces the method file of the
-    /// file; a profile that names a built-in method replaces the method file
-    /// too. Only one method is active at a time.
+    /// A profile that names a method file replaces the method source in the
+    /// base configuration; a profile that names a built-in or custom method
+    /// also clears the base method file. Only one source is active at a time.
     pub method_file: Option<String>,
     /// The tone style, if the profile changes it.
     pub tone_style: Option<ToneStyle>,
@@ -128,11 +131,12 @@ pub struct Config {
     /// Only the top level may set it: a profile names one method file, not a
     /// directory of them.
     pub method_dir: Option<String>,
-    /// The id of a method file, when the top-level `method` names no built-in method.
+    /// The id of a method file, when the top-level or selected profile's `method`
+    /// names no built-in method.
     ///
     /// The `type` command uses the file that defines the id, found in `method_dir`
     /// or in the `methods` directory beside the configuration file. `method` keeps
-    /// the built-in default in that case. Profiles cannot name an id.
+    /// the built-in fallback in that case.
     pub method_id: Option<String>,
     /// The rules that depend on the application in focus.
     pub rules: Vec<AppRule>,
@@ -293,7 +297,9 @@ impl Config {
 
     /// The settings of the file with a profile applied.
     ///
-    /// The profile changes the settings it names and leaves the others alone.
+    /// The profile changes the settings it names and leaves the others alone. A
+    /// custom method id replaces both the base method file and base method id; it
+    /// must resolve under the same method directory rules as the base method.
     /// Its rules are added to the rules of the file and win for the same
     /// application. An unknown profile is an error: a profile that is asked
     /// for by name and does not exist must not be ignored.
@@ -304,10 +310,10 @@ impl Config {
         let mut config = self.clone();
         if let Some(method) = profile.method {
             config.method = method;
-            // A built-in method replaces the method file, and the id of one,
-            // of the file: only one method is active at a time.
+            // A profile method replaces the base method source. For a custom
+            // id, the loader fallback is Telex until the file is resolved.
             config.method_file = None;
-            config.method_id = None;
+            config.method_id = profile.method_id.clone();
         }
         if let Some(path) = &profile.method_file {
             config.method_file = Some(path.clone());
@@ -485,9 +491,12 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
             message: "the name of a 'profile' entry must not be empty".to_string(),
         });
     }
-    let method = match table.get("method") {
-        Some(value) => Some(method_of(value)?),
-        None => None,
+    let (method, method_id) = match table.get("method") {
+        Some(value) => {
+            let (method, id) = top_method_of(value)?;
+            (Some(method), id)
+        }
+        None => (None, None),
     };
     let method_file = match table.get("method_file") {
         Some(value) => Some(path_of("method_file", value)?),
@@ -521,6 +530,7 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
     Ok(Profile {
         name,
         method,
+        method_id,
         method_file,
         tone_style,
         inline_edit,
@@ -725,6 +735,21 @@ mod tests {
         assert_eq!(applied.max_token_chars, 12);
         // The settings the profile does not name stay as they are.
         assert_eq!(applied.tone_style, config.tone_style);
+    }
+
+    #[test]
+    fn a_profile_can_select_a_custom_method_id_and_replace_the_base_source() {
+        let config = Config::parse(
+            "schema = 1\nmethod_file = \"base.toml\"\n\
+             [[profile]]\nname = \"custom\"\nmethod = \"ascii-check\"\n",
+        )
+        .expect("the file is valid");
+        let profile = config.profile("custom").expect("the profile is found");
+        assert_eq!(profile.method_id.as_deref(), Some("ascii-check"));
+        let applied = config.with_profile("custom").expect("the profile is applied");
+        assert_eq!(applied.method, Method::Telex);
+        assert_eq!(applied.method_id.as_deref(), Some("ascii-check"));
+        assert_eq!(applied.method_file, None);
     }
 
     #[test]

@@ -17,7 +17,8 @@ file, that the file is read strictly, and that the rules are data ([14 T-201/T-2
 | A newer schema version is read with the defaults and a warning (ADR-0012) | unit test `a_newer_schema_is_read_with_the_defaults_and_a_warning`; the policy file the same way: `AppPolicy::load` (session unit test) and the C ABI (`a_session_reads_a_newer_policy_as_the_defaults`) |
 | The configuration and policy readers return a value or an error for any file (5 000 seeded generated files each) | `crates/drakey-config/tests/robustness.rs` |
 | A method id names a method file; a profile naming a built-in clears it | unit tests `an_unknown_method_name_is_a_method_id`, `a_profile_naming_a_built_in_clears_the_method_id` |
-| A method id is found in the implicit `methods/` directory | unit test `a_method_id_is_found_in_the_implicit_methods_directory` (`drakey-cli`) |
+| A method id is found in the implicit `methods/` directory and can be selected by a named profile; `config check` validates all profile references | unit tests `a_method_id_is_found_in_the_implicit_methods_directory`, `a_profile_can_select_a_custom_method_id_and_replace_the_base_source`, and `config_method_validation_checks_profile_method_files` (`drakey-cli`); CLI CI E2E includes missing profile path and ID cases |
+| Duplicate method IDs fail closed instead of choosing by filename order | `duplicate_method_ids_are_rejected_instead_of_choosing_a_file` and `config_method_validation_checks_ids_once_and_rejects_ambiguity` (`drakey-cli`), plus CLI CI E2E for `type`, `methods`, and `config check` |
 | A file with an unknown field is refused | unit test |
 | A method id obeys the method loader's rule (`drakey_methods::is_valid_method_id`) | unit test `a_method_id_obeys_the_loader_rule` |
 | `method` and `method_file` at the top level together are valid: the file is read instead of the built-in | the shipped file (`data/config/drakey.toml`) and unit test `the_file_may_name_the_method_file` |
@@ -81,9 +82,11 @@ cargo test -p drakey-config
 
 ## What is not covered
 
-- A method id in `method` names a file in `method_dir` or in the implicit `<config_dir>/methods/`
-  (T-109b); `drakey type --config` uses it. `--method-file F` still names one file explicitly. A
-  profile names a built-in method or a method file, not an id.
+- A method id in top-level or profile `method` names exactly one file in `method_dir` or the implicit
+  `<config_dir>/methods/` (T-109b); `drakey type --config` resolves it. Duplicate valid IDs are refused.
+  `--method-file F` and profile `method_file` select a specific path explicitly.
+- Per-application `method` overrides still name built-in methods only; dispatch by focused application
+  remains blocked on native adapters.
 - A profile has no inheritance and no condition of its own: it is a flat set of settings that is
   chosen by name.
 - The rules are read but not yet applied by an adapter: the session uses the preedit list and the

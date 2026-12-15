@@ -1,6 +1,6 @@
 # Drakey — Planning Documentation
 
-**Status:** Draft for human review · **Date:** 2026-12-13 · **Branch:** `arena/e386448e-drakey` · **Repo state:** planning docs + first Rust implementation (see [22](22-implementation-status.md))
+**Status:** Draft for human review · **Updated:** 2026-12-15 · **Branch:** `arena/0976fe44-drakey` · **Repo state:** pre-alpha portable engine, CLI and settings preview; see [22](22-implementation-status.md) for current implementation status.
 
 This directory is the implementation contract for Drakey: a Vietnamese-only, extensible input method
 engine (IME) for Windows, Linux and macOS, written Rust-first, offline-only, MIT-licensed.
@@ -102,22 +102,22 @@ Full rationale: [12-adrs.md](12-adrs.md).
 
 ---
 
-## Current repository status (fact, 2026-12-13)
+## Historical repository snapshot (2026-12-13)
 
-- Originally one commit with only `LICENSE` (MIT, "Copyright (c) 2026 Benchs"); the repository had no
-  source, tests, CI, issues or pull requests. **[F]**
-- This branch now adds `docs/planning/` (these documents) **and** a first Rust implementation:
-  `drakey-core` (engine), `drakey-cli` (type/check/bench/validate), `drakey-ffi` (C ABI v1), and a
-  three-OS CI workflow (fmt, clippy, test, doc).
-- No platform adapter exists yet (no TSF, IMK, IBus or Fcitx 5 code), so nothing has been tested inside a
+- At that date, the repository had one commit containing only `LICENSE` (MIT, "Copyright (c) 2026 Benchs");
+  it had no source, tests, CI, issues or pull requests. **[F]**
+- The initial implementation added `docs/planning/` and a Rust core, CLI, C ABI, and three-OS CI. This is a
+  historical description, not the current repository inventory.
+- No platform adapter exists today (no TSF, IMK, IBus or Fcitx 5 code), so nothing has been tested inside a
   real OS text field. See [22](22-implementation-status.md) §2 and §5.
-- External dependencies: none. The core is `std`-only and `unsafe`-free.
+- The portable root workspace has no registry dependencies; the separate settings application uses `eframe`.
+  The core is `std`-only and `unsafe`-free.
 
-## What this PR is, and is not
+## What the initial PR was, and was not
 
-It is a **docs + first-implementation** pull request: it adds the planning set and the portable engine
-core with tests and CI. It is not a shippable IME: there is no installer, no OS integration, and the
-orthography has not yet been compared against recorded UniKey behaviour.
+It was a **docs + first-implementation** pull request: it added the planning set and the portable engine
+core with tests and CI. The repository is still not a shippable IME: there is no installer or OS integration,
+and the orthography has not yet been compared against recorded UniKey behaviour.
 
 It must not be merged until the owner has reviewed [21-open-decisions.md](21-open-decisions.md); those
 decisions still change Phase 1's remaining work.

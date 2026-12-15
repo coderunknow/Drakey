@@ -12,7 +12,9 @@ one concern, tests included, docs updated.
 
 ---
 
-## Progress snapshot (2026-12-13)
+## Historical progress snapshot (2026-12-13)
+
+This table records the state on that date and is not the current status. Use [22-implementation-status.md](22-implementation-status.md) for the live implementation inventory and [evidence/ga-readiness.md](evidence/ga-readiness.md) for the current release-gate assessment.
 
 | Task | State | Evidence |
 |---|---|---|

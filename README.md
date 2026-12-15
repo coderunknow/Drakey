@@ -15,7 +15,7 @@ nothing to install. What exists today is the portable engine plus its test and C
 | `crates/drakey-cli` | `drakey type / check / replay / bench / validate / method check [--strict] / config check|show / apps / methods [--config]` |
 | `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) with the engine and the session, for the future OS adapters |
 
-No external dependencies; the core is `unsafe`-free. Start with the [user guide in English and Vietnamese](docs/user-guide.md). Details and honest gaps:
+The portable root workspace has no external crates, and the core is `unsafe`-free; the separate settings app uses `eframe` and its dependency audit is configured in CI. Start with the [user guide in English and Vietnamese](docs/user-guide.md). Details and honest gaps:
 [`docs/planning/22-implementation-status.md`](docs/planning/22-implementation-status.md).
 
 ## Try it

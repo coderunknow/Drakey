@@ -78,9 +78,9 @@ a manual read before use.
    unless a documented exception exists.
 8. **Licence gate:** `cargo-deny` with the allowlist in §4; no exceptions without an ADR. State
    (2026-12-14): `deny.toml` is committed and the `deny` workflow runs `cargo deny check` by category
-   (licences, bans, sources, advisories) on every push and pull request. The workspace has **no**
-   external crates, so the check confirms that and enforces the policy for the first dependency that
-   lands.
+  (licences, bans, sources, advisories) on every push and pull request. The portable root workspace has
+  no registry crates; the separate settings workspace uses `eframe` and its transitive GUI dependencies,
+  which the settings workflow is configured to audit under the same policy (fresh result pending).
 9. **Size gate:** release binary size diff reported on PRs (informational until 1.0).
 
 ---
