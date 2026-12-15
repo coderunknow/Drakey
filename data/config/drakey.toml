@@ -1,0 +1,44 @@
+# The Drakey configuration file, schema version 1.
+#
+# Every setting has a default, so a file may hold only the settings that
+# differ. The file is read with `drakey config check <file>`; an unknown
+# field or an older schema version is an error, never a silent default. A
+# newer schema version is read with the defaults and a warning (ADR-0012).
+#
+# The application rules are data: an application is matched by name,
+# case-insensitively, and the list belongs to the user.
+
+schema = 1
+
+# The input method: telex, simple-telex, vni or viqr.
+method = "telex"
+
+# Where the tone mark is written: old (hòa) or new (hoà).
+tone_style = "old"
+
+# When the session may edit the text inline: always, auto or never.
+inline_edit = "auto"
+
+# The Unicode form of the composed text: nfc (precomposed) or nfd (base
+# letter plus combining marks).
+unicode = "nfc"
+
+# The maximum number of raw keys in one token.
+max_token_chars = 32
+
+# A method file the engine reads instead of the built-in method. The path is
+# relative to the directory of this file, so a configuration and the methods
+# it uses can travel together; a copy of this file needs its own path. A
+# profile that names a built-in method replaces this file, and a profile may
+# name a method file of its own.
+method_file = "../methods/telex.toml"
+
+# The applications that need a preedit window. The list is empty until an
+# application is observed to break the inline editing.
+
+# A profile is a named set of settings. `drakey type --config drakey.toml
+# --profile vni` uses the settings of the profile instead of the ones above;
+# the flags on the command line still win over the file.
+[[profile]]
+name = "vni"
+method = "vni"

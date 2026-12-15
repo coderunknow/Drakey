@@ -10,19 +10,25 @@
 
 #![forbid(unsafe_code)]
 
+pub mod condition;
 pub mod engine;
 pub mod letter;
+pub mod macros;
 pub mod method;
 pub mod spec;
 pub mod syllable;
 pub mod tone;
+pub mod unicode;
 
-pub use engine::{Action, Engine, Options};
+pub use condition::{Condition, Position};
+pub use engine::{Action, Engine, Options, DEFAULT_MAX_TOKEN_CHARS};
 pub use letter::{compose, decompose, is_vowel_base, Letter, Shape};
+pub use macros::{MacroError, Macros, MAX_KEY_LEN, MAX_TEXT_LEN};
 pub use method::Method;
 pub use spec::{MethodSpec, Rule};
 pub use syllable::{ToneStyle, Word};
 pub use tone::Tone;
+pub use unicode::{to_nfc, to_nfd, UnicodeForm};
 
 /// Crate version, mirrored by the FFI `drakey_abi_version` major check.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,0 +1,17 @@
+# Text expansions, schema version 1: a word typed as a key is replaced by its
+# text when the word ends with a break key (a punctuation mark or a space).
+# The file is read with `drakey macros check <file>`, and applied with
+# `drakey type --macros <file>`.
+#
+# A key is 1 to 16 ASCII letters and is case-sensitive. A text is 1 to 256
+# characters with no control characters. Each key appears once.
+
+schema = 1
+
+[[macro]]
+key = "vn"
+text = "Việt Nam"
+
+[[macro]]
+key = "hn"
+text = "Hà Nội"

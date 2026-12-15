@@ -1,0 +1,6 @@
+[toolchain]
+# Stable channel with the components CI installs. The MSRV (1.75) is checked by the
+# explicit `cargo +1.75 check` job in ci.yml, so this file does not pin it.
+channel = "stable"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

@@ -16,21 +16,28 @@ one concern, tests included, docs updated.
 
 | Task | State | Evidence |
 |---|---|---|
-| T-002 workspace + lints (partial: 3 of 9 crates) | ✅ | `Cargo.toml`, `clippy.toml`, `crates/*` |
-| T-003 CI matrix (Ubuntu/Windows/macOS; fmt, clippy, test, doc, MSRV, CLI) | ✅ (cargo-deny/audit deferred until a dependency exists) | `.github/workflows/ci.yml` |
+| T-002 workspace + lints (partial: 5 of 9 crates) | ✅ | `Cargo.toml`, `clippy.toml`, `crates/*` |
+| T-003 CI matrix (Ubuntu/Windows/macOS; fmt, clippy, test, doc, MSRV, CLI) | ✅ (`cargo-deny` runs in `deny.yml`; `cargo-audit` is covered by its advisories check; the Windows arm64 and macOS Intel legs are not added) | `.github/workflows/ci.yml`, `deny.yml` |
 | T-004 CLI replay tool | ✅ | `drakey-cli type/check/bench/validate` |
-| T-005 golden transcripts (47 rows across 4 methods) | ✅ (below the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
+| T-005 golden transcripts (1,685 rows across 4 methods; ≥200 per method) | ✅ (meets the 600 target) | `crates/drakey-core/tests/data/*.tsv` |
 | T-009 evidence convention | ✅ (folder + template) | `docs/planning/evidence/README.md` |
 | T-101 core types | ✅ | `crates/drakey-core/src/{letter,tone,syllable}.rs` |
 | T-102 validation + property tests | ✅ (approx.) | `syllable.rs`, `tests/properties.rs` |
 | T-103 tone placement old/new + `gi`/`qu` | ✅ | `syllable.rs` tests |
-| T-105 Telex | ✅ (24 rows) | `tests/data/telex.tsv` |
+| T-105 Telex | ✅ (200 rows; the plan asks for 200) | `tests/data/telex.tsv` |
 | T-106 Simple Telex / VNI / VIQR | ✅ | `tests/data/*.tsv` |
 | T-107 composition state machine (inline only) | ✅ | `engine.rs` |
 | T-108 backspace/escape/repeat (provisional policies) | ✅ | `engine.rs` tests |
-| T-115 fuzz harness | ⚠️ property tests only, no `cargo-fuzz` in CI | `tests/properties.rs` |
-| T-104 TOML method loader | ❌ next | — |
-| T-109 session/capabilities | ❌ | — |
+| T-115 fuzz harness | ⚠️ property tests and a deterministic random-key soak; a release-mode soak runs in CI (1 M steps per method, seed from the run id). No `cargo-fuzz`, and the soak runs for well under the planned 10 minutes | `tests/properties.rs`, `tests/fuzz_smoke.rs`, `.github/workflows/fuzz.yml` |
+| T-104 TOML method loader | ✅ (schema with the full condition set of 08 §3.2, T-104b; the tie rule of 08 §3.4) | `crates/drakey-methods`, `data/methods/*.toml` |
+| T-109 session/capabilities | ✅ (crate, policy and C ABI; a per-app method is still a built-in method only) | `crates/drakey-session`, `crates/drakey-ffi` |
+| T-201/T-202 configuration file and per-app rules | ✅ (schema 1, with named profiles; a newer schema is read with defaults and a warning, ADR-0012; `method_dir` and the implicit `<config_dir>/methods/` (T-109b) list, check and supply method ids; no migration chain yet) | `crates/drakey-config`, `data/config/drakey.toml` |
+| T-001 repo hygiene | ⚠️ `GOVERNANCE.md`, `CODE_OF_CONDUCT.md`, issue and PR templates added; the owner and the conduct contact are not named (open) | repository root, `.github/` |
+| T-008 licence audit | ✅ no third-party code or crates; `THIRD-PARTY-NOTICES.md` says so | `THIRD-PARTY-NOTICES.md`, `deny.toml` |
+| T-210 diagnostics bundle | ⚠️ `drakey diagnose` (text-free report: versions, platform, self-test, config and method files); the duplicate-IME detection needs an OS adapter | `crates/drakey-cli/src/main.rs` |
+| Unicode output forms (09 §2) | ✅ (NFC and NFD, and the shaped base is composed with its tone) | `crates/drakey-core/src/unicode.rs` |
+| Deletion invariant (07 §10) | ✅ (the count is in code points, the prefix is found by grapheme cluster) | `crates/drakey-core/src/unicode.rs`, `crates/drakey-session` |
+| Generated character inventory (09 §6) | ✅ | `crates/drakey-core/tests/inventory.rs` |
 | T-110…T-114 platform skeletons | ❌ hardware-bound | — |
 | T-116/T-117 oracle + evidence | ❌ hardware-bound | — |
 

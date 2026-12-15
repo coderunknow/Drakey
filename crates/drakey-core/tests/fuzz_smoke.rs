@@ -34,10 +34,22 @@ fn alphabet() -> Vec<char> {
     keys
 }
 
+/// Reads an unsigned setting from the environment. CI sets these to run a
+/// longer soak with a fresh seed; a failure prints the seed, so the run can be
+/// replayed with `DRAKEY_FUZZ_SEED`.
+fn setting(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(default)
+}
+
 #[test]
 fn random_keys_keep_the_host_and_engine_in_sync() {
     let keys = alphabet();
-    let mut rng = Rng(0x5eed_1234_9abc_def0);
+    let seed = setting("DRAKEY_FUZZ_SEED", 0x5eed_1234_9abc_def0).max(1);
+    let steps = setting("DRAKEY_FUZZ_STEPS", 20_000);
+    let mut rng = Rng(seed);
     for method in [
         Method::Telex,
         Method::SimpleTelex,
@@ -48,9 +60,10 @@ fn random_keys_keep_the_host_and_engine_in_sync() {
             method,
             tone_style: ToneStyle::Old,
             enabled: true,
+            ..Options::default()
         });
         let mut host = String::new();
-        for step in 0..20_000 {
+        for step in 0..steps {
             let key = keys.get(rng.pick(keys.len())).copied().unwrap_or('a');
             match engine.key(key) {
                 Action::PassThrough => host.push(key),
@@ -60,19 +73,24 @@ fn random_keys_keep_the_host_and_engine_in_sync() {
                     host.push_str(&text);
                 }
             }
+            // The host buffer only grows while a word is open, so a long run stays
+            // linear: it is cleared between words, where the invariant is empty.
+            let pending = engine.text();
+            if !engine.is_composing() && host.chars().count() > 4096 {
+                host.clear();
+            }
             // Structural invariant: the host buffer always ends with the word the
             // engine believes it is composing.
-            let pending = engine.text();
             assert!(
                 host.ends_with(&pending),
-                "{} step {step}: host {host:?} does not end with pending {pending:?}",
+                "{} step {step} seed {seed}: host {host:?} does not end with pending {pending:?}",
                 method.id()
             );
             if !engine.is_composing() {
                 assert_eq!(
                     pending,
                     "",
-                    "{} step {step}: pending word without keys",
+                    "{} step {step} seed {seed}: pending word without keys",
                     method.id()
                 );
             }
@@ -80,7 +98,7 @@ fn random_keys_keep_the_host_and_engine_in_sync() {
             assert_eq!(
                 engine.text(),
                 pending,
-                "{} step {step}: unstable render",
+                "{} step {step} seed {seed}: unstable render",
                 method.id()
             );
         }
@@ -92,14 +110,15 @@ fn random_keys_respect_the_word_length_bound() {
     // A word is a syllable; the engine must not accumulate unbounded state when
     // a word boundary never arrives.
     let keys = alphabet();
-    let mut rng = Rng(0xfeed_beef_0bad_f00d);
+    let mut rng = Rng(setting("DRAKEY_FUZZ_SEED", 0xfeed_beef_0bad_f00d).max(1));
+    let steps = setting("DRAKEY_FUZZ_STEPS", 5_000);
     for method in [Method::Telex, Method::Vni, Method::Viqr] {
         let mut engine = Engine::new(Options {
             method,
             ..Options::default()
         });
         let mut longest = 0;
-        for _ in 0..5_000 {
+        for _ in 0..steps {
             let key = keys.get(rng.pick(keys.len())).copied().unwrap_or('a');
             let _ = engine.key(key);
             longest = longest.max(engine.text().chars().count());

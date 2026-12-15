@@ -150,13 +150,14 @@ Violations are treated as bugs and reverted.
 
 | Area | State |
 |---|---|
-| Engine correctness (M1, M2) | Partially met: transcripts pass, but only 47 rows and no oracle comparison — **not** a pass |
+| Engine correctness (M1, M2) | Partially met: 1,685 golden rows (each method ≥ 200, M1 corpus floor met) agree with the Python model; the Rust engine has not run the corpus on all three OSes yet and there is no oracle comparison (T-116 needs `bamboo-core` from crates.io, which is outside the sandbox allowlist) — **not** a pass |
+| English passthrough (M4) | Not met, and a **documented non-goal for the MVP** (owner decision, 2026-12-14): model measurement on 1,951 common English words gives Telex 55.30 %, Simple Telex 52.49 %, VIQR 0.36 % against ≤ 0.5 % ([evidence](evidence/phase-1/passthrough.md)). Telex and Simple Telex fail; the status doc says so |
 | Latency (M14) | Not measured on reference hardware; `drakey bench` exists |
 | Memory/CPU/startup (M15–M17) | Not measurable yet: no adapter, no resident process |
 | App compatibility (M5–M9) | Not started: no TSF adapter |
 | Privacy (M24) | Met by construction: no I/O, no network, no logging in the core; must be re-verified per adapter |
 | CI (M21) | Met: three OSes, fmt/clippy/test/doc |
-| Licence (M22) | Met trivially: zero dependencies; `cargo-deny` still to be wired |
+| Licence (M22) | Met: zero dependencies; `cargo-deny` runs in the `deny` workflow on every push and pull request |
 
 Conclusion: **no MVP criterion is satisfied end-to-end**, and none can be until a platform adapter
 exists. What exists is the portable half of Phase 1.

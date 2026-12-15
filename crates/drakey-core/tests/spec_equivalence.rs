@@ -14,11 +14,16 @@ fn corpus(method: Method) -> &'static str {
     }
 }
 
-fn apply(buffer: &mut String, action: &Action) {
-    if let Action::Replace { before, text } = action {
-        let keep = buffer.chars().count().saturating_sub(*before);
-        *buffer = buffer.chars().take(keep).collect();
-        buffer.push_str(text);
+/// Applies one action to the text of a host. A key the engine passes through
+/// is typed as it is: a space that ends a word must stay in the text.
+fn apply(buffer: &mut String, action: &Action, typed: char) {
+    match action {
+        Action::PassThrough => buffer.push(typed),
+        Action::Replace { before, text } => {
+            let keep = buffer.chars().count().saturating_sub(*before);
+            *buffer = buffer.chars().take(keep).collect();
+            buffer.push_str(text);
+        }
     }
 }
 
@@ -44,7 +49,13 @@ fn spec_engines_match_builtin_engines() {
                 method,
                 ..Options::default()
             });
-            let mut data = Engine::from_spec(method.spec(), ToneStyle::Old);
+            let mut data = Engine::from_spec(
+                method.spec(),
+                Options {
+                    tone_style: ToneStyle::Old,
+                    ..Options::default()
+                },
+            );
             let mut builtin_text = String::new();
             let mut data_text = String::new();
             for ch in keys.chars() {
@@ -54,8 +65,8 @@ fn spec_engines_match_builtin_engines() {
                     from_code, from_data,
                     "{path} `{keys}` differs at `{ch}` (code vs data)"
                 );
-                apply(&mut builtin_text, &from_code);
-                apply(&mut data_text, &from_data);
+                apply(&mut builtin_text, &from_code, ch);
+                apply(&mut data_text, &from_data, ch);
             }
             assert_eq!(builtin_text, expected, "{path} builtin `{keys}`");
             assert_eq!(data_text, expected, "{path} data `{keys}`");
@@ -73,15 +84,16 @@ fn every_rule_kind_is_used_by_a_builtin() {
         Method::Vni,
         Method::Viqr,
     ] {
-        for rule in method.spec().rules {
+        for rule in &method.spec().rules {
             let kind = std::mem::discriminant(rule);
             if !seen.contains(&kind) {
                 seen.push(kind);
             }
         }
     }
-    // Tone, Shape, HornPair, Stroke, Double, Clear, Untone, Insert, Append.
-    assert_eq!(seen.len(), 9, "a rule kind is unused: dead branch or gap");
+    // Tone, Shape, ShapeAuto, HornPair, Stroke, Double, Clear, Untone, Insert,
+    // Append.
+    assert_eq!(seen.len(), 10, "a rule kind is unused: dead branch or gap");
 }
 
 #[test]

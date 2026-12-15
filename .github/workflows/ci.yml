@@ -25,10 +25,17 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # windows-11-arm is named by Phase 0 exit criterion 1. It stays non-blocking
+    # until it has passed on its own (14-roadmap, Phase 0 risks).
+    continue-on-error: ${{ matrix.experimental == true }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: windows-11-arm
+            experimental: true
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -61,6 +68,18 @@ jobs:
                 printf '%s\n' "$out" | head -400
                 echo '```'
               } >> "$report"
+              # Annotations are visible without opening the runner log, which
+              # keeps a red build actionable from any client. The head and the
+              # tail are the parts that matter: the first error and the test
+              # summary.
+              summary="$(
+                {
+                  printf '%s\n' "$out" | head -12
+                  echo "--- tail ---"
+                  printf '%s\n' "$out" | tail -60
+                } | awk '{ gsub(/%/, "%25"); printf "%s%%0A", $0 }'
+              )"
+              echo "::error title=$name (exit $rc)::$summary"
             else
               echo "ok: $name"
             fi
@@ -69,20 +88,92 @@ jobs:
           run_check clippy cargo clippy --workspace --all-targets -- -D warnings
           run_check test cargo test --workspace --all-targets
           run_check doc cargo doc --workspace --no-deps
+          run_check model-transcripts bash -c 'if command -v python3 >/dev/null 2>&1; then python3 tools/check_transcripts.py; else python tools/check_transcripts.py; fi'
           run_check cli-check-telex cargo run --quiet -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
+          run_check cli-check-stdin bash -c 'cat crates/drakey-core/tests/data/vni.tsv | cargo run --quiet -p drakey-cli -- check --method vni -'
           run_check cli-check-simple cargo run --quiet -p drakey-cli -- check --method simple-telex crates/drakey-core/tests/data/simple-telex.tsv
           run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
           run_check cli-check-viqr cargo run --quiet -p drakey-cli -- check --method viqr crates/drakey-core/tests/data/viqr.tsv
           run_check cli-replay cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+          run_check cli-method-check cargo run --quiet -p drakey-cli -- method check data/methods/telex.toml data/methods/simple-telex.toml data/methods/vni.toml data/methods/viqr.toml
+          run_check cli-method-strict cargo run --quiet -p drakey-cli -- method check --strict data/methods/telex.toml data/methods/simple-telex.toml data/methods/vni.toml data/methods/viqr.toml
+          run_check cli-methods-dir bash -c 'cargo run --quiet -p drakey-cli -- methods --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml | grep -q "demo.toml: ok: demo"'
+          run_check cli-diagnose bash -c 'cargo run --quiet -p drakey-cli -- diagnose --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml | grep -q "method files: 1 checked, 0 failing"'
+          run_check cli-method-type cargo run --quiet -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
+          run_check cli-app-policy cargo run --quiet -p drakey-cli -- apps data/apps/preedit.toml
+          run_check cli-config-check cargo run --quiet -p drakey-cli -- config check data/config/drakey.toml
+          run_check cli-config-show cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml
+          run_check cli-config-profile bash -c 'cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile vni | grep -q ^method:.vni'
+          run_check cli-config-unknown-profile bash -c '! cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile nope'
+          run_check cli-method-flag-wins bash -c 'out=$(cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --method vni a1) && [ "$out" != a1 ]'
+          run_check cli-config-type-profile cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
+          run_check cli-macros-check cargo run --quiet -p drakey-cli -- macros check data/macros/example.toml
+          run_check cli-macros-type bash -c 'out=$(cargo run --quiet -p drakey-cli -- type --macros data/macros/example.toml "vn.") && [ "$out" = "Việt Nam." ]'
+          run_check cli-type-stdin bash -c 'cargo run --quiet -p drakey-cli -- type --stdin < crates/drakey-cli/tests/stdin-lines.txt | grep -qx hello && cargo run --quiet -p drakey-cli -- type --stdin < crates/drakey-cli/tests/stdin-lines.txt | grep -qx sun'
+          run_check cli-type-stdin-keys bash -c '! cargo run --quiet -p drakey-cli -- type --stdin vieejt < /dev/null'
           run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
+          # ASCII only, so the check does not depend on the encoding of the runner.
+          run_check cli-nfd cargo run --quiet -p drakey-cli -- type --nfd vieejt
           run_check cli-version cargo run --quiet -p drakey-cli -- --version
-          run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q "\"p99_us\":"'
+          run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q p99_us'
           if [ "$RUNNER_OS" = "Linux" ]; then
+            # The playground end to end: the real binary, a real socket, the page, a
+            # typed word, and a cross-site POST refused. The server is stopped afterwards.
+            run_check cli-serve bash -c 'cargo build --quiet -p drakey-cli && { ./target/debug/drakey serve --bind 127.0.0.1:7878 >/dev/null 2>&1 & echo $! > serve.pid; } && for i in $(seq 1 60); do curl -sf http://127.0.0.1:7878/ >/dev/null && break; sleep 1; done; page=$(curl -sf http://127.0.0.1:7878/); typed=$(curl -sf -X POST -H "X-Drakey-Request: 1" --data-binary "vieejt nam" "http://127.0.0.1:7878/api/type?method=telex"); refused=$(curl -s -o /dev/null -w "%{http_code}" -X POST --data-binary x http://127.0.0.1:7878/api/type); kill $(cat serve.pid); echo "$page" | grep -q "Drakey playground" && [ "$typed" = "việt nam" ] && [ "$refused" = 403 ]'
             # Enforce the declared MSRV on one runner.
             run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'
           fi
           exit "$fail"
+      - name: the configuration may name the method file
+        shell: bash
+        run: |
+          set -e
+          mkdir -p .tmp-cfg/methods
+          # A method file that turns the key `z` into the letter `q`: the
+          # output is plain ASCII, so the check does not depend on the
+          # encoding of the runner.
+          cat > .tmp-cfg/methods/ascii.toml <<'EOF'
+          schema = 1
+          id = "ascii-check"
+
+          [[rule]]
+          key = "z"
+          kind = "insert"
+          text = "q"
+          priority = 100
+          EOF
+          cat > .tmp-cfg/drakey.toml <<'EOF'
+          schema = 1
+          method_file = "methods/ascii.toml"
+          EOF
+          out=$(cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/drakey.toml z)
+          if [ "$out" != "q" ]; then
+            echo "the method file of the configuration was not used: $out" >&2
+            exit 1
+          fi
+          # A configuration that names a method file that is not there is an
+          # error, never a silent default.
+          cat > .tmp-cfg/missing.toml <<'EOF'
+          schema = 1
+          method_file = "methods/nope.toml"
+          EOF
+          if cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/missing.toml z; then
+            echo "a missing method file must be an error" >&2
+            exit 1
+          fi
+          # A method id names a file in the implicit methods directory beside the
+          # configuration (spec 08 §3): no method_file line is needed.
+          cat > .tmp-cfg/by-id.toml <<'EOF'
+          schema = 1
+          method = "ascii-check"
+          EOF
+          out=$(cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/by-id.toml z)
+          if [ "$out" != "q" ]; then
+            echo "the method id was not found in the methods directory: $out" >&2
+            exit 1
+          fi
+          rm -rf .tmp-cfg
       - name: publish failure details
         if: failure() && github.event_name == 'pull_request'
         shell: bash
@@ -106,5 +197,30 @@ jobs:
               echo '```'
             fi
           } > "$RUNNER_TEMP/comment.md"
-          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.json"
+          # GitHub rejects a comment body above ~64 KiB, so the report is
+          # capped; the full log stays in the runner.
+          head -c 60000 "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.trimmed"
+          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.trimmed" > "$RUNNER_TEMP/comment.json"
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"
+
+  targets:
+    # Compile-only checks for the platforms without a runner in the matrix. A
+    # passing check means the code compiles for the target, not that a binary
+    # runs there.
+    name: cross-target check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: i686-pc-windows-msvc,aarch64-pc-windows-msvc,x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: check every target
+        shell: bash
+        run: |
+          set -e
+          for target in i686-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin; do
+            echo "== $target"
+            cargo check --workspace --target "$target"
+          done

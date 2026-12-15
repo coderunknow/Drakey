@@ -24,7 +24,7 @@ Priority P0 (MVP blocker), P1 (1.0), P2 (post-1.0), P3 (research/optional)
 | F-10 | Backspace semantics with token | **P0** | M | Matches recorded UniKey transcript (policy pinned in Phase 1) |
 | F-11 | Escape → restore raw keys | **P0** | S | `vieejt` → `vieejt` |
 | F-12 | Repeat-to-cancel | **P0** | S | `ass`→`as`, `aww`→`aw`, `ddd`→`dd` |
-| F-13 | Restore last word hotkey | **P1** | S | Refuses without verifiable text |
+| F-13 | Restore last word hotkey | **P1** | S | Refuses without verifiable text. **Session and C ABI done** (`restore_last_word`); the hotkey and the platform adapters are pending |
 | F-14 | English collision recovery / auto-restore | **P1** | L | ≤ 0.1 % false positives on English corpus |
 | F-15 | Custom method files (load/validate) | **P1** | M | Invalid files rejected with reasons |
 | F-16 | UTF-8/NFC + NFD output; VIQR/NCR escapes | **P1** | M | Round-trip property tests |
@@ -42,7 +42,7 @@ Priority P0 (MVP blocker), P1 (1.0), P2 (post-1.0), P3 (research/optional)
 | F-25 | Candidate window (basic) | P1 | L | Only for correction/macros; inline-safe |
 | F-26 | Emoji / special-character picker | P2 | M | Local, searchable, no network |
 | F-27 | Clipboard history | P3 | L | Opt-in, local, never synced; high privacy risk |
-| F-28 | Text expansion / macros | P1 | M | TSV/TOML list; conflict rules with methods |
+| F-28 | Text expansion / macros | P1 | M | TSV/TOML list; conflict rules with methods. **Engine, session and CLI done** (`data/macros/`, `drakey macros check`, `drakey type --macros`); the C ABI and `config.toml` are pending (the latter is an ADR-0012 owner decision) |
 | F-29 | Per-app "game mode" heuristic | P2 | M | Uses platform signals (compartments), not process names only |
 | F-30 | Smart switch English/Vietnamese | P2 | L | Requires precision; must be off by default |
 | F-31 | Undo/redo integration for IME edits | P2 | M | Platform-specific, best-effort |

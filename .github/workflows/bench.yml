@@ -1,0 +1,254 @@
+name: bench
+
+# Paired A/B benchmark: the same runner measures the frozen baseline commit
+# (bench/baseline.sha) and the candidate commit, interleaved, so drift in the
+# shared runner cannot masquerade as an improvement.
+#
+# The harness (`drakey bench --iters N --json`) must stay byte-compatible
+# between the two trees; `crates/drakey-cli/src/main.rs::cmd_bench` is frozen
+# for that reason. The `checksum` field in the output is a behaviour canary:
+# it must not change unless the engine's rendered text changes on purpose.
+#
+# Results are published as check annotations and as a sticky PR comment,
+# because runner logs and artifacts are not reachable from every environment.
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  paired:
+    name: paired A/B (ubuntu, release)
+    runs-on: ubuntu-latest
+    env:
+      ITERS: "20000"
+      REPS: "5"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          fetch-depth: 0
+
+      - name: read frozen baseline
+        run: echo "BASELINE_REF=$(tr -d '[:space:]' < candidate/bench/baseline.sha)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.BASELINE_REF }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: build both trees
+        run: |
+          cargo build --release --manifest-path baseline/Cargo.toml --bin drakey
+          cargo build --release --manifest-path candidate/Cargo.toml --bin drakey
+
+      - name: run paired benchmark
+        run: |
+          set -euo pipefail
+          iters="$ITERS"
+          reps="$REPS"
+          out=paired.jsonl
+          : > "$out"
+          for i in $(seq 1 "$reps"); do
+            b="$(baseline/target/release/drakey bench --iters "$iters" --json)"
+            c="$(candidate/target/release/drakey bench --iters "$iters" --json)"
+            echo "{\"side\":\"baseline\",\"rep\":$i,\"raw\":$b}" >> "$out"
+            echo "{\"side\":\"candidate\",\"rep\":$i,\"raw\":$c}" >> "$out"
+            echo "baseline  $b"
+            echo "candidate $c"
+          done
+
+      - name: publish results
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASELINE_REF: ${{ env.BASELINE_REF }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # One annotation per repetition (plus one summary) stays inside the
+          # 10-annotations-per-step limit.
+          python3 - <<'PY'
+          import json, os
+          rows = [json.loads(line) for line in open("paired.jsonl")]
+          by_side = {"baseline": [], "candidate": []}
+          for row in rows:
+              by_side[row["side"]].append(row["raw"])
+          for index in range(len(by_side["baseline"])):
+              b = by_side["baseline"][index]
+              c = by_side["candidate"][index]
+              msg = (
+                  f"rep {index + 1}: baseline p50={b['p50_us']}us p99={b['p99_us']}us "
+                  f"total={b['total_ms']}ms checksum={b['checksum']} | "
+                  f"candidate p50={c['p50_us']}us p99={c['p99_us']}us "
+                  f"total={c['total_ms']}ms checksum={c['checksum']}"
+              )
+              print(f"::notice title=Paired A/B rep {index + 1}::{msg}")
+          def best(side, field):
+              return min(r[field] for r in by_side[side])
+          summary = (
+              f"baseline {os.environ['BASELINE_REF'][:12]} vs candidate "
+              f"best p50 {best('baseline', 'p50_us')} -> {best('candidate', 'p50_us')} us, "
+              f"best p99 {best('baseline', 'p99_us')} -> {best('candidate', 'p99_us')} us, "
+              f"best total {best('baseline', 'total_ms')} -> {best('candidate', 'total_ms')} ms, "
+              f"checksum {by_side['baseline'][0]['checksum']} -> {by_side['candidate'][0]['checksum']}"
+          )
+          print(f"::notice title=Paired A/B summary::{summary}")
+          open("summary.txt", "w").write(summary + "\n")
+          PY
+          {
+            echo "### Paired benchmark (ubuntu-latest, release)"
+            echo
+            echo "- baseline: \`${BASELINE_REF}\`"
+            echo "- candidate: \`${GITHUB_SHA}\`"
+            echo "- iterations per run: \`$ITERS\`, repetitions: \`$REPS\` (interleaved)"
+            echo
+            echo '```json'
+            cat paired.jsonl
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: update sticky PR comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # The workspace root holds two checkouts and is not a git
+          # repository, so the repository is named explicitly: `gh pr list`
+          # cannot infer it from the working directory.
+          # Only an open pull request: with `--state all` the first match can be
+          # a closed one, and the comment would go where nobody reads it.
+          number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
+            --state open --json number --jq '.[0].number // empty')"
+          if [ -z "$number" ]; then
+            echo "no pull request for $BRANCH; skipping comment"
+            exit 0
+          fi
+          body="$(printf '<!-- drakey-bench -->\n### Paired benchmark\n\n```\n%s\n```\n' "$(cat summary.txt)")"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- drakey-bench -->")) | .id' | head -n 1)"
+          if [ -n "$existing" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --method PATCH \
+              -f body="$body" > /dev/null
+            echo "updated comment $existing on PR $number"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" --method POST \
+              -f body="$body" > /dev/null
+            echo "created comment on PR $number"
+          fi
+
+      - name: upload raw results
+        uses: actions/upload-artifact@v4
+        with:
+          name: paired-bench-${{ github.run_id }}
+          path: paired.jsonl
+
+  # The same paired A/B against the pre-change commit of this branch (the
+  # commit the branch was cut from), frozen in bench/pre-change.sha. It is a
+  # second, separate comparison: bench/baseline.sha is not touched. It reports
+  # the median as the primary figure, with the variance and the best run as
+  # supplementary figures, and it does not post the sticky PR comment, which
+  # belongs to the job above.
+  paired-pre-change:
+    name: paired A/B vs pre-change (ubuntu, release)
+    runs-on: ubuntu-latest
+    env:
+      ITERS: "20000"
+      REPS: "5"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          fetch-depth: 0
+
+      - name: read pre-change baseline
+        run: echo "BASELINE_REF=$(tr -d '[:space:]' < candidate/bench/pre-change.sha)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.BASELINE_REF }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: build both trees
+        run: |
+          cargo build --release --manifest-path baseline/Cargo.toml --bin drakey
+          cargo build --release --manifest-path candidate/Cargo.toml --bin drakey
+
+      - name: run paired benchmark
+        run: |
+          set -euo pipefail
+          out=paired.jsonl
+          : > "$out"
+          for i in $(seq 1 "$REPS"); do
+            b="$(baseline/target/release/drakey bench --iters "$ITERS" --json)"
+            c="$(candidate/target/release/drakey bench --iters "$ITERS" --json)"
+            echo "{\"side\":\"baseline\",\"rep\":$i,\"raw\":$b}" >> "$out"
+            echo "{\"side\":\"candidate\",\"rep\":$i,\"raw\":$c}" >> "$out"
+            echo "baseline  $b"
+            echo "candidate $c"
+          done
+
+      - name: summarise
+        env:
+          BASELINE_REF: ${{ env.BASELINE_REF }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, statistics
+          rows = [json.loads(line) for line in open("paired.jsonl")]
+          sides = {"baseline": [], "candidate": []}
+          for row in rows:
+              sides[row["side"]].append(row["raw"])
+          checksums = sorted({raw["checksum"] for side in sides.values() for raw in side})
+          lines = [
+              f"baseline {os.environ['BASELINE_REF'][:12]} vs candidate "
+              f"{os.environ['GITHUB_SHA'][:12]}, {len(sides['baseline'])} interleaved reps",
+          ]
+          for field in ("p50_us", "p99_us", "total_ms"):
+              b = [raw[field] for raw in sides["baseline"]]
+              c = [raw[field] for raw in sides["candidate"]]
+              lines.append(
+                  f"{field}: median {statistics.median(b):.3f} -> {statistics.median(c):.3f} "
+                  f"(stdev {statistics.stdev(b):.3f} -> {statistics.stdev(c):.3f}; "
+                  f"best {min(b):.3f} -> {min(c):.3f})"
+              )
+          lines.append(f"checksums seen: {checksums}")
+          text = "\n".join(lines)
+          # Annotations are the record the run keeps: one per repetition and
+          # one summary, inside the per-step annotation limit.
+          for index, (b, c) in enumerate(zip(sides["baseline"], sides["candidate"]), 1):
+              print(
+                  f"::notice title=Pre-change A/B rep {index}::baseline p50={b['p50_us']}us "
+                  f"p99={b['p99_us']}us total={b['total_ms']}ms checksum={b['checksum']} | "
+                  f"candidate p50={c['p50_us']}us p99={c['p99_us']}us "
+                  f"total={c['total_ms']}ms checksum={c['checksum']}"
+              )
+          print(f"::notice title=Pre-change A/B summary::{' | '.join(lines)}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### Paired benchmark vs pre-change\n\n```\n" + text + "\n```\n")
+          PY
+
+      - name: upload raw results
+        uses: actions/upload-artifact@v4
+        with:
+          name: paired-bench-pre-change-${{ github.run_id }}
+          path: paired.jsonl

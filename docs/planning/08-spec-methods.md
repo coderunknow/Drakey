@@ -44,9 +44,30 @@ method ([07 §9.1](07-spec-engine.md)).
 
 **Implementation note (2026-12-13).** The rule kinds below are implemented as `drakey_core::spec::Rule`
 (`Tone`, `Shape`, `HornPair`, `Stroke`, `Double`, `Clear`, `Untone`, `Insert`, `Append`) and the four
-built-in methods are `MethodSpec` constants interpreted by `spec::interpret`. Evaluation is ordered —
-first applicable rule wins — which is how Telex `w` falls back from `ươ` to `ă`/`ơ`/`ư` to a literal.
+built-in methods are `MethodSpec` constants interpreted by `spec::interpret`. Evaluation is ordered -
+first applicable rule wins - which is how Telex `w` falls back from `ươ` to `ă`/`ơ`/`ư` to a literal.
 The TOML reader maps this schema onto those variants; the engine needs no further change.
+
+**Implementation note (2026-12-13, later).** `crates/drakey-methods` now reads this schema:
+`drakey_methods::load` turns a file into a `MethodSpec` that the engine runs unchanged. The reader is
+part of the crate (no `toml` dependency), the file format is checked strictly, and the four built-in
+methods ship as data in `data/methods/*.toml`; a test proves that every file describes its built-in
+method exactly and types every transcript row the same way.
+
+What the loader supports today:
+
+| Schema part | State |
+|---|---|
+| `schema`, `id`, `name`, `description`, `language`, `escape_char`, `override` | Implemented |
+| `repeat_cancels` | Accepted, but only `true`: the engine always cancels a repeated modifier |
+| `[[rule]]` with `key`, `kind`, `priority` | Implemented |
+| `tone`, `shape` (incl. `auto`), `text`, `when` | Implemented |
+| `when` with `has_vowel`, `no_letters`, `tone_present`, `tone_absent`, `position`, `last_vowel_in`, `shape_absent_for`, `preceded_by`, `rime_in`, `all`/`any`/`not` | Implemented, and only these; the rule kinds that take `last_vowel_in` and `shape_absent_for` are named below the table |
+| Rule kinds beyond §3.1 (`literal`, macros) | Not implemented |
+
+A file is rejected when a field is unknown, when a condition is not supported for its rule kind, when
+two rules for the same key have the same priority, or when the id collides with a built-in method
+without `override = true`. A rule that cannot fire is a warning, not an error.
 
 ```toml
 schema = 1
@@ -74,7 +95,7 @@ priority = 100
 key = "w"
 kind = "shape"
 shape = "auto"            # resolves from the last vowel: a→ă, o→ơ, u→ư
-when = { has_vowel = true, shape_absent_for = "auto" }
+when = { has_vowel = true, shape_absent_for = true }
 priority = 90
 
 [[rule]]
@@ -96,12 +117,12 @@ priority = 100
 | Field | Values | Meaning |
 |---|---|---|
 | `key` | one character | Trigger key, compared after layout resolution and case folding (case is remembered) |
-| `kind` | `tone`, `shape`, `insert`, `remove_tone`, `literal` | What happens |
+| `kind` | `tone`, `shape`, `insert`, `append`, `stroke`, `horn_pair`, `double`, `remove_tone`, `remove_all` | What happens. The escape key of a method is its `escape_char`, not a kind |
 | `tone` | `acute`,`grave`,`hook`,`tilde`,`dot` | For `kind = "tone"` |
 | `shape` | `circumflex`,`breve`,`horn`,`auto` | Target vowel shape; `auto` picks per base vowel |
 | `text` | string | For `kind = "insert"` |
 | `when` | condition object | Guard (see §3.2) |
-| `priority` | integer | Higher wins; ties are a **schema error** |
+| `priority` | integer | Higher wins. Two rules for one key with equal priority are a **schema error** only when neither has a `when` (§3.4) |
 
 ### 3.2 Condition expressions (closed set, no scripting)
 
@@ -116,6 +137,9 @@ priority = 100
 | `rime_in = ["uo","uoi",…]` | constrains the rime (advanced methods) |
 | `preceded_by = ["d"]` | for `đ` (VNI `9`, Telex `dd`) |
 | `all = [ … ]`, `any = [ … ]`, `not = { … }` | boolean composition (depth ≤ 4) |
+
+`last_vowel_in` is accepted on `shape` and `double` rules only, and `shape_absent_for` on `shape` rules
+only; the loader refuses any other use. The conditions of one `when` table all have to hold.
 
 Anything expressible only with a script is **out of scope** for method files; that is what plugins are
 for (post-1.0). This keeps method files auditable and deterministic.
@@ -143,6 +167,10 @@ The loader rejects a method file when:
 3. `id` collides with a built-in (user override requires `override = true`),
 4. conditions nest deeper than 4, or reference unknown fields,
 5. `text` is longer than 8 characters (modifiers are not macros).
+
+Rule 1 is the rule that applies; §3.2 says the same in short. A method file of a newer schema version is
+refused: a method has no meaningful default. The configuration file is the one that reads a newer schema
+with defaults and a warning ([ADR-0012](12-adrs.md)).
 
 User-authored methods live in `<config_dir>/methods/*.toml`, are validated with the same loader, and
 never execute code.
@@ -232,4 +260,4 @@ the **condition vocabulary** (with tests) — not to add a scripting language to
 | Fuzz: random keys, random methods, no panic, bounded output | Phase 1 |
 | Differential vs recorded UniKey transcripts (per method, ≥ 200 cases) | Phase 1 |
 | Dead-rule/conflict lint on all shipped methods | CI |
-| Custom method load from user dir, invalid files rejected with a message | Phase 2 |
+| Custom method load from user dir, invalid files rejected with a message | Phase 2 (the loader and the rejection are done; the user directory is not) |

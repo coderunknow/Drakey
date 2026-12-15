@@ -1,0 +1,94 @@
+schema = 1
+id = "telex"
+name = "Telex"
+language = "vi"
+description = "Vietnamese Telex (UniKey-compatible)"
+# This file is the data form of the built-in method, so it may replace it.
+override = true
+
+# The order of the rules is the order they are evaluated in: a key is tried
+# against every rule that claims it, and the first rule that applies wins.
+
+[[rule]]
+key = "s"
+kind = "tone"
+tone = "acute"
+priority = 100
+
+[[rule]]
+key = "f"
+kind = "tone"
+tone = "grave"
+priority = 100
+
+[[rule]]
+key = "r"
+kind = "tone"
+tone = "hook"
+priority = 100
+
+[[rule]]
+key = "x"
+kind = "tone"
+tone = "tilde"
+priority = 100
+
+[[rule]]
+key = "j"
+kind = "tone"
+tone = "dot"
+priority = 100
+
+[[rule]]
+key = "z"
+kind = "remove_all"
+priority = 100
+
+[[rule]]
+key = "w"
+kind = "horn_pair"
+priority = 90
+
+[[rule]]
+key = "w"
+kind = "shape"
+shape = "auto"
+priority = 80
+
+[[rule]]
+key = "w"
+kind = "insert"
+text = "ư"
+priority = 70
+
+[[rule]]
+key = "a"
+kind = "double"
+priority = 60
+
+[[rule]]
+key = "e"
+kind = "double"
+priority = 60
+
+[[rule]]
+key = "o"
+kind = "double"
+priority = 60
+
+[[rule]]
+key = "d"
+kind = "stroke"
+priority = 60
+
+[[rule]]
+key = "["
+kind = "append"
+text = "ơ"
+priority = 50
+
+[[rule]]
+key = "]"
+kind = "append"
+text = "ư"
+priority = 50

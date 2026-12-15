@@ -10,12 +10,12 @@ have been measured on reference hardware, so none are claimed.
 
 | Behaviour | Where it is proven | Example input → output |
 |---|---|---|
-| Telex tones, shapes, `đ`, literals | `tests/data/telex.tsv` (40 rows), `method::tests` | `vieejt` → `việt`, `dduwowngf` → `đường` |
+| Telex tones, shapes, `đ`, literals | `tests/data/telex.tsv` (553 rows), `method::tests` | `vieejt` → `việt`, `dduwowngf` → `đường` |
 | Telex `w` fallbacks (`ươ`, `ă`, `ơ`, `ư`, literal) | telex rows + `spec_equivalence` | `thuowng` → `thương`, `aw` → `ă`, `w` → `ư` |
-| Simple Telex differences | `tests/data/simple-telex.tsv` (21 rows) | `thuowng` → `thương`; leading `w` stays `w` |
-| VNI digits 1–9 | `tests/data/vni.tsv` (22 rows) | `d9u7o7ng2` → `đường` |
+| Simple Telex differences | `tests/data/simple-telex.tsv` (352 rows) | `thuowng` → `thương`; leading `w` stays `w` |
+| VNI digits 1–9 | `tests/data/vni.tsv` (384 rows) | `d9u7o7ng2` → `đường` |
 | VNI/VIQR `0` removes the tone only | `tests/data/viqr.tsv`, `method::tests::zero_removes_the_tone_only` | `vie^.t0` → `viêt` |
-| VIQR punctuation, shapes, escape | `tests/data/viqr.tsv` (25 rows) | `vie^.t` → `việt`, `d\d` → `dd` |
+| VIQR punctuation, shapes, escape | `tests/data/viqr.tsv` (396 rows) | `vie^.t` → `việt`, `d\d` → `dd` |
 | Methods as data | `tests/spec_equivalence.rs` (3 tests) | every transcript row replayed through `MethodSpec` |
 | Casing | `engine::tests::{capitals_are_preserved, modifiers_do_not_change_capitalisation}` | `VIEEJT` → `VIỆT`, `aS` → `á`, `bS` → `bs` |
 | Backspace exactness | `engine::tests::backspace_rewinds_the_word_exactly`, property test | pop a key, re-render |
@@ -24,7 +24,7 @@ have been measured on reference hardware, so none are claimed.
 | Determinism, bounded growth, English passthrough | `tests/properties.rs` (5 tests) | same keys ⇒ same actions |
 | Real syllables validate | `tests/orthography.rs` (4 tests) | 40 words valid, 8 impossible spellings rejected |
 | Robustness under random typing | `tests/fuzz_smoke.rs` (2 tests) | 20k keys × 4 methods: host text always ends with the pending word, no unbounded growth |
-| C ABI | `crates/drakey-ffi/src/lib.rs` (4 tests) | ABI version, end-to-end typing, null safety, header/ABI agreement |
+| C ABI | `crates/drakey-ffi/src/lib.rs` (20 tests in the file) | ABI version, end-to-end typing, null safety, header/ABI agreement; the rest cover the session and the policy over the ABI |
 
 ## 2. Invariants and how they are enforced
 

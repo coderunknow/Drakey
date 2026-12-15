@@ -9,13 +9,36 @@ nothing to install. What exists today is the portable engine plus its test and C
 | Crate | What it does |
 |---|---|
 | `crates/drakey-core` | Telex, Simple Telex, VNI, VIQR; tone placement (old/new style); casing; inline composition; backspace/escape; syllable validation |
-| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / methods` |
-| `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) for the future OS adapters |
+| `crates/drakey-methods` | Reads a method from a TOML file: the four built-in methods ship as data in `data/methods/` |
+| `crates/drakey-session` | What an adapter drives: host capabilities, secure fields, inline or preedit, and a guard against deleting text the host rewrote |
+| `crates/drakey-config` | The configuration file (schema 1): the method, the tone style, the inline policy, the Unicode form, the per-application rules and the named profiles |
+| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / method check [--strict] / config check|show / apps / methods [--config]` |
+| `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) with the engine and the session, for the future OS adapters |
 
 No external dependencies; the core is `unsafe`-free. Details and honest gaps:
 [`docs/planning/22-implementation-status.md`](docs/planning/22-implementation-status.md).
 
 ## Try it
+
+Needs the Rust toolchain (install with [rustup](https://rustup.rs); `rust-toolchain.toml` selects stable).
+
+To type Vietnamese by hand, start the shell and type a line of keys:
+
+```bash
+cargo run -p drakey-cli -- shell        # vieejt -> việt, aa -> â, :quit ends
+```
+
+The shell does not type into other applications yet; the OS adapters that do that are not built.
+
+To try the engine in a browser, run `cargo run -p drakey-cli -- serve` and open <http://127.0.0.1:7878/>. The page is served on the loopback address only, and typed text is not logged.
+
+To edit the settings in a window, run the settings application from its own directory. It is a separate Cargo workspace, because its GUI toolkit needs a newer compiler than the root's minimum:
+
+```bash
+cd apps/settings && cargo run --release   # reads drakey.toml here; Save creates it
+```
+
+The window owns four settings (method, tone placement, inline editing, output form). Every other line of the file is kept as it was, and a save is refused if the result would not load.
 
 ```bash
 cargo test --workspace
@@ -25,10 +48,23 @@ cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
 cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
 cargo run -p drakey-cli -- bench --iters 20000
 cargo run -p drakey-cli -- validate nghiêng                 # valid
+cargo run -p drakey-cli -- method check data/methods/telex.toml
+cargo run -p drakey-cli -- method check --strict data/methods/telex.toml
+cargo run -p drakey-cli -- methods --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml
+cargo run -p drakey-cli -- apps data/apps/preedit.toml
+cargo run -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
+cargo run -p drakey-cli -- config check data/config/drakey.toml
+cargo run -p drakey-cli -- type --config data/config/drakey.toml vieejt
+cargo run -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
+cargo run -p drakey-cli -- config show data/config/drakey.toml --profile vni
+cargo run -p drakey-cli -- type --nfd vieejt                  # decomposed output
 cargo run -p drakey-cli -- --version
 ```
 
 ## Design in one paragraph
+
+A method is *data*: the same rule interpreter runs the built-in methods and a method that was loaded
+from a TOML file, so a new input method needs a file, not a rebuild.
 
 The engine is a pure function of the raw keys typed for the current word, so backspace is exact (pop a
 key and re-render) and behaviour is replayable in tests. Each keystroke returns either *pass through* or

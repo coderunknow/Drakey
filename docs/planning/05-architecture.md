@@ -64,14 +64,14 @@ drakey/
 ├─ Cargo.toml                     # workspace, resolver = "2", edition 2021, MSRV 1.75
 ├─ crates/
 │  ├─ drakey-core/                # ✅ implemented: letter/tone/syllable model, methods, engine
-│  ├─ drakey-methods/             # planned: TOML loader for method files (rules live in core today)
+│  ├─ drakey-methods/             # ✅ implemented: TOML reader + method file loader
 │  ├─ drakey-charset/             # planned: internal model <-> output encodings
 │  ├─ drakey-dict/                # planned: mmap dictionary format, journal (feature-gated)
 │  ├─ drakey-suggest/             # planned: completion/prediction/correction
 │  ├─ drakey-config/              # planned: schema, defaults, migration
-│  ├─ drakey-session/             # planned: adapter-facing orchestration
+│  ├─ drakey-session/             # ✅ implemented: capabilities, secure fields, inline/preedit
 │  ├─ drakey-ffi/                 # ✅ implemented: C ABI v1 (cdylib + rlib)
-│  ├─ drakey-cli/                 # ✅ implemented: type/check/bench/validate
+│  ├─ drakey-cli/                 # ✅ implemented: type/check/bench/validate/method
 │  └─ drakey-plugin-{api,host}/   # later (WASM)
 ├─ adapters/
 │  ├─ drakey-windows-tsf/         # cdylib, COM, Rust
@@ -161,6 +161,14 @@ pub enum Effect {
 
 pub enum DeleteSpec { Graphemes(u16), CodePoints(u16), Utf16(u16), Bytes(u16) }
 ```
+
+**Implemented subset (2026-12-14, open gap).** `drakey-session` emits three effects, not the
+nine above: `Replace { before: usize, text }` (the `Insert` and `ReplaceBefore` roles, with the count in
+code points), `Preedit { text }` (no `caret` or `visible` fields), and `CommitPreedit { text }`. A closed
+preedit is cleared with `Preedit { text: "" }`; `ClearPreedit` is not implemented. `Restore`,
+`CandidateWindow`, `Status`, and `DeleteSpec` are not implemented; they belong to the adapter tasks
+(T-111, T-204, T-209). Each session call returns at most one effect (see
+[22 §5](22-implementation-status.md)).
 
 Rules:
 
