@@ -182,7 +182,9 @@ fn options_from_query(query: &str) -> Result<Options, &'static str> {
 /// Whether the Host header names one of the allowed hosts. The port is ignored.
 fn host_allowed(authority: &str, allowed: &[String]) -> bool {
     let name = host_name(authority);
-    allowed.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))
+    allowed
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(name))
 }
 
 /// The host name of a Host value, without its port and without the brackets
@@ -227,7 +229,10 @@ fn write_response(stream: &mut impl Write, response: &Response) -> std::io::Resu
     write!(stream, "Content-Type: {}\r\n", response.content_type)?;
     let length = response.body.len();
     write!(stream, "Content-Length: {length}\r\n")?;
-    write!(stream, "Content-Security-Policy: {CONTENT_SECURITY_POLICY}\r\n")?;
+    write!(
+        stream,
+        "Content-Security-Policy: {CONTENT_SECURITY_POLICY}\r\n"
+    )?;
     stream.write_all(b"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n")?;
     stream.write_all(b"Referrer-Policy: no-referrer\r\nConnection: close\r\n\r\n")?;
     stream.write_all(&response.body)?;
@@ -359,8 +364,7 @@ mod tests {
         let chunked =
             "POST /api/type HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n";
         assert_eq!(read_request(chunked.as_bytes()).err(), Some(501));
-        let truncated =
-            "POST /api/type HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nab";
+        let truncated = "POST /api/type HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nab";
         assert_eq!(read_request(truncated.as_bytes()).err(), Some(400));
         let not_http = "hello\r\n\r\n";
         assert_eq!(read_request(not_http.as_bytes()).err(), Some(400));

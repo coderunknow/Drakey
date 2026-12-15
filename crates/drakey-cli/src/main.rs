@@ -418,10 +418,7 @@ const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 fn cmd_serve(args: &[String]) -> ExitCode {
     const USAGE: &str = "usage: drakey serve [--bind ADDR] [--allow-host NAME]...";
     let mut bind = String::from("127.0.0.1:7878");
-    let mut allowed: Vec<String> = LOOPBACK_HOSTS
-        .iter()
-        .map(|name| name.to_string())
-        .collect();
+    let mut allowed: Vec<String> = LOOPBACK_HOSTS.iter().map(|name| name.to_string()).collect();
     let mut index = 0;
     while let Some(arg) = args.get(index) {
         match (arg.as_str(), args.get(index + 1)) {
