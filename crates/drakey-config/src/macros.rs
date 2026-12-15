@@ -70,12 +70,18 @@ fn entries_of(value: &Value) -> Result<Vec<(String, String)>, Error> {
                 });
             }
         }
-        let key = table.get("key").and_then(Value::as_str).ok_or_else(|| Error {
-            message: "each 'macro' entry needs a string 'key'".to_string(),
-        })?;
-        let text = table.get("text").and_then(Value::as_str).ok_or_else(|| Error {
-            message: format!("macro {key:?} needs a string 'text'"),
-        })?;
+        let key = table
+            .get("key")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error {
+                message: "each 'macro' entry needs a string 'key'".to_string(),
+            })?;
+        let text = table
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error {
+                message: format!("macro {key:?} needs a string 'text'"),
+            })?;
         entries.push((key.to_string(), text.to_string()));
     }
     Ok(entries)
@@ -100,7 +106,11 @@ mod tests {
     #[test]
     fn the_schema_must_be_present_and_be_this_version() {
         let missing = parse_macros("[[macro]]\nkey = \"vn\"\ntext = \"x\"\n").expect_err("missing");
-        assert!(missing.message.contains("schema = 1"), "{}", missing.message);
+        assert!(
+            missing.message.contains("schema = 1"),
+            "{}",
+            missing.message
+        );
         let newer = parse_macros("schema = 2\n").expect_err("newer");
         assert!(newer.message.contains("unsupported"), "{}", newer.message);
     }

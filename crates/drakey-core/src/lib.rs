@@ -22,8 +22,8 @@ pub mod unicode;
 
 pub use condition::{Condition, Position};
 pub use engine::{Action, Engine, Options, DEFAULT_MAX_TOKEN_CHARS};
-pub use macros::{MacroError, Macros, MAX_KEY_LEN, MAX_TEXT_LEN};
 pub use letter::{compose, decompose, is_vowel_base, Letter, Shape};
+pub use macros::{MacroError, Macros, MAX_KEY_LEN, MAX_TEXT_LEN};
 pub use method::Method;
 pub use spec::{MethodSpec, Rule};
 pub use syllable::{ToneStyle, Word};
