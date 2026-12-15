@@ -37,41 +37,41 @@ After `bench/fresh-baseline.sha` points to the exact frozen SHA above, all subse
 
 ## Candidate validation against the frozen baseline
 
-- **Run:** [49555395541](https://github.com/coderunknow/Drakey/actions/runs/49555395541), job `paired A/B vs fresh frozen baseline (ubuntu, release)`, check run `152580471696`.
-- **Candidate SHA:** `9a2ab7d42ffcfe4018c46818356eef7eaccbd9c8`.
+- **Run:** [49556159321](https://github.com/coderunknow/Drakey/actions/runs/49556159321), job `paired A/B vs fresh frozen baseline (ubuntu, release)`, check run `152583159963`.
+- **Candidate SHA:** `f2123e3743b46a4670e5ddb9761bfa2b076b8f12`.
 - Same `ubuntu-latest` runner class, stable Rust toolchain, release build, `RUSTFLAGS=-D warnings`, `CARGO_TERM_COLOR=never`, Telex/default workload, 20,000 iterations, and five baseline-first interleaved repetitions as the calibration.
 - Checksum remained `1,560,000` on both sides for all five pairs.
 
 | Rep | Frozen `377c4d3` p50 µs | Candidate p50 µs | Frozen p99 µs | Candidate p99 µs | Frozen total ms | Candidate total ms | Checksum |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 0.100 | 0.096 | 0.167 | 0.163 | 149.070 | 144.697 | 1,560,000 |
-| 2 | 0.100 | 0.096 | 0.168 | 0.165 | 149.309 | 153.744 | 1,560,000 |
-| 3 | 0.100 | 0.098 | 0.166 | 0.196 | 148.870 | 150.049 | 1,560,000 |
-| 4 | 0.100 | 0.097 | 0.165 | 0.178 | 148.124 | 148.603 | 1,560,000 |
-| 5 | 0.101 | 0.098 | 0.176 | 0.194 | 151.925 | 149.774 | 1,560,000 |
+| 1 | 0.130 | 0.120 | 0.210 | 0.221 | 198.806 | 193.545 | 1,560,000 |
+| 2 | 0.130 | 0.120 | 0.221 | 0.201 | 200.221 | 191.704 | 1,560,000 |
+| 3 | 0.130 | 0.120 | 0.210 | 0.201 | 196.978 | 193.225 | 1,560,000 |
+| 4 | 0.121 | 0.120 | 0.221 | 0.211 | 198.292 | 193.435 | 1,560,000 |
+| 5 | 0.121 | 0.130 | 0.201 | 0.311 | 195.823 | 200.943 | 1,560,000 |
 
 | Metric (lower is better) | Frozen median | Candidate median | Frozen best (min) | Candidate best (min) | Frozen stdev | Candidate stdev |
 |---|---:|---:|---:|---:|---:|---:|
-| p50 (µs) | 0.100 | 0.097 | 0.100 | 0.096 | 0.000 | 0.001 |
-| p99 (µs) | 0.167 | 0.178 | 0.165 | 0.163 | 0.004 | 0.016 |
-| total (ms) | 149.070 | 149.774 | 148.124 | 144.697 | 1.448 | 3.247 |
+| p50 (µs) | 0.130 | 0.120 | 0.121 | 0.120 | 0.005 | 0.004 |
+| p99 (µs) | 0.210 | 0.211 | 0.201 | 0.201 | 0.009 | 0.047 |
+| total (ms) | 198.292 | 193.435 | 195.823 | 191.704 | 1.692 | 3.639 |
 
-The median p50 is 0.003 µs lower, but median p99 is 0.011 µs higher and median total is 0.704 ms higher; candidate spread is also wider. Best-of-five values are supplemental and do not overturn the medians. No performance gain is claimed; the CLI/engine microbenchmark does not model host text-service latency.
+P50 and total medians are lower in this paired run; p99 median is 0.001 µs higher, and candidate p99 spread is materially wider. Best-of-five values are supplemental and do not override the medians. This is no blanket performance claim: the comparison is one five-pair engine/CLI microbenchmark and does not model host text-service latency. The earlier run at candidate `9a2ab7d` is a different source SHA and is not pooled with this result.
 
 ## Separate comparison against the branch's pre-change source
 
-This is a different comparison, not pooled with the frozen-baseline results above. Run `49555395541`, job `paired A/B vs pre-change`, compared `20676f9c334090794876e6dd30a4caa4b7bbdaf4` with candidate `9a2ab7d42ffcfe4018c46818356eef7eaccbd9c8`, under the same runner/build/workload/repetition conditions. All checksums matched at `1,560,000`.
+This is a different comparison, not pooled with the frozen-baseline results above. Run `49556159321`, job `paired A/B vs pre-change`, compared `20676f9c334090794876e6dd30a4caa4b7bbdaf4` with candidate `f2123e3743b46a4670e5ddb9761bfa2b076b8f12`, under the same runner/build/workload/repetition conditions. All checksums matched at `1,560,000`.
 
 | Rep | Pre-change p50 µs | Candidate p50 µs | Pre-change p99 µs | Candidate p99 µs | Pre-change total ms | Candidate total ms |
 |---:|---:|---:|---:|---:|---:|---:|
-| 1 | 0.261 | 0.120 | 0.701 | 0.201 | 388.677 | 192.651 |
-| 2 | 0.261 | 0.121 | 0.692 | 0.211 | 388.621 | 194.758 |
-| 3 | 0.271 | 0.120 | 0.721 | 0.201 | 396.717 | 192.225 |
-| 4 | 0.260 | 0.120 | 0.691 | 0.201 | 385.951 | 192.955 |
-| 5 | 0.261 | 0.120 | 0.702 | 0.201 | 390.152 | 193.488 |
+| 1 | 0.180 | 0.093 | 0.515 | 0.157 | 277.975 | 143.226 |
+| 2 | 0.179 | 0.093 | 0.515 | 0.158 | 277.119 | 144.115 |
+| 3 | 0.179 | 0.093 | 0.521 | 0.157 | 277.018 | 144.176 |
+| 4 | 0.179 | 0.094 | 0.513 | 0.159 | 275.904 | 144.320 |
+| 5 | 0.177 | 0.093 | 0.514 | 0.157 | 275.256 | 143.393 |
 
-The reported medians were p50 `0.261 → 0.120 µs`, p99 `0.701 → 0.201 µs`, and total `388.677 → 192.955 ms`; best/min values were p50 `0.260 → 0.120 µs`, p99 `0.691 → 0.201 µs`, and total `385.951 → 192.225 ms`. This large delta belongs to that separate source comparison and is not attributed to the current config/CI tranche; the frozen-baseline comparison above is the relevant no-regression check.
+The reported medians were p50 `0.179 → 0.093 µs`, p99 `0.515 → 0.157 µs`, and total `277.018 → 144.115 ms`; best/min values were p50 `0.177 → 0.093 µs`, p99 `0.513 → 0.157 µs`, and total `275.256 → 143.226 ms`. This large delta belongs to that separate source comparison and is not attributed to the current config/CI tranche; the frozen-baseline comparison above is the relevant check.
 
 ## Separate comparison against `bench/baseline.sha`
 
-The ordinary paired job in the same run compared `62d25d7c488058509e7f34173945ee37fa346802` with candidate `9a2ab7d42ffcfe4018c46818356eef7eaccbd9c8`; this is another non-pooled comparison. The check annotation reported best p50 `0.12 → 0.12 µs`, best p99 `0.21 → 0.21 µs`, best total `186.881 → 194.185 ms`, with checksums `1,560,000` on both sides. It is not used as the acceptance comparison because the fresh baseline SHA above was explicitly frozen for this audit.
+The ordinary paired job in the same run compared `62d25d7c488058509e7f34173945ee37fa346802` with candidate `f2123e3743b46a4670e5ddb9761bfa2b076b8f12`; this is another non-pooled comparison. The check annotation reported best p50 `0.07 → 0.08 µs`, best p99 `0.121 → 0.12 µs`, best total `113.813 → 118.789 ms`, with checksums `1,560,000` on both sides. It is not used as the acceptance comparison because the fresh baseline SHA above was explicitly frozen for this audit.

@@ -22,9 +22,9 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
 | `data/config/drakey.toml` | The configuration file, schema 1 | Implemented, checked by CI |
 | `docs/user-guide.md` | English and Vietnamese guide to the current CLI, settings preview, limits, privacy, and pre-alpha limitations | Draft for current preview; not a complete 1.0 user guide |
-| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and MSRV gate; Ubuntu, Windows x64, Windows ARM64 and macOS matrix; bounded diagnostics for test and cross-target failures; third-party actions pinned to verified commit SHAs | Implemented; Windows ARM64 is now blocking, settings matrix and action upgrades await CI verification |
+| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and MSRV gate; Ubuntu, Windows x64, Windows ARM64 and macOS matrix; bounded diagnostics for test and cross-target failures; third-party actions pinned to verified commit SHAs | Root CI passed on all four runners and cross-target check at `f2123e3`; Windows ARM64 is blocking. Settings matrix/audit remains separate and pending |
 
-The portable root workspace has **zero** registry dependencies; the core is `std`-only and `#![forbid(unsafe_code)]`. The separate settings workspace depends on `eframe` 0.38 and its transitive GUI stack; the settings workflow now checks that dependency graph against `deny.toml`. No release artifacts or complete generated third-party notice inventory exist yet. The FFI crate is the only current root crate allowed `unsafe`, and every block carries a `SAFETY` comment.
+The portable root workspace has **zero** registry dependencies; the core is `std`-only and `#![forbid(unsafe_code)]`. The separate settings workspace depends on `eframe` 0.38 and its transitive GUI stack; its workflow is configured to check that graph against `deny.toml`, but fresh audit failed on Ubuntu in run `49556172156` (exit 4); job-log download returned EOF, leaving the exact cause undiagnosed. The workflow now emits bounded diagnostics for lockfile resolution and cargo-deny on its next run. No settings `Cargo.lock` is committed yet, so the workflow currently resolves dependencies at build time; this is not a reproducible release graph. No release artifacts or complete generated third-party notice inventory exist yet. The FFI crate is the only current root crate allowed `unsafe`, and every block carries a `SAFETY` comment.
 
 ### Engine surface
 
@@ -239,9 +239,10 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   loader is right to accept it (test `circumflex_on_a_loads_because_a_takes_it`). Not a defect: `display()`
   on file names is used for messages only; the path itself stays a `PathBuf`. The `expect` in an FFI queue
   path was removed with the queue; the one-effect-per-call invariant holds (checked by the session's random
-  sequence test, not by the type). CodeRabbit's automatic review is skipped for this open-source repository
-  ("manual review required"); the request `@coderabbitai full review` (comment 7702910097) got no reply.
-  A manual trigger from the owner is needed.
+  sequence test, not by the type). CodeRabbit's automatic check is skipped for this open-source repository
+  ("manual review required"). The fresh `/coderabbitai review` request (PR comment 7737084229) did not
+  start a review: the connected review connector returned a code-review usage-limit message. No new
+  CodeRabbit review is available for this revision; a maintainer-triggered review remains outstanding.
 - **CodeRabbit review 6333124010 on `dea0dd4`: triaged in `da36922`–`1b10e66`.** Fixed: a token that would
   roll over is committed before the key in preedit mode, so the window is not dropped (`Engine::would_roll_over`);
   a NUL key ends the word and never reaches the engine; a rule that disables the engine closes the open token;
@@ -321,9 +322,9 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   empty `Preedit` is untested.
 - **Phase 0 items not done here.** The workspace has six crates, not the nine in T-002: `charset`,
   `dict` and `suggest` belong to later phases, and empty placeholders would add no behaviour, so they were
-  not created. CI now tests Ubuntu, Windows x64, Windows ARM64 and macOS; Windows ARM64 is blocking, with
-  the fresh matrix run pending. Cross-target checks compile Windows x86/ARM64 and macOS x64/ARM64, but do
-  not replace execution on those systems. The decisions D1–D7 in [21](21-open-decisions.md) are not
+  not created. CI now tests Ubuntu, Windows x64, Windows ARM64 and macOS; all four root test runners passed
+  the fresh blocking matrix in run `49556172287`. Cross-target checks compile Windows x86/ARM64 and macOS
+  x64/ARM64, but do not replace execution on those systems. The decisions D1–D7 in [21](21-open-decisions.md) are not
   recorded: they need the owner. No maintainer or code owner is named, so `CODEOWNERS` is not set up.
 - **Supply chain.** The `deny` workflow audits the portable root graph by category (licences, bans, sources,
   advisories). The independent settings workspace has a separate workflow configured to generate its lockfile
@@ -370,8 +371,8 @@ still an expansion when it is the whole word. Letters only: a digit key (VNI) is
    inventory and the English corpus do not.
 4. `T-201` migration chain (ADR-0012): the schema is still version 1, so the chain would be empty. Add
    it when the first schema change is decided, as pure functions, with a test per step.
-5. Phase 0 exit criterion 1 names a `windows-11-arm` runner. Repeated historical runs passed, so the
-   runner is now blocking in the test matrix; the first run after promotion and these changes is pending.
+5. Phase 0 exit criterion 1 names a `windows-11-arm` runner. Repeated historical runs and the fresh
+   blocking matrix in `49556172287` passed; keep the runner blocking.
 6. Owner decisions still open: D1–D7 ([21](21-open-decisions.md)); ADR-0012 unknown keys (refused in code,
    ignored in the ADR); the `insert` text length (one letter in code, up to 8 in the spec); the C ABI
    one-effect-per-call and the policy warning channel; `rw` (the spec's `insert` rule); the human merge.

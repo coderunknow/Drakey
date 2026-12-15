@@ -63,5 +63,6 @@ jobs:
       - name: resolve and audit settings dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
-          cargo generate-lockfile
-          cargo deny --config ../../deny.toml check
+          cargo generate-lockfile > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh resolve out.txt; exit 1; }
+          cargo deny --config ../../deny.toml check > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh cargo-deny out.txt; exit 1; }
+          cat out.txt
