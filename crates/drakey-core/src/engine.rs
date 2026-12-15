@@ -170,11 +170,12 @@ impl Engine {
     /// True when offering `ch` would first close the open word because it is
     /// full (`max_token_chars` keys). The word is then gone from the engine
     /// without a `PassThrough`, so an adapter that shows the word in a preedit
-    /// must commit it before the key; the session does that.
+    /// must commit it before the key; the session does that. An escaped
+    /// literal rolls over like any other key; the escape character itself
+    /// does not, since it only sets the escape.
     #[must_use]
     pub fn would_roll_over(&self, ch: char) -> bool {
         self.options.enabled
-            && !self.pending_escape
             && self.escape_char() != Some(ch)
             && self.raw.len() >= self.options.max_token_chars
     }
@@ -299,6 +300,11 @@ impl Engine {
         }
         if self.pending_escape {
             self.pending_escape = false;
+            // The literal is bounded like any key: a full token is closed
+            // first, so repeated escape pairs cannot grow the token.
+            if self.raw.len() >= self.options.max_token_chars {
+                self.close();
+            }
             let escaped = Key {
                 ch: ch.to_ascii_lowercase(),
                 typed: ch,
@@ -1024,6 +1030,21 @@ mod tests {
         e.set_options(same);
         feed(&mut e, '\'');
         assert_eq!(buffer, "a'");
+    }
+
+    #[test]
+    fn an_escaped_literal_is_bounded_by_the_token_limit() {
+        let mut e = Engine::new(Options {
+            method: Method::Viqr,
+            max_token_chars: 2,
+            ..Options::default()
+        });
+        // A full token is closed before the escaped letter, as before any key.
+        assert_eq!(type_keys(&mut e, "bc\\a"), "bca");
+        assert_eq!(e.text(), "a");
+        // Repeated escape pairs never hold more keys than the limit.
+        type_keys(&mut e, "\\a\\a\\a\\a");
+        assert!(e.raw_keys().chars().count() <= 2, "{}", e.raw_keys());
     }
 
     #[test]

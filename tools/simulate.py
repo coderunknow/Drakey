@@ -472,6 +472,10 @@ class Engine:
             return
         if self.pending_escape:
             self.pending_escape = False
+            # The literal is bounded like any key (the Rust engine closes a full token first).
+            if self.raw >= self.max_token_chars:
+                self.close()
+                self.rolled_over = True
             self.word.push_case(ch.lower(), ch.isascii() and ch.isupper())
             self.raw += 1
             self.emit()

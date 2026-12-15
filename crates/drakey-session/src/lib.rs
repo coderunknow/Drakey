@@ -1571,6 +1571,32 @@ mod tests {
     }
 
     #[test]
+    fn a_full_preedit_word_is_committed_before_an_escaped_literal() {
+        let mut session = Session::new(Options {
+            method: Method::Viqr,
+            max_token_chars: 2,
+            ..Options::default()
+        });
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        session.set_inline_edit(InlineEdit::Never);
+        session.key('b');
+        session.key('c');
+        session.key('\\');
+        let outcome = session.key('a');
+        assert!(!outcome.consumed, "the literal goes through to the host");
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::CommitPreedit {
+                text: "bc".to_string()
+            }]
+        );
+    }
+
+    #[test]
     fn a_host_that_reports_a_shaped_base_is_recognised() {
         let mut session = session();
         session.set_capabilities(Capabilities {
