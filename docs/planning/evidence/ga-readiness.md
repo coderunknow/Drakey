@@ -66,8 +66,8 @@ All PR review threads were resolved at assessed head `229464d`. Recently verifie
 - Files: the configuration, method and text-expansion files are read with a 1 MiB bound, checked before parsing.
 - Parser: a deterministic corpus of hostile and generated inputs, including 4,096 levels of nesting, is refused
   without a panic or an overflow.
-- Settings: the atomic-save allocator avoids choosing the destination as its own temporary name; regression
-  coverage checks the destination remains absent until the complete temporary is ready.
+- Settings: the atomic-save allocator avoids exact and ASCII-case-equivalent destination names; regression
+  coverage checks the destination remains absent until the complete temporary is ready. CI validation is pending.
 - Playground: duplicate Origin headers, invalid header-name characters and non-decimal Content-Length values
   are rejected, in addition to strict Host-authority checks.
 - CI: same-repository PR summaries can carry bounded cross-target compiler details; fork builds retain downloadable

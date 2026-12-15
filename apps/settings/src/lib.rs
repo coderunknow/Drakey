@@ -205,9 +205,15 @@ fn create_temporary_file(
     for _ in 0..32 {
         let sequence = sequence_counter.fetch_add(1, Ordering::Relaxed);
         let candidate = parent.join(format!(".drakey-{}-{sequence}.tmp", std::process::id()));
-        // The candidate shares the destination's parent, so matching names
-        // would make create_new expose a partial settings document directly.
-        if candidate.file_name() == path.file_name() {
+        // Compare ASCII case-insensitively: Windows and some macOS volumes
+        // treat differently cased names as the same path. Opening such a
+        // candidate could expose a partial settings document as the destination.
+        if candidate
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .zip(path.file_name().and_then(std::ffi::OsStr::to_str))
+            .is_some_and(|(candidate, destination)| candidate.eq_ignore_ascii_case(destination))
+        {
             continue;
         }
         let mut options = std::fs::OpenOptions::new();
@@ -416,13 +422,13 @@ mod tests {
     }
 
     #[test]
-    fn a_temporary_candidate_never_creates_the_destination_early() {
+    fn a_case_insensitive_temporary_candidate_never_creates_the_destination_early() {
         use std::sync::atomic::AtomicU64;
 
         let dir =
             std::env::temp_dir().join(format!("drakey-settings-collision-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
-        let destination_name = format!(".drakey-{}-0.tmp", std::process::id());
+        let destination_name = format!(".DRAKEY-{}-0.TMP", std::process::id());
         let path = dir.join(destination_name);
         let sequence = AtomicU64::new(0);
 

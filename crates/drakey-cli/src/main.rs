@@ -875,10 +875,7 @@ fn load_method(path: Option<&std::path::Path>, options: Options) -> Result<Engin
 /// Returns the lines to print on standard output and the reason the file
 /// fails, if it does. A warning is reported but only fails the file under
 /// `strict`.
-fn check_method_text(
-    text: &str,
-    strict: bool,
-) -> (Vec<String>, Option<String>, Option<String>) {
+fn check_method_text(text: &str, strict: bool) -> (Vec<String>, Option<String>, Option<String>) {
     match drakey_methods::load(text) {
         Ok(method) => {
             let rules = method.spec.rules.len();
@@ -1082,7 +1079,8 @@ fn cmd_methods(args: &[String]) -> ExitCode {
     }
     files.sort();
     files.dedup();
-    let mut ids = std::collections::BTreeMap::new();
+    let mut ids: std::collections::BTreeMap<String, std::path::PathBuf> =
+        std::collections::BTreeMap::new();
     for file in &files {
         let text = match read_bounded(file) {
             Ok(text) => text,
@@ -1195,10 +1193,8 @@ fn validate_config_methods(
     explicit_files.sort();
     explicit_files.dedup();
     for file in explicit_files {
-        let text = read_bounded(&file)
-            .map_err(|error| format!("{}: {error}", file.display()))?;
-        drakey_methods::load(&text)
-            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let text = read_bounded(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        drakey_methods::load(&text).map_err(|error| format!("{}: {error}", file.display()))?;
     }
     for id in method_ids {
         method_file_for_id(config_path, config, &id)?;
@@ -1657,7 +1653,7 @@ mod tests {
     use super::{
         bench_json, check_method_text, describe, expected_effects, method_file_for_id,
         method_paths, percentile, resolve_against, self_test, type_into, type_lines,
-        validate_batch,
+        validate_batch, validate_config_methods,
     };
     use drakey_core::{Action, Engine, Options};
 
@@ -1960,7 +1956,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("drakey-duplicate-id-{}", std::process::id()));
         let methods = root.join("methods");
         std::fs::create_dir_all(&methods).expect("directory");
-        let method = "schema = 1\nid = \"same\"\n\n[[rule]]\nkey = \"z\"\nkind = \"insert\"\ntext = \"q\"\n";
+        let method =
+            "schema = 1\nid = \"same\"\n\n[[rule]]\nkey = \"z\"\nkind = \"insert\"\ntext = \"q\"\n";
         std::fs::write(methods.join("one.toml"), method).expect("first method");
         std::fs::write(methods.join("two.toml"), method).expect("second method");
         let config = drakey_config::Config::parse(
@@ -1982,7 +1979,8 @@ mod tests {
         ));
         let methods = root.join("methods");
         std::fs::create_dir_all(&methods).expect("directory");
-        let method = "schema = 1\nid = \"same\"\n\n[[rule]]\nkey = \"z\"\nkind = \"insert\"\ntext = \"q\"\n";
+        let method =
+            "schema = 1\nid = \"same\"\n\n[[rule]]\nkey = \"z\"\nkind = \"insert\"\ntext = \"q\"\n";
         std::fs::write(methods.join("one.toml"), method).expect("method");
         let config = drakey_config::Config::parse(
             "schema = 1\nmethod = \"same\"\nmethod_dir = \"methods\"\n\n[[profile]]\nname = \"again\"\nmethod = \"same\"\n",
@@ -2013,7 +2011,9 @@ mod tests {
         let config_path = root.join("drakey.toml");
         let result = validate_config_methods(config_path.to_str().expect("utf-8"), &config);
         let _ = std::fs::remove_dir_all(&root);
-        assert!(result.expect_err("missing profile file").contains("missing.toml"));
+        assert!(result
+            .expect_err("missing profile file")
+            .contains("missing.toml"));
     }
 
     #[test]

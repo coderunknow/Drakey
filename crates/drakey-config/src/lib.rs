@@ -746,7 +746,9 @@ mod tests {
         .expect("the file is valid");
         let profile = config.profile("custom").expect("the profile is found");
         assert_eq!(profile.method_id.as_deref(), Some("ascii-check"));
-        let applied = config.with_profile("custom").expect("the profile is applied");
+        let applied = config
+            .with_profile("custom")
+            .expect("the profile is applied");
         assert_eq!(applied.method, Method::Telex);
         assert_eq!(applied.method_id.as_deref(), Some("ascii-check"));
         assert_eq!(applied.method_file, None);

@@ -16,7 +16,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
 | `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
 | `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate [--stdin] [--json] / method check / config check\|show / apps / methods / diagnose` + strict bounded JSON reader | Implemented, exercised by CI |
-| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. Settings reads are capped at 1 MiB. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; the CI workflow is configured to format, lint, test and build on Ubuntu, Windows and macOS, and run cargo-deny for the app graph on Ubuntu. Native window display is not tested; no native IME is integrated |
+| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. Settings reads are capped at 1 MiB. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; the new Ubuntu/Windows/macOS workflow matrix and Ubuntu cargo-deny audit are configured. The first fresh matrix stopped at formatting before tests/build/audit; verification is pending. Native window display is not tested; no native IME is integrated |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
@@ -97,8 +97,9 @@ The portable root workspace has **zero** registry dependencies; the core is `std
   replacement, and are mode `0600` on Unix. Collision retries support concurrent writers; short temporary
   names support long config filenames. The allocator skips a temporary candidate that matches the chosen
   destination name, so it cannot expose a partial document even when a user picks a generated temp name.
-  This prevents following a pre-created `.tmp` symlink and avoids exposing newly written config contents
-  to other local users.
+  Candidate comparison is ASCII case-insensitive, covering case-insensitive Windows/macOS volumes as well
+  as an exact basename match. This prevents following a pre-created `.tmp` symlink and avoids exposing
+  newly written config contents to other local users.
 - **CLI/parser resource and correctness hardening:** configuration, method and policy documents are capped
   at 1 MiB and 2,048 syntactic items (tables, assignments and array elements), bounding parser work and
   allocations; TOML nesting is capped at 64. Transcript files and `type --stdin` are capped at 64 MiB;
