@@ -62,7 +62,8 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
     let mut reader = BufReader::new(stream.take(MAX_HEAD_BYTES));
     let mut line = String::new();
     read_line(&mut reader, &mut line)?;
-    let fields: Vec<&str> = line.trim_end().split(' ').collect();
+    let request_line = line.strip_suffix("\r\n").ok_or(400u16)?;
+    let fields: Vec<&str> = request_line.split(' ').collect();
     let (method, target) = match fields.as_slice() {
         [method, target, version] if *version == "HTTP/1.1" => {
             (method.to_string(), target.to_string())
@@ -81,7 +82,7 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
             // The head ended before its blank line, or ran past its limit.
             return Err(400);
         }
-        let text = line.trim_end_matches(['\r', '\n']);
+        let text = line.strip_suffix("\r\n").ok_or(400u16)?;
         if text.is_empty() {
             break;
         }
@@ -132,7 +133,16 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
 }
 
 fn read_line(reader: &mut impl BufRead, line: &mut String) -> Result<usize, u16> {
-    reader.read_line(line).map_err(|_| 400)
+    let bytes = reader.read_line(line).map_err(|_| 400)?;
+    if bytes != 0 {
+        let Some(content) = line.strip_suffix("\r\n") else {
+            return Err(400);
+        };
+        if content.contains(['\r', '\n']) {
+            return Err(400);
+        }
+    }
+    Ok(bytes)
 }
 
 /// Whether a header field name uses only the HTTP token characters.
@@ -385,6 +395,17 @@ mod tests {
             "GET / HTTP/1.1\r\nHost : localhost\r\n\r\n",
             "POST /api/type HTTP/1.1\r\nHost: localhost\r\nContent-Length: +1\r\n\r\na",
         ] {
+            assert_eq!(read_request(text.as_bytes()).err(), Some(400), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn request_lines_require_crlf_and_exact_spacing() {
+        let lf_only = "GET / HTTP/1.1\nHost: localhost\n\n";
+        let trailing_space = "GET / HTTP/1.1 \r\nHost: localhost\r\n\r\n";
+        let missing_terminator = "GET / HTTP/1.1\r";
+        let embedded_cr = "GET / HTTP/1.1\r\r\nHost: localhost\r\n\r\n";
+        for text in [lf_only, trailing_space, missing_terminator, embedded_cr] {
             assert_eq!(read_request(text.as_bytes()).err(), Some(400), "{text:?}");
         }
     }

@@ -104,8 +104,8 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   batch validation stays capped at 1 MiB. Methods directories are limited to 256 TOML files and 4,096
   entries, and directory iteration errors are reported instead of silently skipped. The browser playground
   validates Host authorities strictly (including bracketed IPv6 and decimal `u16` ports), avoiding malformed
-  authorities being normalized into an allowed origin. HTTP parsing rejects duplicate Origin headers,
-  non-token header names and non-decimal Content-Length values. Benchmark `--iters` is bounded; unknown method/style/
+  authorities being normalized into an allowed origin. HTTP parsing requires CRLF request lines with exact
+  spacing, and rejects duplicate Origin headers, non-token header names and non-decimal Content-Length values. Benchmark `--iters` is bounded; unknown method/style/
   Unicode values are errors. The JSONL reader validates number syntax, surrogate pairs and duplicate object
   keys with a 1 MiB document limit.
 
@@ -113,7 +113,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 297 | core 87, session 56, methods 51, configuration 34, FFI 21, CLI 48. Counted from the `#[test]` attributes in the source at this head; CI runs the suite on Linux, Windows and macOS. |
+| Unit tests (`src/`) | 298 | core 87, session 56, methods 51, configuration 34, FFI 21, CLI 49. Counted from the `#[test]` attributes in the source at this head; CI runs the suite on Linux, Windows and macOS. |
 | Settings app unit tests | 14 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety, long-filename and temporary/destination-collision regression coverage; built in its separate workspace and verified by its latest CI run. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
