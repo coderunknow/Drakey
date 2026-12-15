@@ -220,6 +220,13 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   changes behaviour on those hosts. That is a design decision and was not made without a local build.
   Open, owner decisions: the rollover-passes-key-uncomposed behaviour and the C ABI one-effect-per-call rule
   (both are the same question for the session and the engine).
+- **CodeRabbit review on `dc6cb55`: triaged in `092d804`–`9d44a94`.** Fixed: a doubled VIQR escape passes through
+  in `tools/simulate.py` (it returned nothing); the evidence docs now list each workflow's real triggers and the
+  limits of the M24 scan and the dependency check; a method file or method directory with a non-UTF-8 name is
+  loaded under its own name (the lossy string had renamed it). The macOS run refuses such names, so that test
+  is skipped there. The `fmt` comment is written only by the run for the current head (narrowed, not atomic).
+  Open and deferred: an escaped letter can grow a token past `max_token_chars` (the rollover contract is the
+  owner's decision); `t_elex` as a custom method id reads as built-in Telex (the alias policy is the owner's).
 - **Insert and append `text` takes exactly one Vietnamese letter.** [08 §3.4](08-spec-methods.md) refuses a
   `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
   (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
