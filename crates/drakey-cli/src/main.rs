@@ -613,7 +613,8 @@ fn load_method(path: Option<&std::path::Path>, options: Options) -> Result<Engin
     };
     // The path is opened as given: a lossy string would name another file.
     let shown = path.display();
-    let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {shown}: {err}"))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|err| format!("cannot read {shown}: {err}"))?;
     let method = drakey_methods::load(&text).map_err(|err| format!("{shown}: {err}"))?;
     Ok(Engine::from_spec(method.spec(), options))
 }
@@ -1050,7 +1051,10 @@ fn cmd_config_show(args: &[String]) -> ExitCode {
         println!("method_id: {id}");
     }
     if let Some(method_file) = &config.method_file {
-        println!("method_file: {}", resolve_against(path, method_file).display());
+        println!(
+            "method_file: {}",
+            resolve_against(path, method_file).display()
+        );
     }
     println!("tone_style: {}", config.tone_style.name());
     println!("inline_edit: {}", config.inline_edit.name());
@@ -1314,7 +1318,7 @@ mod tests {
             ("/config.toml", "../x", "/x"),
         ];
         for (config, named, expected) in cases {
-            let got = std::path::PathBuf::from(resolve_against(config, named));
+            let got = resolve_against(config, named);
             assert_eq!(
                 got,
                 std::path::PathBuf::from(expected),
