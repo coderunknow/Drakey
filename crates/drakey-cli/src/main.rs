@@ -1129,8 +1129,8 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_method_text, describe, load_method, method_file_for_id, method_paths,
-        percentile, resolve_against, self_test, type_into, type_lines,
+        bench_json, check_method_text, describe, method_file_for_id, method_paths, percentile,
+        resolve_against, self_test, type_into, type_lines,
     };
     use drakey_core::{Action, Engine, Options};
 
@@ -1249,6 +1249,8 @@ mod tests {
     #[test]
     fn a_method_file_with_a_non_utf8_name_loads_under_that_name() {
         use std::os::unix::ffi::OsStrExt;
+        // Imported here, not with the module: only this unix-only test uses it.
+        use super::load_method;
         let root = std::env::temp_dir().join(format!("drakey-nonutf8-{}", std::process::id()));
         let methods = root.join("methods");
         std::fs::create_dir_all(&methods).expect("directory");
