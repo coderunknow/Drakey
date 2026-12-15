@@ -118,6 +118,9 @@ jobs:
           run_check cli-version cargo run --quiet -p drakey-cli -- --version
           run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q p99_us'
           if [ "$RUNNER_OS" = "Linux" ]; then
+            # The playground end to end: the real binary, a real socket, the page, a
+            # typed word, and a cross-site POST refused. The server is stopped afterwards.
+            run_check cli-serve bash -c 'cargo build --quiet -p drakey-cli && { ./target/debug/drakey serve --bind 127.0.0.1:7878 >/dev/null 2>&1 & echo $! > serve.pid; } && for i in $(seq 1 60); do curl -sf http://127.0.0.1:7878/ >/dev/null && break; sleep 1; done; page=$(curl -sf http://127.0.0.1:7878/); typed=$(curl -sf -X POST -H "X-Drakey-Request: 1" --data-binary "vieejt nam" "http://127.0.0.1:7878/api/type?method=telex"); refused=$(curl -s -o /dev/null -w "%{http_code}" -X POST --data-binary x http://127.0.0.1:7878/api/type); kill $(cat serve.pid); echo "$page" | grep -q "Drakey playground" && [ "$typed" = "việt nam" ] && [ "$refused" = 403 ]'
             # Enforce the declared MSRV on one runner.
             run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'
           fi
