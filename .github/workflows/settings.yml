@@ -35,11 +35,17 @@ jobs:
         run: >
           sudo apt-get update &&
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libgl1-mesa-dev
+      # Each check writes its output to a file, so a failure is annotated with the
+      # diff or the error text (see .github/scripts/annotate-failure.sh).
       - name: format
-        run: cargo fmt --all -- --check
+        run: |
+          cargo fmt --all -- --check > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh format out.txt; exit 1; }
       - name: lint
-        run: cargo clippy --all-targets -- -D warnings
+        run: |
+          cargo clippy --all-targets -- -D warnings > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh clippy out.txt; exit 1; }
       - name: test
-        run: cargo test --all-targets
+        run: |
+          cargo test --all-targets > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh test out.txt; exit 1; }
       - name: build
-        run: cargo build --release
+        run: |
+          cargo build --release > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh build out.txt; exit 1; }
