@@ -138,11 +138,9 @@ fn read_line(reader: &mut impl BufRead, line: &mut String) -> Result<usize, u16>
 /// Whether a header field name uses only the HTTP token characters.
 fn valid_header_name(name: &str) -> bool {
     !name.is_empty()
-        && name.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || matches!(byte, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-'
-                    | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
-        })
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
 }
 
 /// The answer to one request, given the host names this server accepts.
