@@ -95,11 +95,13 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   replacement, and are mode `0600` on Unix. Collision retries support concurrent writers; short temporary
   names support long config filenames. This prevents following a pre-created `.tmp` symlink and avoids
   exposing newly written config contents to other local users.
-- **CLI resource/correctness hardening:** configuration, method and policy documents are capped at 1 MiB;
-  transcript files and `type --stdin` at 64 MiB; batch validation stays capped at 1 MiB. Methods directories
-  are limited to 256 TOML files and 4,096 entries, and directory iteration errors are reported instead of
-  silently skipped. Benchmark `--iters` is bounded; unknown method/style/Unicode values are errors. The JSONL
-  reader validates number syntax, surrogate pairs and duplicate object keys with a 1 MiB document limit.
+- **CLI/parser resource and correctness hardening:** configuration, method and policy documents are capped
+  at 1 MiB and 2,048 syntactic items (tables, assignments and array elements), bounding parser work and
+  allocations; TOML nesting is capped at 64. Transcript files and `type --stdin` are capped at 64 MiB;
+  batch validation stays capped at 1 MiB. Methods directories are limited to 256 TOML files and 4,096
+  entries, and directory iteration errors are reported instead of silently skipped. Benchmark `--iters` is
+  bounded; unknown method/style/Unicode values are errors. The JSONL reader validates number syntax,
+  surrogate pairs and duplicate object keys with a 1 MiB document limit.
 
 ### Test inventory
 
@@ -275,8 +277,11 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
   (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
   text needs an engine change. Stricter than the spec, and not yet decided by the owner.
-- **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
-  reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
+- **Benchmarks:** the CLI microbenchmark was run on GitHub-hosted Linux runners, not reference hardware.
+  The fresh paired A/B run uses the exact pre-product-change source SHA and records the runner, workload,
+  medians, spread, best values and negative signal in
+  [`evidence/phase-2/bench-fresh-2026-12-15.md`](evidence/phase-2/bench-fresh-2026-12-15.md). It does not
+  satisfy the target-device latency gate ([20 §5](20-criteria.md)).
 - **Telex `w` after a consonant with no vowel stays literal** (`rw` is `rw`, not `rư`). The spec
   ([08 §2](08-spec-methods.md)) makes `w` a `ư` only when it is standalone; whether `rw` should give
   `rư` is a decision for the spec, not a bug fix. The corpus avoids the case (`ruwngf` for `rừng`).
