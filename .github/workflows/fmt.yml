@@ -38,6 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           # A comment body is limited to 65536 characters. A larger patch is
@@ -49,6 +50,13 @@ jobs:
             patch_text="$(cat fmt.patch)"
           fi
           body="$(printf '<!-- drakey-fmt -->\n`cargo fmt --all` would change this branch. Apply the patch below and push the result.\n\n```diff\n%s\n```\n' "$patch_text")"
+          # A newer push may have moved the PR on since this run started. Only the
+          # run for the current head may write the comment.
+          current="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.head.sha')"
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "head is now $current, not $HEAD_SHA: leaving the comment to that run"
+            exit 0
+          fi
           existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.body | contains("<!-- drakey-fmt -->")) | .id' | head -n 1)"
           if [ -n "$existing" ]; then
@@ -84,8 +92,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          # A newer push may have moved the PR on since this run started. Only the
+          # run for the current head may write the comment.
+          current="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.head.sha')"
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "head is now $current, not $HEAD_SHA: leaving the comment to that run"
+            exit 0
+          fi
           existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.body | contains("<!-- drakey-fmt -->")) | .id' | head -n 1)"
           if [ -n "$existing" ]; then
