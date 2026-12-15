@@ -683,7 +683,10 @@ fn conflicts(
 }
 
 fn conflict_message(path: &[Segment]) -> String {
-    format!("'{}' conflicts with a value or table of the same name", render(path))
+    format!(
+        "'{}' conflicts with a value or table of the same name",
+        render(path)
+    )
 }
 
 /// Builds the nested value of a group of entries.
