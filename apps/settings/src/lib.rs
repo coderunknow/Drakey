@@ -176,41 +176,8 @@ fn type_line(engine: &mut Engine, keys: &str) -> String {
 /// Returns the error of the write or of the rename.
 pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut temporary = None;
-    let mut file = None;
-    for _ in 0..32 {
-        let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let candidate = parent.join(format!(".drakey-{}-{sequence}.tmp", std::process::id()));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        match options.open(&candidate) {
-            Ok(opened) => {
-                temporary = Some(candidate.to_path_buf());
-                file = Some(opened);
-                break;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    let temporary = temporary.ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            "could not allocate a unique temporary settings file",
-        )
-    })?;
+    let (temporary, mut file) = create_temporary_file(path, &NEXT_TEMP)?;
     let write_result = (|| {
-        let mut file =
-            file.ok_or_else(|| std::io::Error::other("temporary settings file was not opened"))?;
         file.write_all(text.as_bytes())?;
         file.sync_all()
     })();
@@ -223,6 +190,43 @@ pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
         return Err(error);
     }
     Ok(())
+}
+
+/// Allocates a same-directory temporary without ever opening the destination
+/// itself, even when the user chose a name matching a temporary candidate.
+fn create_temporary_file(
+    path: &Path,
+    sequence_counter: &AtomicU64,
+) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    for _ in 0..32 {
+        let sequence = sequence_counter.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".drakey-{}-{sequence}.tmp", std::process::id()));
+        // The candidate shares the destination's parent, so matching names
+        // would make create_new expose a partial settings document directly.
+        if candidate.file_name() == path.file_name() {
+            continue;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&candidate) {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not allocate a unique temporary settings file",
+    ))
 }
 
 fn method_name(method: Method) -> &'static str {
@@ -407,6 +411,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(sentinel_text, "keep me");
         assert_eq!(saved, "schema = 1\n");
+    }
+
+    #[test]
+    fn a_temporary_candidate_never_creates_the_destination_early() {
+        use std::sync::atomic::AtomicU64;
+
+        let dir = std::env::temp_dir().join(format!(
+            "drakey-settings-collision-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let destination_name = format!(".drakey-{}-0.tmp", std::process::id());
+        let path = dir.join(destination_name);
+        let sequence = AtomicU64::new(0);
+
+        let (temporary, mut file) = super::create_temporary_file(&path, &sequence)
+            .expect("allocator skips the destination collision");
+        file.write_all(b"complete settings").expect("write temporary");
+        assert_eq!(sequence.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert!(
+            !path.exists(),
+            "destination must not be exposed before rename"
+        );
+        assert_ne!(temporary, path);
+        drop(file);
+        std::fs::remove_file(&temporary).expect("remove temporary");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]

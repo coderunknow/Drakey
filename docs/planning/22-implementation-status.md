@@ -21,7 +21,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
 | `data/config/drakey.toml` | The configuration file, schema 1 | Implemented, checked by CI |
-| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and an MSRV gate on Ubuntu/Windows/macOS | Implemented |
+| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and an MSRV gate on Ubuntu/Windows/macOS; bounded diagnostics uploaded for test-matrix and cross-target compile failures | Implemented |
 
 Dependency count: **zero** external crates. The core is `std`-only and `#![forbid(unsafe_code)]`; the FFI
 crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` comment.
@@ -93,8 +93,10 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   case-insensitively rather than silently selecting the first matching entry.
 - **Safer settings writes:** settings are saved through a unique `create_new` temporary file, synced before
   replacement, and are mode `0600` on Unix. Collision retries support concurrent writers; short temporary
-  names support long config filenames. This prevents following a pre-created `.tmp` symlink and avoids
-  exposing newly written config contents to other local users.
+  names support long config filenames. The allocator skips a temporary candidate that matches the chosen
+  destination name, so it cannot expose a partial document even when a user picks a generated temp name.
+  This prevents following a pre-created `.tmp` symlink and avoids exposing newly written config contents
+  to other local users.
 - **CLI/parser resource and correctness hardening:** configuration, method and policy documents are capped
   at 1 MiB and 2,048 syntactic items (tables, assignments and array elements), bounding parser work and
   allocations; TOML nesting is capped at 64. Transcript files and `type --stdin` are capped at 64 MiB;
@@ -110,7 +112,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Layer | Count | Notes |
 |---|---|---|
 | Unit tests (`src/`) | 295 | core 87, session 56, methods 51, configuration 34, FFI 21, CLI 46. Counted from the `#[test]` attributes in the source at this head; CI runs the suite on Linux, Windows and macOS. |
-| Settings app unit tests | 13 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety and long-filename regression coverage; built in its separate workspace and verified by its latest CI run. |
+| Settings app unit tests | 14 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety, long-filename and temporary/destination-collision regression coverage; built in its separate workspace and verified by its latest CI run. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |

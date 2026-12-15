@@ -197,11 +197,34 @@ jobs:
       - name: check every target
         shell: bash
         run: |
-          set -e
+          set +e
+          report="$RUNNER_TEMP/ci-report.md"
+          : > "$report"
+          fail=0
           for target in i686-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin; do
             echo "== $target"
-            cargo check --workspace --target "$target"
+            output=$(cargo check --workspace --target "$target" 2>&1)
+            result=$?
+            if [ "$result" -ne 0 ]; then
+              fail=1
+              {
+                echo "## $target (exit $result)"
+                echo '```'
+                printf '%s\n' "$output" | head -400
+                echo '```'
+              } >> "$report"
+              summary="$(printf '%s\n' "$output" | head -12 | awk '{ gsub(/%/, "%25"); printf "%s%%0A", $0 }')"
+              echo "::error title=$target check failed::$summary"
+            fi
           done
+          exit "$fail"
+      - name: upload bounded target-check details
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-report-targets
+          path: ${{ runner.temp }}/ci-report.md
+          if-no-files-found: ignore
 
   report:
     name: report failed checks
