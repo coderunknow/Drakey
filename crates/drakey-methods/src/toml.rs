@@ -265,7 +265,8 @@ impl<'a> Parser<'a> {
     fn document(mut self) -> Result<Document, Error> {
         let mut entries: Vec<Entry> = Vec::new();
         let mut current: Vec<Segment> = Vec::new();
-        let mut tables: Vec<Vec<Segment>> = Vec::new();
+        // Every table or array element a header has opened, by full path.
+        let mut headers: Vec<Vec<Segment>> = Vec::new();
         let mut arrays: BTreeMap<Vec<Segment>, usize> = BTreeMap::new();
 
         loop {
@@ -297,6 +298,7 @@ impl<'a> Parser<'a> {
                     *count += 1;
                     let mut element = path;
                     element.push(Segment::Index(index));
+                    headers.push(element.clone());
                     // The element exists even when it has no keys, so the
                     // schema check sees the empty `[[rule]]` and not nothing.
                     entries.push(Entry {
@@ -305,12 +307,15 @@ impl<'a> Parser<'a> {
                     });
                     current = element;
                 } else {
-                    if tables.contains(&path) {
+                    if headers.contains(&path) {
                         return Err(
                             self.error(format!("table '{}' is defined twice", render(&path)))
                         );
                     }
-                    tables.push(path.clone());
+                    if conflicts(&entries, &headers, &path, false) {
+                        return Err(self.error(conflict_message(&path)));
+                    }
+                    headers.push(path.clone());
                     entries.push(Entry {
                         path: path.clone(),
                         value: Value::Table(BTreeMap::new()),
@@ -331,6 +336,9 @@ impl<'a> Parser<'a> {
             full.extend(path.into_iter().map(Segment::Key));
             if entries.iter().any(|entry| entry.path == full) {
                 return Err(self.error(format!("duplicate key '{}'", render(&full))));
+            }
+            if conflicts(&entries, &headers, &full, true) {
+                return Err(self.error(conflict_message(&full)));
             }
             entries.push(Entry { path: full, value });
         }
@@ -653,6 +661,31 @@ fn render(path: &[Segment]) -> String {
     out
 }
 
+/// Whether a new entry at `path` clashes with an entry already read.
+///
+/// A value, or an inline table (which the file closes), cannot be given
+/// children later. A `key = value` line cannot be the parent of an entry that
+/// is already defined. A header may name a parent of an earlier table
+/// (`[a.b]` then `[a]` is valid TOML). Known gap: a header that re-opens a
+/// table made by dotted keys (`a.b = 1` then `[a]`) is not caught here.
+fn conflicts(
+    entries: &[Entry],
+    headers: &[Vec<Segment>],
+    path: &[Segment],
+    key_value: bool,
+) -> bool {
+    entries.iter().any(|entry| {
+        let other = entry.path.as_slice();
+        let opened_by_header = headers.iter().any(|header| header.as_slice() == other);
+        (path.len() > other.len() && path.starts_with(other) && !opened_by_header)
+            || (key_value && other.len() > path.len() && other.starts_with(path))
+    })
+}
+
+fn conflict_message(path: &[Segment]) -> String {
+    format!("'{}' conflicts with a value or table of the same name", render(path))
+}
+
 /// Builds the nested value of a group of entries.
 fn build_value(entries: &[Entry]) -> Value {
     match entries.first().and_then(|entry| entry.path.first()) {
@@ -968,6 +1001,24 @@ mod tests {
         assert!(error.message.contains("nested"), "{}", error.message);
         let shallow = format!("a = {}1{}\n", "[".repeat(8), "]".repeat(8));
         assert!(parse(&shallow).is_ok());
+    }
+
+    #[test]
+    fn a_value_cannot_gain_children_and_a_key_cannot_parent_a_table() {
+        // A scalar then a header below it, and the reverse.
+        assert!(parse("a = 1\n[a.b]\nc = 2\n").is_err());
+        assert!(parse("a.b = 1\na = 2\n").is_err());
+        // An inline table is closed; a header cannot extend it.
+        assert!(parse("t = { k = 1 }\n[t.more]\nv = 2\n").is_err());
+    }
+
+    #[test]
+    fn a_header_may_name_a_parent_after_its_child() {
+        // Valid TOML: the parent table is opened after its child by a header.
+        let document = parse("[a.b]\nx = 1\n[a]\ny = 2\n").expect("valid");
+        assert!(document.contains_key("a"));
+        // Dotted keys under one table, and tables under a header table, are fine too.
+        assert!(parse("[t]\na.b = 1\na.c = 2\n[t.d]\ne = 3\n").is_ok());
     }
 
     #[test]
