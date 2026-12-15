@@ -24,6 +24,7 @@ USAGE:
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
+  drakey validate --stdin [--json]   (validate one word per input line; input capped at 1 MiB)
   drakey method check [--strict] <method.toml>...
   drakey config check <config.toml>...
   drakey config show <config.toml> [--profile P]
@@ -78,75 +79,57 @@ fn main() -> ExitCode {
     }
 }
 
-fn set_method(options: &mut Options, value: &str) {
-    match Method::parse(value) {
-        Some(method) => options.method = method,
-        None => eprintln!("warning: unknown method {value:?}, keeping default"),
-    }
-}
-
-fn set_style(options: &mut Options, value: &str) {
-    match value {
-        "new" => options.tone_style = ToneStyle::New,
-        "old" => options.tone_style = ToneStyle::Old,
-        _ => eprintln!("warning: unknown tone style {value:?}, keeping default"),
-    }
-}
-
-fn set_unicode(options: &mut Options, value: &str) {
-    match UnicodeForm::parse(value) {
-        Some(form) => options.unicode = form,
-        None => eprintln!("warning: unknown Unicode form {value:?}, keeping default"),
-    }
-}
-
-fn parse_options(args: &[String]) -> (Options, Vec<String>) {
+fn parse_options(args: &[String]) -> Result<(Options, Vec<String>), String> {
     parse_options_with(args, Options::default())
+}
+
+fn option_value<'a>(
+    args: &'a [String],
+    index: usize,
+    arg: &'a str,
+    name: &str,
+) -> Result<&'a str, String> {
+    if let Some(value) = arg
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix('='))
+    {
+        return Ok(value);
+    }
+    if arg == name {
+        return args
+            .get(index + 1)
+            .map(String::as_str)
+            .ok_or_else(|| format!("{name} needs a value"));
+    }
+    Err(format!("{name} needs a value"))
 }
 
 /// Parses the options, starting from `base`.
 ///
 /// A configuration file provides the base, so a flag on the command line
 /// always wins over the file.
-fn parse_options_with(args: &[String], base: Options) -> (Options, Vec<String>) {
+fn parse_options_with(args: &[String], base: Options) -> Result<(Options, Vec<String>), String> {
     let mut options = base;
     let mut positional = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
-        if let Some(value) = arg.strip_prefix("--method=") {
-            set_method(&mut options, value);
-            index += 1;
-        } else if arg == "--method" {
-            match args.get(index + 1) {
-                Some(value) => {
-                    set_method(&mut options, value);
-                    index += 2;
-                }
-                None => index += 1,
-            }
-        } else if let Some(value) = arg.strip_prefix("--tone-style=") {
-            set_style(&mut options, value);
-            index += 1;
-        } else if arg == "--tone-style" {
-            match args.get(index + 1) {
-                Some(value) => {
-                    set_style(&mut options, value);
-                    index += 2;
-                }
-                None => index += 1,
-            }
-        } else if let Some(value) = arg.strip_prefix("--unicode=") {
-            set_unicode(&mut options, value);
-            index += 1;
-        } else if arg == "--unicode" {
-            match args.get(index + 1) {
-                Some(value) => {
-                    set_unicode(&mut options, value);
-                    index += 2;
-                }
-                None => index += 1,
-            }
+        if arg == "--method" || arg.starts_with("--method=") {
+            let name = option_value(args, index, arg, "--method")?;
+            options.method = Method::parse(name).ok_or_else(|| {
+                format!("unknown method {name:?}; expected telex, simple-telex, vni or viqr")
+            })?;
+            index += if arg == "--method" { 2 } else { 1 };
+        } else if arg == "--tone-style" || arg.starts_with("--tone-style=") {
+            let name = option_value(args, index, arg, "--tone-style")?;
+            options.tone_style = ToneStyle::parse(name)
+                .ok_or_else(|| format!("unknown tone style {name:?}; expected old or new"))?;
+            index += if arg == "--tone-style" { 2 } else { 1 };
+        } else if arg == "--unicode" || arg.starts_with("--unicode=") {
+            let name = option_value(args, index, arg, "--unicode")?;
+            options.unicode = UnicodeForm::parse(name)
+                .ok_or_else(|| format!("unknown Unicode form {name:?}; expected nfc or nfd"))?;
+            index += if arg == "--unicode" { 2 } else { 1 };
         } else if arg == "--nfd" {
             options.unicode = UnicodeForm::Nfd;
             index += 1;
@@ -155,7 +138,7 @@ fn parse_options_with(args: &[String], base: Options) -> (Options, Vec<String>) 
             index += 1;
         }
     }
-    (options, positional)
+    Ok((options, positional))
 }
 
 fn apply_action(buffer: &mut String, action: &Action) {
@@ -301,7 +284,13 @@ fn cmd_type(args: &[String]) -> ExitCode {
             }
         }
     }
-    let (options, positional) = parse_options_with(&filtered, base);
+    let (options, positional) = match parse_options_with(&filtered, base) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let keys = positional.join(" ");
     let mut engine = match load_method(method_file.as_deref(), options) {
         Ok(engine) => engine,
@@ -391,7 +380,13 @@ fn run_shell(
 }
 
 fn cmd_shell(args: &[String]) -> ExitCode {
-    let (options, positional) = parse_options(args);
+    let (options, positional) = match parse_options(args) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     if !positional.is_empty() {
         eprintln!("usage: drakey shell [--method M] [--tone-style S] [--nfd]");
         return ExitCode::FAILURE;
@@ -449,7 +444,13 @@ fn cmd_serve(args: &[String]) -> ExitCode {
 }
 
 fn cmd_check(args: &[String]) -> ExitCode {
-    let (options, positional) = parse_options(args);
+    let (options, positional) = match parse_options(args) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     if positional.is_empty() {
         eprintln!("usage: drakey check <transcript.tsv|->...");
         return ExitCode::FAILURE;
@@ -520,30 +521,52 @@ fn describe(action: &Action) -> Vec<Effect> {
     }
 }
 
-fn expected_effects(value: &json::Json) -> Vec<Effect> {
-    let mut effects = Vec::new();
-    let Some(items) = value.get("effects").and_then(json::Json::as_array) else {
-        return effects;
+fn expected_effects(value: &json::Json) -> Result<Option<Vec<Effect>>, String> {
+    let Some(value) = value.get("effects") else {
+        return Ok(None);
     };
+    let items = value
+        .as_array()
+        .ok_or_else(|| "expect.effects must be an array".to_string())?;
+    let mut effects = Vec::with_capacity(items.len());
     for item in items {
         let kind = item
             .get("t")
             .and_then(json::Json::as_str)
-            .unwrap_or("")
-            .to_string();
-        let deleted = item.get("del").and_then(json::Json::as_u64).unwrap_or(0) as usize;
-        let text = item
-            .get("text")
-            .and_then(json::Json::as_str)
-            .unwrap_or("")
-            .to_string();
-        effects.push((kind, deleted, text));
+            .ok_or_else(|| "each expected effect needs a string 't'".to_string())?;
+        if !matches!(kind, "pass" | "insert" | "replace") {
+            return Err(format!("unknown expected effect kind {kind:?}"));
+        }
+        let deleted = match item.get("del") {
+            Some(value) => value
+                .as_u64()
+                .and_then(|count| usize::try_from(count).ok())
+                .ok_or_else(|| "effect del must be a non-negative integer".to_string())?,
+            None if kind == "replace" => {
+                return Err("a replace effect needs an integer 'del'".to_string());
+            }
+            None => 0,
+        };
+        let text = match item.get("text") {
+            Some(value) => value
+                .as_str()
+                .ok_or_else(|| "effect text must be a string".to_string())?
+                .to_string(),
+            None => String::new(),
+        };
+        effects.push((kind.to_string(), deleted, text));
     }
-    effects
+    Ok(Some(effects))
 }
 
 fn cmd_replay(args: &[String]) -> ExitCode {
-    let (options, positional) = parse_options(args);
+    let (options, positional) = match parse_options(args) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let Some(path) = positional.first() else {
         eprintln!("usage: drakey replay <transcript.jsonl>");
         return ExitCode::FAILURE;
@@ -572,23 +595,65 @@ fn cmd_replay(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let ch = document
+        let Some(ch_text) = document
             .get("key")
             .and_then(|key| key.get("ch"))
             .and_then(json::Json::as_str)
-            .and_then(|s| s.chars().next());
-        let Some(ch) = ch else {
-            eprintln!("{path}:{position}: missing key.ch");
+        else {
+            eprintln!("{path}:{position}: missing string key.ch");
             failures += 1;
             continue;
+        };
+        let mut characters = ch_text.chars();
+        let Some(ch) = characters.next().filter(|_| characters.next().is_none()) else {
+            eprintln!("{path}:{position}: key.ch must contain exactly one Unicode scalar");
+            failures += 1;
+            continue;
+        };
+        let Some(expect) = document.get("expect") else {
+            eprintln!("{path}:{position}: missing expect object");
+            failures += 1;
+            continue;
+        };
+        if !matches!(expect, json::Json::Object(_)) {
+            eprintln!("{path}:{position}: expect must be an object");
+            failures += 1;
+            continue;
+        }
+        let consumed_expected = match expect.get("consumed") {
+            Some(value) => match value.as_bool() {
+                Some(value) => Some(value),
+                None => {
+                    eprintln!("{path}:{position}: expect.consumed must be a boolean");
+                    failures += 1;
+                    continue;
+                }
+            },
+            None => None,
+        };
+        let expected_text = match expect.get("text") {
+            Some(value) => match value.as_str() {
+                Some(value) => Some(value),
+                None => {
+                    eprintln!("{path}:{position}: expect.text must be a string");
+                    failures += 1;
+                    continue;
+                }
+            },
+            None => None,
+        };
+        let expected_effects = match expected_effects(expect) {
+            Ok(effects) => effects,
+            Err(error) => {
+                eprintln!("{path}:{position}: invalid effects: {error}");
+                failures += 1;
+                continue;
+            }
         };
         let action = engine.key(ch);
         let actual = describe(&action);
         checked += 1;
-        let Some(expect) = document.get("expect") else {
-            continue;
-        };
-        if let Some(consumed) = expect.get("consumed").and_then(json::Json::as_bool) {
+        if let Some(consumed) = consumed_expected {
             let actual_consumed = actual
                 .first()
                 .map(|(kind, _, _)| kind != "pass")
@@ -599,7 +664,7 @@ fn cmd_replay(args: &[String]) -> ExitCode {
                 continue;
             }
         }
-        if let Some(expected_text) = expect.get("text").and_then(json::Json::as_str) {
+        if let Some(expected_text) = expected_text {
             let current = engine.text();
             if current != expected_text {
                 eprintln!("{path}:{position}: text {current:?}, expected {expected_text:?}");
@@ -607,10 +672,13 @@ fn cmd_replay(args: &[String]) -> ExitCode {
                 continue;
             }
         }
-        let expected = expected_effects(expect);
-        if !expected.is_empty() && expected != actual {
-            eprintln!("{path}:{position}: key {ch:?} effects {actual:?}, expected {expected:?}");
-            failures += 1;
+        if let Some(expected) = expected_effects {
+            if expected != actual {
+                eprintln!(
+                    "{path}:{position}: key {ch:?} effects {actual:?}, expected {expected:?}"
+                );
+                failures += 1;
+            }
         }
     }
     if failures == 0 {
@@ -641,19 +709,56 @@ fn percentile(sorted: &[f64], fraction: f64) -> f64 {
 
 fn cmd_bench(args: &[String]) -> ExitCode {
     // `--max-p99-us` is a regression gate: fail if the p99 exceeds it.
+    const DEFAULT_ITERS: usize = 20_000;
+    const MAX_ITERS: usize = 100_000;
     let mut limit: Option<f64> = None;
+    let mut iters: Option<usize> = None;
     let mut as_json = false;
     let mut filtered: Vec<String> = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
         if arg == "--max-p99-us" {
-            limit = args
-                .get(index + 1)
-                .and_then(|value| value.parse::<f64>().ok());
+            let Some(value) = args.get(index + 1).and_then(|value| value.parse::<f64>().ok()) else {
+                eprintln!("error: --max-p99-us needs a finite non-negative number");
+                return ExitCode::FAILURE;
+            };
+            if !value.is_finite() || value < 0.0 {
+                eprintln!("error: --max-p99-us needs a finite non-negative number");
+                return ExitCode::FAILURE;
+            }
+            limit = Some(value);
             index += 2;
         } else if let Some(value) = arg.strip_prefix("--max-p99-us=") {
-            limit = value.parse::<f64>().ok();
+            let Ok(value) = value.parse::<f64>() else {
+                eprintln!("error: invalid --max-p99-us value {value:?}");
+                return ExitCode::FAILURE;
+            };
+            if !value.is_finite() || value < 0.0 {
+                eprintln!("error: --max-p99-us needs a finite non-negative number");
+                return ExitCode::FAILURE;
+            }
+            limit = Some(value);
+            index += 1;
+        } else if arg == "--iters" {
+            let Some(value) = args.get(index + 1).and_then(|value| value.parse::<usize>().ok()) else {
+                eprintln!("error: --iters needs an integer from 1 to {MAX_ITERS}");
+                return ExitCode::FAILURE;
+            };
+            if !(1..=MAX_ITERS).contains(&value) || iters.replace(value).is_some() {
+                eprintln!("error: --iters must be specified once, from 1 to {MAX_ITERS}");
+                return ExitCode::FAILURE;
+            }
+            index += 2;
+        } else if let Some(value) = arg.strip_prefix("--iters=") {
+            let Ok(value) = value.parse::<usize>() else {
+                eprintln!("error: invalid --iters value {value:?}");
+                return ExitCode::FAILURE;
+            };
+            if !(1..=MAX_ITERS).contains(&value) || iters.replace(value).is_some() {
+                eprintln!("error: --iters must be specified once, from 1 to {MAX_ITERS}");
+                return ExitCode::FAILURE;
+            }
             index += 1;
         } else if arg == "--json" {
             as_json = true;
@@ -663,11 +768,28 @@ fn cmd_bench(args: &[String]) -> ExitCode {
             index += 1;
         }
     }
-    let (options, positional) = parse_options(&filtered);
-    let iters: usize = positional
-        .first()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(20_000);
+    let (options, positional) = match parse_options(&filtered) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let iters = match (iters, positional.as_slice()) {
+        (Some(value), []) => value,
+        (None, []) => DEFAULT_ITERS,
+        (None, [legacy]) => match legacy.parse::<usize>() {
+            Ok(value) if (1..=MAX_ITERS).contains(&value) => value,
+            _ => {
+                eprintln!("error: iterations must be from 1 to {MAX_ITERS}");
+                return ExitCode::FAILURE;
+            }
+        },
+        _ => {
+            eprintln!("error: unexpected benchmark arguments");
+            return ExitCode::FAILURE;
+        }
+    };
     let corpus = "vieejt nam hoaf khoer thuyr nguowif dduwowngf truwowngf";
     let mut samples: Vec<f64> = Vec::with_capacity(iters.saturating_mul(corpus.len()));
     let start = Instant::now();
@@ -717,7 +839,11 @@ fn cmd_bench(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
         Some(limit) => {
-            println!("p99 within budget ({limit:.3} us)");
+            if as_json {
+                eprintln!("p99 within budget ({limit:.3} us)");
+            } else {
+                println!("p99 within budget ({limit:.3} us)");
+            }
             ExitCode::SUCCESS
         }
         None => ExitCode::SUCCESS,
@@ -814,7 +940,9 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    match load_config(&path) {
+    let config = read_bounded(std::path::Path::new(&path))
+        .and_then(|text| drakey_config::Config::load(&text).map(|loaded| loaded.config).map_err(|error| error.to_string()));
+    match config {
         Ok(config) => {
             println!("config {name}: ok");
             let mut files = Vec::new();
@@ -822,21 +950,48 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
                 match method_files(&dir) {
                     Ok(found) => files.extend(found),
                     Err(_) => {
-                        let shown = dir.display();
-                        println!("method files: the method directory {shown} cannot be read");
+                        println!("method files: a configured directory cannot be read");
                         problems += 1;
                     }
                 }
             }
             let mut failed = 0usize;
+            let mut checked_count = files.len();
             for file in &files {
-                let checked = std::fs::read_to_string(file)
+                let checked = read_bounded(file)
                     .map(|text| check_method_text(&text, false).1.is_none());
                 if !matches!(checked, Ok(true)) {
                     failed += 1;
                 }
             }
-            println!("method files: {} checked, {failed} failing", files.len());
+            let mut selected = Vec::new();
+            if let Some(named) = config.method_file.as_deref() {
+                selected.push(resolve_against(&path, named));
+            }
+            for profile in &config.profiles {
+                if let Some(named) = profile.method_file.as_deref() {
+                    selected.push(resolve_against(&path, named));
+                }
+            }
+            selected.sort();
+            selected.dedup();
+            for file in selected {
+                checked_count += 1;
+                let checked = read_bounded(&file)
+                    .map(|text| check_method_text(&text, false).1.is_none());
+                if !matches!(checked, Ok(true)) {
+                    failed += 1;
+                }
+            }
+            if config.method_file.is_some() && config.method_id.is_some() {
+                failed += 1;
+            }
+            if let Some(id) = config.method_id.as_deref() {
+                if method_file_for_id(&path, &config, id).is_err() {
+                    failed += 1;
+                }
+            }
+            println!("method files: {checked_count} checked, {failed} failing");
             problems += failed;
         }
         Err(_) => {
@@ -1282,14 +1437,92 @@ fn cmd_apps(args: &[String]) -> ExitCode {
     }
 }
 
+const MAX_VALIDATE_INPUT_BYTES: usize = 1024 * 1024;
+const MAX_VALIDATE_WORD_CHARS: usize = 256;
+
+fn validate_batch(input: &str, as_json: bool) -> (String, bool) {
+    let mut output = String::new();
+    let mut all_valid = true;
+    for (index, raw) in input.lines().enumerate() {
+        if raw.is_empty() {
+            continue;
+        }
+        let valid = raw.chars().count() <= MAX_VALIDATE_WORD_CHARS
+            && drakey_core::Word::parse(raw).is_valid_syllable();
+        all_valid &= valid;
+        if as_json {
+            output.push_str(&format!(
+                "{{\"line\":{},\"word\":\"{}\",\"valid\":{valid}}}\n",
+                index + 1,
+                json::escape(raw)
+            ));
+        } else {
+            let result = if raw.chars().count() > MAX_VALIDATE_WORD_CHARS {
+                "invalid (over 256 characters)"
+            } else if valid {
+                "valid"
+            } else {
+                "invalid"
+            };
+            output.push_str(&format!("line {}: {raw}: {result}\n", index + 1));
+        }
+    }
+    (output, all_valid)
+}
+
 fn cmd_validate(args: &[String]) -> ExitCode {
-    let Some(word) = args.first() else {
-        eprintln!("usage: drakey validate <word>");
+    let mut stdin_mode = false;
+    let mut as_json = false;
+    let mut word = None;
+    for arg in args {
+        match arg.as_str() {
+            "--stdin" if !stdin_mode => stdin_mode = true,
+            "--json" if !as_json => as_json = true,
+            value if value.starts_with('-') => {
+                eprintln!("usage: drakey validate <word> | drakey validate --stdin [--json]");
+                return ExitCode::FAILURE;
+            }
+            value if word.is_none() => word = Some(value),
+            _ => {
+                eprintln!("usage: drakey validate <word> | drakey validate --stdin [--json]");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    if stdin_mode == word.is_some() || (as_json && !stdin_mode) {
+        eprintln!("usage: drakey validate <word> | drakey validate --stdin [--json]");
         return ExitCode::FAILURE;
+    }
+    let (output, all_valid) = if stdin_mode {
+        use std::io::Read;
+        let mut input = String::new();
+        let read = std::io::stdin()
+            .take((MAX_VALIDATE_INPUT_BYTES + 1) as u64)
+            .read_to_string(&mut input);
+        if let Err(error) = read {
+            eprintln!("error: cannot read standard input: {error}");
+            return ExitCode::FAILURE;
+        }
+        if input.len() > MAX_VALIDATE_INPUT_BYTES {
+            eprintln!("error: standard input exceeds {MAX_VALIDATE_INPUT_BYTES} bytes");
+            return ExitCode::FAILURE;
+        }
+        validate_batch(&input, as_json)
+    } else {
+        let value = word.unwrap_or_default();
+        let valid = value.chars().count() <= MAX_VALIDATE_WORD_CHARS
+            && drakey_core::Word::parse(value).is_valid_syllable();
+        if as_json {
+            eprintln!("--json is available with --stdin only");
+            return ExitCode::FAILURE;
+        }
+        (
+            format!("{value}: {}\n", if valid { "valid" } else { "invalid" }),
+            valid,
+        )
     };
-    let valid = drakey_core::Word::parse(word).is_valid_syllable();
-    println!("{word}: {}", if valid { "valid" } else { "invalid" });
-    if valid {
+    print!("{output}");
+    if all_valid {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -1299,10 +1532,31 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_method_text, describe, method_file_for_id, method_paths, percentile,
-        resolve_against, self_test, type_into, type_lines,
+        bench_json, check_method_text, describe, expected_effects, method_file_for_id, method_paths,
+        percentile, resolve_against, self_test, type_into, type_lines, validate_batch,
     };
     use drakey_core::{Action, Engine, Options};
+
+    #[test]
+    fn batch_validation_reports_every_line_and_fails_if_any_word_is_invalid() {
+        let (text, all_valid) = validate_batch("việt\nnam\nhello\n", false);
+        assert!(!all_valid);
+        assert_eq!(
+            text,
+            "line 1: việt: valid\nline 2: nam: valid\nline 3: hello: invalid\n"
+        );
+        let (json, all_valid) = validate_batch("việt\n", true);
+        assert!(all_valid);
+        assert_eq!(json, "{\"line\":1,\"word\":\"việt\",\"valid\":true}\n");
+    }
+
+    #[test]
+    fn batch_validation_bounds_each_word_before_parsing() {
+        let long = "a".repeat(super::MAX_VALIDATE_WORD_CHARS + 1);
+        let (text, all_valid) = validate_batch(&format!("{long}\n"), false);
+        assert!(!all_valid);
+        assert!(text.ends_with("invalid (over 256 characters)\n"));
+    }
 
     #[test]
     fn stdin_lines_are_independent_words() {
@@ -1362,6 +1616,33 @@ mod tests {
     }
 
     #[test]
+    fn replay_expected_effects_are_strict_and_can_assert_an_empty_list() {
+        let empty = super::json::parse("{\"effects\":[]}").expect("valid JSON");
+        assert_eq!(expected_effects(&empty).expect("valid effects"), Some(vec![]));
+
+        let replace = super::json::parse(
+            "{\"effects\":[{\"t\":\"replace\",\"del\":2,\"text\":\"é\"}]}",
+        )
+        .expect("valid JSON");
+        assert_eq!(
+            expected_effects(&replace).expect("valid effects"),
+            Some(vec![("replace".into(), 2, "é".into())])
+        );
+
+        for input in [
+            "{\"effects\":null}",
+            "{\"effects\":[{}]}",
+            "{\"effects\":[{\"t\":\"mystery\"}]}",
+            "{\"effects\":[{\"t\":\"replace\"}]}",
+            "{\"effects\":[{\"t\":\"pass\",\"del\":-1}]}",
+            "{\"effects\":[{\"t\":\"insert\",\"text\":false}]}",
+        ] {
+            let value = super::json::parse(input).expect("valid JSON syntax");
+            assert!(expected_effects(&value).is_err(), "accepted {input}");
+        }
+    }
+
+    #[test]
     fn bench_json_is_one_stable_line() {
         let line = bench_json("telex", 100, 1.5, [1.0, 2.0, 3.0, 4.0], 42);
         assert!(line.starts_with("{\"method\":\"telex\""));
@@ -1376,11 +1657,19 @@ mod tests {
             .iter()
             .map(|s| (*s).to_string())
             .collect();
-        let (options, positional) = super::parse_options(&args);
+        let (options, positional) = super::parse_options(&args).expect("valid options");
         assert_eq!(options.unicode, drakey_core::UnicodeForm::Nfd);
         assert_eq!(positional, vec!["vieejt".to_string()]);
         let mut engine = Engine::new(options);
         assert_eq!(type_into(&mut engine, "vieejt"), "vie\u{0323}\u{0302}t");
+    }
+
+    #[test]
+    fn invalid_option_values_and_missing_values_are_errors() {
+        for args in [vec!["--method"], vec!["--method=nope"], vec!["--unicode", "utf16"]] {
+            let args = args.into_iter().map(str::to_string).collect::<Vec<_>>();
+            assert!(super::parse_options(&args).is_err(), "{args:?}");
+        }
     }
 
     #[test]
@@ -1393,7 +1682,7 @@ mod tests {
             method: drakey_core::Method::Telex,
             ..drakey_core::Options::default()
         };
-        let (options, positional) = super::parse_options_with(&args, base);
+        let (options, positional) = super::parse_options_with(&args, base).expect("valid options");
         // The flag wins over the base.
         assert_eq!(options.method, drakey_core::Method::Vni);
         assert_eq!(positional, vec!["vieejt".to_string()]);

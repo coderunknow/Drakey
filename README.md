@@ -48,6 +48,8 @@ cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
 cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
 cargo run -p drakey-cli -- bench --iters 20000
 cargo run -p drakey-cli -- validate nghiêng                 # valid
+printf 'việt\nnam\n' | cargo run -p drakey-cli -- validate --stdin  # batch syllable validation
+printf 'việt\n' | cargo run -p drakey-cli -- validate --stdin --json
 cargo run -p drakey-cli -- method check data/methods/telex.toml
 cargo run -p drakey-cli -- method check --strict data/methods/telex.toml
 cargo run -p drakey-cli -- methods --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml

@@ -1,6 +1,6 @@
 # 22 — Implementation status
 
-**Status:** Living document · **Updated:** 2026-12-14 · **Branch:** `arena/c685f0bc-drakey`
+**Status:** Living document · **Updated:** 2026-12-15 · **Branch:** `arena/0976fe44-drakey`
 
 This is the honest delta between the plan (docs 00–21) and the code that exists today. It is updated at
 every phase exit; if it disagrees with the code, the code wins and this file is a bug.
@@ -15,7 +15,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-methods` | Method files: a dependency-free TOML reader (`toml`) and the method schema loader (`load`) | Implemented, tested |
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
 | `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
-| `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate / method check / config check|show / apps / methods` + JSON reader | Implemented, exercised by CI |
+| `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate [--stdin] [--json] / method check / config check|show / apps / methods / diagnose` + strict bounded JSON reader | Implemented, exercised by CI |
 | `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; compiled, linted and unit-tested by the `settings` CI job. Not run in a window here; not checked by cargo-deny yet |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
@@ -82,12 +82,27 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   with the word and its break key. It is refused without that text, in preedit or secure fields, and
   after any other key or event. A word restores once. A word that used the escape key is not kept,
   because the escape character is not in the text. C ABI: `drakey_session_restore_last_word`.
+- **Batch syllable validation:** `drakey validate --stdin` reads one word per line, validates all rows,
+  reports line numbers, caps total input at 1 MiB and each word at 256 Unicode scalar values, and exits
+  unsuccessfully if any row is invalid. `--json` emits one JSON record per input row.
+- **Privacy-safe diagnostics:** `drakey diagnose --config F` now validates bounded method files referenced
+  by the main config and its profiles, resolves method ids, and checks discovered method directories.
+  The report omits configured directories and paths; it can be shared without disclosing the user's home.
+- **Configuration ambiguity checks:** duplicate profile names and duplicate application rules are rejected
+  case-insensitively rather than silently selecting the first matching entry.
+- **Safer settings writes:** settings are saved through a unique `create_new` temporary file, synced before
+  replacement, and are mode `0600` on Unix. This prevents following a pre-created `.tmp` symlink and avoids
+  exposing newly written config contents to other local users.
+- **CLI resource/correctness hardening:** benchmark `--iters` now controls iterations and is bounded; unknown
+  method/style/Unicode option values are errors. The JSONL reader validates JSON number syntax, surrogate
+  pairs and duplicate object keys, with a 1 MiB per-document limit.
 
 ### Test inventory
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 257 | core 85, session 52, methods 47, configuration 30, FFI 21, CLI 22. Counted from the `#[test]` attributes in the committed files at this head. No per-module split is kept here, because it goes stale; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
+| Unit tests (`src/`) | 288 | core 87, session 56, methods 48, configuration 34, FFI 21, CLI 42. Counted from the `#[test]` attributes in the source at this head; tests have not been executed in this audit. |
+| Settings app unit tests | 10 | Includes save-preservation, atomic write, private Unix file mode and symlink regression coverage; built in its separate workspace. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
@@ -98,9 +113,9 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 21 | ABI version, typing over the ABI, the session over the ABI, the restore over the ABI, the session status, the application policy, the application rules, null-pointer safety |
-| CLI unit tests | 22 | JSON reader, effect normalisation, percentiles, the Unicode form, the text-expansion file |
-| Configuration tests | 30 unit + 21 integration | the shipped file, the settings, the rules, the rules applied to a session, the profiles, the refused files (11 unit, 11 integration), the text-expansion file (schema, entries, refused files) |
-| CLI integration (CI) | 20 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --stdin` (one word per line, with the rejected `--stdin` plus keys), `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show`, `macros check`, `type --macros` |
+| CLI unit tests | 42 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch validation, percentiles, option errors, settings paths and text-expansion file checks |
+| Configuration tests | 34 unit + 21 integration | the shipped file, settings, rules, duplicate-name rejection, rules applied to a session, profiles, refused files, text-expansion schema/entries |
+| CLI integration (CI) | 30 invocations | `check` ×4 methods, `replay`, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe diagnostics, method/config/profile/macro checks, server E2E, `--version` |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there

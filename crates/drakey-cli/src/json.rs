@@ -69,6 +69,7 @@ impl Json {
 }
 
 const MAX_DEPTH: usize = 32;
+const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
 
 struct Parser {
     chars: Vec<char>,
@@ -132,14 +133,27 @@ impl Parser {
 
     fn parse_number(&mut self) -> Result<Json, String> {
         let start = self.pos;
-        if self.peek() == Some('-') {
-            self.pos += 1;
-        }
-        while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
-            self.pos += 1;
+        self.eat('-');
+        match self.peek() {
+            Some('0') => {
+                self.pos += 1;
+                if matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
+                    return Err("leading zero in number".to_string());
+                }
+            }
+            Some('1'..='9') => {
+                self.pos += 1;
+                while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
+                    self.pos += 1;
+                }
+            }
+            _ => return Err("expected a digit in number".to_string()),
         }
         if self.peek() == Some('.') {
             self.pos += 1;
+            if !matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
+                return Err("expected a digit after decimal point".to_string());
+            }
             while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
                 self.pos += 1;
             }
@@ -148,6 +162,9 @@ impl Parser {
             self.pos += 1;
             if matches!(self.peek(), Some('+' | '-')) {
                 self.pos += 1;
+            }
+            if !matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
+                return Err("expected a digit in exponent".to_string());
             }
             while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
                 self.pos += 1;
@@ -159,9 +176,46 @@ impl Parser {
             .unwrap_or(&[])
             .iter()
             .collect();
-        text.parse::<f64>()
-            .map(Json::Number)
-            .map_err(|_| format!("invalid number {text:?}"))
+        let number = text
+            .parse::<f64>()
+            .map_err(|_| format!("invalid number {text:?}"))?;
+        if !number.is_finite() {
+            return Err(format!("number {text:?} is outside the supported range"));
+        }
+        Ok(Json::Number(number))
+    }
+
+    fn parse_hex_quad(&mut self) -> Result<u16, String> {
+        let mut code = 0u16;
+        for _ in 0..4 {
+            let digit = self
+                .bump()
+                .and_then(|c| c.to_digit(16))
+                .ok_or_else(|| "invalid \\u escape".to_string())?;
+            code = code * 16 + digit as u16;
+        }
+        Ok(code)
+    }
+
+    fn parse_unicode_escape(&mut self) -> Result<char, String> {
+        let first = self.parse_hex_quad()?;
+        match first {
+            0xD800..=0xDBFF => {
+                if self.bump() != Some('\\') || self.bump() != Some('u') {
+                    return Err("high surrogate must be followed by a low surrogate".to_string());
+                }
+                let second = self.parse_hex_quad()?;
+                if !(0xDC00..=0xDFFF).contains(&second) {
+                    return Err("high surrogate must be followed by a low surrogate".to_string());
+                }
+                let scalar = 0x10000
+                    + (((u32::from(first) - 0xD800) << 10) | (u32::from(second) - 0xDC00));
+                char::from_u32(scalar).ok_or_else(|| "invalid Unicode scalar value".to_string())
+            }
+            0xDC00..=0xDFFF => Err("unpaired low surrogate".to_string()),
+            _ => char::from_u32(u32::from(first))
+                .ok_or_else(|| format!("invalid code point U+{first:04X}")),
+        }
     }
 
     fn parse_string(&mut self) -> Result<String, String> {
@@ -179,19 +233,7 @@ impl Parser {
                     Some('n') => out.push('\n'),
                     Some('r') => out.push('\r'),
                     Some('t') => out.push('\t'),
-                    Some('u') => {
-                        let mut code = 0u32;
-                        for _ in 0..4 {
-                            let digit = self
-                                .bump()
-                                .and_then(|c| c.to_digit(16))
-                                .ok_or_else(|| "invalid \\u escape".to_string())?;
-                            code = code * 16 + digit;
-                        }
-                        let c = char::from_u32(code)
-                            .ok_or_else(|| format!("invalid code point U+{code:04X}"))?;
-                        out.push(c);
-                    }
+                    Some('u') => out.push(self.parse_unicode_escape()?),
                     Some(c) => return Err(format!("invalid escape \\{c}")),
                     None => return Err("unterminated escape".to_string()),
                 },
@@ -239,6 +281,9 @@ impl Parser {
             let key = self.parse_string()?;
             self.skip_whitespace();
             self.expect(':')?;
+            if members.iter().any(|(existing, _)| existing == &key) {
+                return Err(format!("duplicate object key {key:?}"));
+            }
             let value = self.parse_value(depth + 1)?;
             members.push((key, value));
             self.skip_whitespace();
@@ -253,6 +298,9 @@ impl Parser {
 
 /// Parse one JSON document.
 pub fn parse(text: &str) -> Result<Json, String> {
+    if text.len() > MAX_DOCUMENT_BYTES {
+        return Err(format!("JSON document exceeds {MAX_DOCUMENT_BYTES} bytes"));
+    }
     let mut parser = Parser {
         chars: text.chars().collect(),
         pos: 0,
@@ -260,7 +308,7 @@ pub fn parse(text: &str) -> Result<Json, String> {
     let value = parser.parse_value(0)?;
     parser.skip_whitespace();
     if parser.pos != parser.chars.len() {
-        return Err(format!("trailing data at byte offset {}", parser.pos));
+        return Err(format!("trailing data at character offset {}", parser.pos));
     }
     Ok(value)
 }
@@ -326,7 +374,37 @@ mod tests {
     }
 
     #[test]
-    fn parses_escapes() {
+    fn parses_escapes_and_surrogate_pairs() {
+        let value = parse("\"a\\\"b\\\\c\\nd\\uD83D\\uDE80\"").expect("valid string");
+        assert_eq!(value, Json::String("a\"b\\c\nd🚀".to_string()));
+        assert!(parse(r#""\uD800""#).is_err());
+        assert!(parse(r#""\uDC00""#).is_err());
+        assert!(parse(r#""\uD800\u0041""#).is_err());
+    }
+
+    #[test]
+    fn rejects_non_json_numbers_and_duplicate_object_members() {
+        for invalid in ["01", "-01", "1.", ".1", "1e", "1e+", "+1", "--1", "1e9999"] {
+            assert!(parse(invalid).is_err(), "accepted {invalid:?}");
+        }
+        assert!(parse(r#"{"seq":1,"seq":2}"#).is_err());
+    }
+
+    #[test]
+    fn rejects_documents_over_the_resource_limit() {
+        let input = format!("\"{}\"", "x".repeat(super::MAX_DOCUMENT_BYTES));
+        assert!(parse(&input).is_err());
+    }
+
+    #[test]
+    fn accepts_valid_number_forms() {
+        for valid in ["0", "-0", "12", "-12.5", "1e10", "-2.5E-3"] {
+            assert!(parse(valid).is_ok(), "rejected {valid:?}");
+        }
+    }
+
+    #[test]
+    fn parses_basic_escapes() {
         let value = parse("\"a\\\"b\\\\c\\nd\"").expect("valid string");
         assert_eq!(value, Json::String("a\"b\\c\nd".to_string()));
     }

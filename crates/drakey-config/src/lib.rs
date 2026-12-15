@@ -434,11 +434,21 @@ fn profiles_of(value: &Value) -> Result<Vec<Profile>, Error> {
         message: "'profile' must be an array of tables".to_string(),
     })?;
     let mut profiles = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
     for item in items {
         let table = item.as_table().ok_or_else(|| Error {
             message: "every entry of 'profile' must be a table".to_string(),
         })?;
-        profiles.push(profile_of(table)?);
+        let profile = profile_of(table)?;
+        if !names.insert(profile.name.to_lowercase()) {
+            return Err(Error {
+                message: format!(
+                    "duplicate profile name {:?} (names are case-insensitive)",
+                    profile.name
+                ),
+            });
+        }
+        profiles.push(profile);
     }
     Ok(profiles)
 }
@@ -526,11 +536,21 @@ fn rules_of(value: &Value) -> Result<Vec<AppRule>, Error> {
         message: "'app' must be an array of tables".to_string(),
     })?;
     let mut rules = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
     for item in items {
         let table = item.as_table().ok_or_else(|| Error {
             message: "every entry of 'app' must be a table".to_string(),
         })?;
-        rules.push(rule_of(table)?);
+        let rule = rule_of(table)?;
+        if !names.insert(rule.name.to_lowercase()) {
+            return Err(Error {
+                message: format!(
+                    "duplicate application rule name {:?} (names are case-insensitive)",
+                    rule.name
+                ),
+            });
+        }
+        rules.push(rule);
     }
     Ok(rules)
 }
@@ -902,6 +922,27 @@ mod tests {
             "message was {:?}",
             error.message
         );
+    }
+
+    #[test]
+    fn duplicate_application_rules_are_rejected_case_insensitively() {
+        let text = "schema = 1\n[[app]]\nname = \"Editor\"\n[[app]]\nname = \"editor\"\n";
+        let error = Config::parse(text).expect_err("ambiguous app rules must fail");
+        assert!(error.message.contains("duplicate application rule"));
+    }
+
+    #[test]
+    fn duplicate_profile_names_are_rejected_case_insensitively() {
+        let text = "schema = 1\n[[profile]]\nname = \"Work\"\n[[profile]]\nname = \"work\"\n";
+        let error = Config::parse(text).expect_err("ambiguous profiles must fail");
+        assert!(error.message.contains("duplicate profile name"));
+    }
+
+    #[test]
+    fn duplicate_application_rules_inside_a_profile_are_rejected() {
+        let text = "schema = 1\n[[profile]]\nname = \"work\"\n[[profile.app]]\nname = \"Editor\"\n[[profile.app]]\nname = \"editor\"\n";
+        let error = Config::parse(text).expect_err("ambiguous profile rules must fail");
+        assert!(error.message.contains("duplicate application rule"));
     }
 
     #[test]

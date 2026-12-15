@@ -9,9 +9,6 @@ on:
 
 permissions:
   contents: read
-  checks: write
-  pull-requests: write
-  issues: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -98,7 +95,7 @@ jobs:
           run_check cli-method-check cargo run --quiet -p drakey-cli -- method check data/methods/telex.toml data/methods/simple-telex.toml data/methods/vni.toml data/methods/viqr.toml
           run_check cli-method-strict cargo run --quiet -p drakey-cli -- method check --strict data/methods/telex.toml data/methods/simple-telex.toml data/methods/vni.toml data/methods/viqr.toml
           run_check cli-methods-dir bash -c 'cargo run --quiet -p drakey-cli -- methods --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml | grep -q "demo.toml: ok: demo"'
-          run_check cli-diagnose bash -c 'cargo run --quiet -p drakey-cli -- diagnose --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml | grep -q "method files: 1 checked, 0 failing"'
+          run_check cli-diagnose bash -c 'out=$(cargo run --quiet -p drakey-cli -- diagnose --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml) && printf "%s\n" "$out" | grep -q "method files: 1 checked, 0 failing" && ! printf "%s\n" "$out" | grep -F "$PWD"'
           run_check cli-method-type cargo run --quiet -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
           run_check cli-app-policy cargo run --quiet -p drakey-cli -- apps data/apps/preedit.toml
           run_check cli-config-check cargo run --quiet -p drakey-cli -- config check data/config/drakey.toml
@@ -115,8 +112,10 @@ jobs:
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
           # ASCII only, so the check does not depend on the encoding of the runner.
           run_check cli-nfd cargo run --quiet -p drakey-cli -- type --nfd vieejt
+          run_check cli-validate-batch bash -c 'printf "việt\nnam\n" | cargo run --quiet -p drakey-cli -- validate --stdin | grep -q "line 2: nam: valid"'
+          run_check cli-validate-batch-json bash -c 'printf "việt\n" | cargo run --quiet -p drakey-cli -- validate --stdin --json | grep -q "\"valid\":true"'
           run_check cli-version cargo run --quiet -p drakey-cli -- --version
-          run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q p99_us'
+          run_check cli-bench-json bash -c 'out=$(cargo run --quiet -p drakey-cli -- bench --iters 100 --json --max-p99-us 5000) && [ "$(printf "%s\n" "$out" | wc -l)" -eq 1 ] && printf "%s\n" "$out" | grep -q p99_us'
           if [ "$RUNNER_OS" = "Linux" ]; then
             # The playground end to end: the real binary, a real socket, the page, a
             # typed word, and a cross-site POST refused. The server is stopped afterwards.
@@ -174,34 +173,6 @@ jobs:
             exit 1
           fi
           rm -rf .tmp-cfg
-      - name: publish failure details
-        if: failure() && github.event_name == 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          set +e
-          report="$RUNNER_TEMP/ci-report.md"
-          {
-            echo "### CI failure: ${{ matrix.os }}"
-            echo
-            echo "Commit: $GITHUB_SHA"
-            echo
-            if [ -s "$report" ]; then
-              cat "$report"
-            else
-              echo "(no report written; tail of the raw log follows)"
-              echo '```'
-              tail -80 "$RUNNER_TEMP/all.log" 2>/dev/null || echo "no log"
-              echo '```'
-            fi
-          } > "$RUNNER_TEMP/comment.md"
-          # GitHub rejects a comment body above ~64 KiB, so the report is
-          # capped; the full log stays in the runner.
-          head -c 60000 "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.trimmed"
-          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.trimmed" > "$RUNNER_TEMP/comment.json"
-          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"
 
   targets:
     # Compile-only checks for the platforms without a runner in the matrix. A
@@ -224,3 +195,22 @@ jobs:
             echo "== $target"
             cargo check --workspace --target "$target"
           done
+
+  report:
+    name: report failed checks
+    if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [test, targets]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: link the failed run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TEST_RESULT: ${{ needs.test.result }}
+          TARGET_RESULT: ${{ needs.targets.result }}
+        run: |
+          body=$(printf 'CI checks failed.\n\n- Test matrix: %s\n- Cross-target checks: %s\n\n[Open the workflow run](%s) for logs.' "$TEST_RESULT" "$TARGET_RESULT" "$RUN_URL")
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body"

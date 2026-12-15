@@ -7,7 +7,9 @@
 //! A file is written only when its new text still loads with the chosen
 //! settings, so a save can never leave a file that Drakey refuses.
 
+use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use drakey_config::Config;
 use drakey_core::{Action, Engine, Method, Options, ToneStyle, UnicodeForm};
@@ -143,18 +145,61 @@ fn type_line(engine: &mut Engine, keys: &str) -> String {
     buffer
 }
 
-/// Writes `text` to `path` through a temporary file in the same directory, so
-/// that a failed write leaves the previous file in place.
+/// Writes `text` to `path` through a uniquely created temporary file in the same
+/// directory, so a failed write leaves the previous file in place. On Unix the
+/// temporary (and therefore the replacement) is user-readable/writable only.
 ///
 /// # Errors
 ///
 /// Returns the error of the write or of the rename.
 pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = Path::new(&temporary);
-    std::fs::write(temporary, text)?;
-    std::fs::rename(temporary, path)
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let mut temporary = None;
+    let mut file = None;
+    for _ in 0..32 {
+        let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        let mut candidate = path.as_os_str().to_owned();
+        candidate.push(format!(".tmp-{}-{sequence}", std::process::id()));
+        let candidate = Path::new(&candidate);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(candidate) {
+            Ok(opened) => {
+                temporary = Some(candidate.to_path_buf());
+                file = Some(opened);
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    let temporary = temporary.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not allocate a unique temporary settings file",
+        )
+    })?;
+    let write_result = (|| {
+        let mut file = file.ok_or_else(|| {
+            std::io::Error::other("temporary settings file was not opened")
+        })?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    })();
+    if let Err(error) = write_result {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn method_name(method: Method) -> &'static str {
@@ -306,6 +351,25 @@ mod tests {
         assert!(text.chars().count() > 5, "{text}");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_precreated_legacy_temp_symlink_is_never_followed() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("drakey-settings-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join("drakey.toml");
+        let sentinel = dir.join("sentinel");
+        let legacy_temp = dir.join("drakey.toml.tmp");
+        std::fs::write(&sentinel, "keep me").expect("sentinel");
+        symlink(&sentinel, &legacy_temp).expect("legacy temporary symlink");
+        write_atomically(&path, "schema = 1\n").expect("save");
+        let sentinel_text = std::fs::read_to_string(&sentinel).expect("sentinel contents");
+        let saved = std::fs::read_to_string(&path).expect("saved config");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(sentinel_text, "keep me");
+        assert_eq!(saved, "schema = 1\n");
+    }
+
     #[test]
     fn writing_replaces_the_file_and_leaves_no_temporary() {
         let dir = std::env::temp_dir().join(format!("drakey-settings-{}", std::process::id()));
@@ -314,9 +378,18 @@ mod tests {
         write_atomically(&path, "schema = 1\n").expect("first write");
         write_atomically(&path, "schema = 1\nmethod = \"vni\"\n").expect("second write");
         let read = std::fs::read_to_string(&path).expect("read");
-        let temporary_left = dir.join("drakey.toml.tmp").exists();
+        let files = std::fs::read_dir(&dir)
+            .expect("directory contents")
+            .filter_map(Result::ok)
+            .count();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).expect("metadata").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "settings must be private to the user");
+        }
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(read, "schema = 1\nmethod = \"vni\"\n");
-        assert!(!temporary_left);
+        assert_eq!(files, 1, "temporary file was left behind");
     }
 }
