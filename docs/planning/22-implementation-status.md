@@ -161,6 +161,8 @@ cargo run -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
 cargo run -p drakey-cli -- apps data/apps/preedit.toml
 cargo run -p drakey-cli -- config check data/config/drakey.toml
 cargo run -p drakey-cli -- config show data/config/drakey.toml
+cargo run -p drakey-cli -- macros check data/macros/example.toml
+cargo run -p drakey-cli -- type --macros data/macros/example.toml 'vn.'   # → Việt Nam.
 cargo run -p drakey-cli -- type --config data/config/drakey.toml vieejt
 cargo run -p drakey-cli -- type --nfd vieejt                     # → vie\u0302\u0323t
 cargo run -p drakey-cli -- bench
@@ -171,7 +173,7 @@ CI runs: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -
 `cargo test --workspace --all-targets`, `cargo doc --workspace --no-deps` (all with `-D warnings`), the
 CLI (`check` per method, `replay`, `bench` with a 5 ms p99 gate, `type --json`, `bench --json`,
 `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show`,
-`type --nfd`) and an MSRV check on
+`macros check`, `type --macros`, `type --nfd`) and an MSRV check on
 Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run recorded in
 [`evidence/phase-0/ci-green.md`](evidence/phase-0/ci-green.md).
 

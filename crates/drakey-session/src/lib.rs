@@ -700,9 +700,12 @@ impl Session {
         if self.mode() != Mode::Inline {
             return Outcome::idle(Status::Unsupported);
         }
-        let Some(document) = around else {
+        let Some(text) = around else {
             return Outcome::idle(Status::Unsupported);
         };
+        // The host's text is compared in the form the engine writes, as the
+        // surrounding text is when the host reports it.
+        let document = self.normalize(text);
         if !document.ends_with(&last.written) {
             return Outcome::idle(Status::SurroundingMismatch);
         }
@@ -1195,6 +1198,27 @@ mod tests {
         assert!(!outcome.consumed);
         assert!(outcome.effects.is_empty());
         assert_eq!(outcome.status, Status::Unsupported);
+    }
+
+    #[test]
+    fn a_restore_compares_the_text_in_the_form_the_engine_writes() {
+        let mut session = Session::new(Options {
+            unicode: UnicodeForm::Nfd,
+            ..Options::default()
+        });
+        session.key('a');
+        session.key('a');
+        session.key(' ');
+        // The engine writes "a" and a combining circumflex; the host reports the
+        // precomposed letter.
+        let outcome = session.restore_last_word(Some("xin \u{e2} "));
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Replace {
+                before: 3,
+                text: "aa ".to_string()
+            }]
+        );
     }
 
     #[test]
