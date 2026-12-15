@@ -105,7 +105,8 @@ pub fn apply(original: &str, settings: &Settings) -> Result<String, String> {
     }
     let mut text = lines.join("\n");
     text.push('\n');
-    let loaded = Config::parse(&text).map_err(|error| format!("the file would not load: {error}"))?;
+    let loaded =
+        Config::parse(&text).map_err(|error| format!("the file would not load: {error}"))?;
     if Settings::from_config(&loaded) != *settings {
         return Err("the new file does not hold the chosen settings".to_string());
     }
@@ -270,7 +271,10 @@ mod tests {
 
     #[test]
     fn the_try_it_panel_types_one_word_per_line() {
-        assert_eq!(type_text(&Settings::default(), "vieejt nam\naa"), "việt nam\nâ");
+        assert_eq!(
+            type_text(&Settings::default(), "vieejt nam\naa"),
+            "việt nam\nâ"
+        );
     }
 
     #[test]
