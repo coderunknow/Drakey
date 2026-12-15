@@ -1245,7 +1245,9 @@ mod tests {
         assert!(!lines.iter().any(|line| line.starts_with("warning: ")));
     }
 
-    #[cfg(unix)]
+    // macOS (APFS) refuses to create a file whose name is not UTF-8, so the
+    // fixture cannot exist there; Linux and other Unix systems allow it.
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn a_method_file_with_a_non_utf8_name_loads_under_that_name() {
         use std::os::unix::ffi::OsStrExt;
