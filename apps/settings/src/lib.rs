@@ -288,6 +288,8 @@ fn first_table(lines: &[String]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{apply, type_text, write_atomically, Settings};
+    use std::io::Write;
+
     use drakey_config::Config;
     use drakey_core::{Method, ToneStyle, UnicodeForm};
     use drakey_session::InlineEdit;
