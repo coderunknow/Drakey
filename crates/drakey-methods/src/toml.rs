@@ -679,6 +679,7 @@ fn conflicts(
         let opened_by_header = headers.iter().any(|header| header.as_slice() == other);
         (path.len() > other.len() && path.starts_with(other) && !opened_by_header)
             || (key_value && other.len() > path.len() && other.starts_with(path))
+            || (!key_value && other == path && !opened_by_header)
     })
 }
 
@@ -1013,6 +1014,9 @@ mod tests {
         assert!(parse("a.b = 1\na = 2\n").is_err());
         // An inline table is closed; a header cannot extend it.
         assert!(parse("t = { k = 1 }\n[t.more]\nv = 2\n").is_err());
+        // A header cannot name a key that already holds a value.
+        assert!(parse("[a]\nb = 1\n[a.b]\nc = 2\n").is_err());
+        assert!(parse("when = true\n[when]\nh = 1\n").is_err());
     }
 
     #[test]
