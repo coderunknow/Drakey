@@ -133,8 +133,10 @@ jobs:
           # The workspace root holds two checkouts and is not a git
           # repository, so the repository is named explicitly: `gh pr list`
           # cannot infer it from the working directory.
+          # Only an open pull request: with `--state all` the first match can be
+          # a closed one, and the comment would go where nobody reads it.
           number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
-            --state all --json number --jq '.[0].number // empty')"
+            --state open --json number --jq '.[0].number // empty')"
           if [ -z "$number" ]; then
             echo "no pull request for $BRANCH; skipping comment"
             exit 0

@@ -851,4 +851,24 @@ mod tests {
         feed(&mut e, '\'');
         assert_eq!(buffer, "a'");
     }
+
+    #[test]
+    fn a_full_token_is_closed_and_the_next_key_is_appended() {
+        let mut e = Engine::new(Options {
+            method: Method::Telex,
+            max_token_chars: 2,
+            ..Options::default()
+        });
+        e.key('b');
+        e.key('c');
+        // The token is closed before the key, so the host appends the new
+        // token's text: `before` counts nothing of the closed token.
+        match e.key('d') {
+            Action::Replace { before, text } => {
+                assert_eq!(before, 0);
+                assert_eq!(text, "d");
+            }
+            _ => panic!("the key must replace nothing and append its token"),
+        }
+    }
 }

@@ -442,6 +442,8 @@ class Engine:
         self.raw = 0
         self.pending_escape = False
         self.shown = ""
+        # Set when the key closed a full token (see `key`), so the host appends.
+        self.rolled_over = False
 
     def emit(self) -> None:
         self.shown = self.word.render(self.tone_style)
@@ -474,6 +476,7 @@ class Engine:
             return
         if self.raw >= self.max_token_chars:
             self.close()
+            self.rolled_over = True
         if ch.isascii() and ch.isalpha():
             outcome = interpret(self.word, ch, self.rules)
             if outcome != APPLIED:
@@ -501,12 +504,17 @@ def render(keys: str, method: str, tone_style: str = "old") -> str:
     buffer = ""
     for ch in keys:
         before = engine.shown
+        engine.rolled_over = False
         passed = engine.key(ch)
         if passed:
             # The word is kept as it is: closing it clears the engine's text
             # but not the host's, and the key is typed after the word.
             buffer += ch
             continue
+        if engine.rolled_over:
+            # The full token was closed inside the key, so nothing of it is in
+            # the host's last characters any more: the new token is appended.
+            before = ""
         # The host applies the action: the common prefix of the old and the
         # new text stays, the rest is replaced.
         common = 0

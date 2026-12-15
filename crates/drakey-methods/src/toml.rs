@@ -342,6 +342,13 @@ impl<'a> Parser<'a> {
         let mut path = Vec::new();
         loop {
             self.skip_spaces();
+            // `build_table` recurses once per segment, so the length is bounded
+            // like the nesting of values.
+            if path.len() >= MAX_DEPTH {
+                return Err(self.error(format!(
+                    "the key is nested more than {MAX_DEPTH} levels deep"
+                )));
+            }
             path.push(self.key_part()?);
             self.skip_spaces();
             if self.eat('.') {
@@ -961,5 +968,14 @@ mod tests {
         assert!(error.message.contains("nested"), "{}", error.message);
         let shallow = format!("a = {}1{}\n", "[".repeat(8), "]".repeat(8));
         assert!(parse(&shallow).is_ok());
+    }
+
+    #[test]
+    fn a_dotted_key_longer_than_the_limit_is_refused() {
+        let long = format!("{}x = 1\n", "a.".repeat(200));
+        let error = parse(&long).expect_err("too long");
+        assert!(error.message.contains("nested"), "{}", error.message);
+        let short = format!("{}x = 1\n", "a.".repeat(8));
+        assert!(parse(&short).is_ok());
     }
 }

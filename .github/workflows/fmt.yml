@@ -40,7 +40,15 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          body="$(printf '<!-- drakey-fmt -->\n`cargo fmt --all` would change this branch. Apply the patch below and push the result.\n\n```diff\n%s\n```\n' "$(cat fmt.patch)")"
+          # A comment body is limited to 65536 characters. A larger patch is
+          # not posted; the reader is told to run the formatter instead.
+          size="$(wc -c < fmt.patch)"
+          if [ "$size" -gt 60000 ]; then
+            patch_text="The patch is too large to post ($size bytes): run \`cargo fmt --all\` locally."
+          else
+            patch_text="$(cat fmt.patch)"
+          fi
+          body="$(printf '<!-- drakey-fmt -->\n`cargo fmt --all` would change this branch. Apply the patch below and push the result.\n\n```diff\n%s\n```\n' "$patch_text")"
           existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.body | contains("<!-- drakey-fmt -->")) | .id' | head -n 1)"
           if [ -n "$existing" ]; then
@@ -51,4 +59,38 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --method POST \
               -f body="$body" > /dev/null
             echo "created comment on PR $PR"
+          fi
+  retire:
+    name: retire stale patch comment
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: check formatting
+        id: fmt
+        run: |
+          if cargo fmt --all -- --check >/dev/null 2>&1; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: retire a patch that no longer applies
+        if: steps.fmt.outputs.clean == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- drakey-fmt -->")) | .id' | head -n 1)"
+          if [ -n "$existing" ]; then
+            body="$(printf '<!-- drakey-fmt -->\n`cargo fmt --all` makes no change to this branch now.\n')"
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --method PATCH \
+              -f body="$body" > /dev/null
+            echo "retired comment $existing"
           fi

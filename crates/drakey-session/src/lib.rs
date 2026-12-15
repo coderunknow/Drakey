@@ -1610,6 +1610,11 @@ mod tests {
             reason: None,
         });
         assert!(session.snapshot().raw_keys.is_empty());
+        // Backspace after the switch-off must not edit the closed token: the
+        // host's `á` stays, and the key is left to the application.
+        let outcome = session.backspace();
+        assert!(!outcome.consumed);
+        assert!(outcome.effects.is_empty());
     }
 
     #[test]
