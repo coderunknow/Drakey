@@ -71,6 +71,7 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
     };
     let mut host = None;
     let mut origin = None;
+    let mut origin_seen = false;
     let mut drakey_header = false;
     let mut length: usize = 0;
     let mut length_seen = false;
@@ -85,15 +86,25 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
             break;
         }
         let (name, value) = text.split_once(':').ok_or(400u16)?;
+        if !valid_header_name(name) {
+            return Err(400);
+        }
         let value = value.trim();
-        match name.trim().to_ascii_lowercase().as_str() {
+        match name.to_ascii_lowercase().as_str() {
             "host" if host.is_none() => host = Some(value.to_string()),
             "host" => return Err(400),
-            "origin" => origin = Some(value.to_string()),
+            "origin" if !origin_seen => {
+                origin = Some(value.to_string());
+                origin_seen = true;
+            }
+            "origin" => return Err(400),
             REQUEST_HEADER => drakey_header = true,
             // Two lengths, even when equal, are ambiguous about the body.
             "content-length" if length_seen => return Err(400),
             "content-length" => {
+                if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(400);
+                }
                 length = value.parse().map_err(|_| 400u16)?;
                 length_seen = true;
             }
@@ -122,6 +133,16 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
 
 fn read_line(reader: &mut impl BufRead, line: &mut String) -> Result<usize, u16> {
     reader.read_line(line).map_err(|_| 400)
+}
+
+/// Whether a header field name uses only the HTTP token characters.
+fn valid_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-'
+                    | b'.' | b'^' | b'_' | b'`' | b'|' | b'~')
+        })
 }
 
 /// The answer to one request, given the host names this server accepts.
@@ -347,6 +368,27 @@ mod tests {
         let text = "POST /api/type HTTP/1.1\r\nHost: localhost\r\n\
                     Content-Length: 1\r\nContent-Length: 1\r\n\r\nx";
         assert_eq!(read_request(text.as_bytes()).err(), Some(400));
+    }
+
+    #[test]
+    fn duplicate_origin_headers_are_refused() {
+        let text = post(
+            TYPE_PATH,
+            "Origin: http://evil.example\r\nOrigin: http://localhost:7878\r\n",
+            "a",
+        );
+        assert_eq!(read_request(text.as_bytes()).err(), Some(400));
+    }
+
+    #[test]
+    fn malformed_header_names_and_content_lengths_are_refused() {
+        for text in [
+            "GET / HTTP/1.1\r\n Host: localhost\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost : localhost\r\n\r\n",
+            "POST /api/type HTTP/1.1\r\nHost: localhost\r\nContent-Length: +1\r\n\r\na",
+        ] {
+            assert_eq!(read_request(text.as_bytes()).err(), Some(400), "{text:?}");
+        }
     }
 
     #[test]
