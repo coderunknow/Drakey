@@ -218,7 +218,6 @@ jobs:
         with:
           pattern: ci-report-*
           path: ${{ runner.temp }}/ci-reports
-          merge-multiple: true
       - name: link the failed run
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -230,7 +229,7 @@ jobs:
           report="$RUNNER_TEMP/comment.md"
           {
             printf 'CI checks failed.\n\n- Test matrix: %s\n- Cross-target checks: %s\n\n[Open the workflow run](%s) for full logs.\n' "$TEST_RESULT" "$TARGET_RESULT" "$RUN_URL"
-            for file in "$RUNNER_TEMP"/ci-reports/*; do
+            for file in "$RUNNER_TEMP"/ci-reports/ci-report-*/*.md; do
               [ -f "$file" ] || continue
               printf '\n'
               cat "$file"
