@@ -587,6 +587,41 @@ pub unsafe extern "C" fn drakey_session_escape(session: *mut DrakeySession) -> i
     }
 }
 
+/// Undoes the last word: the keys the user typed replace the word.
+///
+/// `around` is the text before the caret, read by the host now; NULL when the
+/// host does not know it, which refuses the restore. See
+/// `Session::restore_last_word`.
+///
+/// # Safety
+/// `session` must be null or a live pointer from [`drakey_session_new`];
+/// `around` must be null or a NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn drakey_session_restore_last_word(
+    session: *mut DrakeySession,
+    around: *const c_char,
+) -> i32 {
+    if session.is_null() {
+        return session_effect::PASS_THROUGH;
+    }
+    let around = if around.is_null() {
+        None
+    } else {
+        // SAFETY: the caller promises a NUL-terminated string.
+        Some(
+            unsafe { CStr::from_ptr(around) }
+                .to_string_lossy()
+                .into_owned(),
+        )
+    };
+    // SAFETY: non-null and, by contract, a live session handle.
+    let handle = unsafe { &mut *session };
+    match catch_unwind(AssertUnwindSafe(|| handle.inner.restore_last_word(around.as_deref()))) {
+        Ok(outcome) => handle.record(outcome),
+        Err(_) => handle.fail_closed(),
+    }
+}
+
 /// Forgets the pending word (focus change, host reset).
 ///
 /// # Safety
@@ -1124,6 +1159,25 @@ mod tests {
     }
 
     #[test]
+    fn a_word_is_restored_over_the_abi() {
+        let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
+        assert!(!session.is_null());
+        for ch in ['a', 'a', ' '] {
+            // SAFETY: live handle created above.
+            unsafe { drakey_session_key(session, ch as u32) };
+        }
+        let around = CString::new("xin â ").expect("no NUL");
+        // SAFETY: live handle; `around` is a NUL-terminated string.
+        let kind = unsafe { drakey_session_restore_last_word(session, around.as_ptr()) };
+        assert_eq!(kind, session_effect::REPLACE);
+        // SAFETY: the accessors only read the live handle.
+        assert_eq!(unsafe { drakey_session_before(session) }, 2);
+        assert_eq!(session_text_of(session), "aa ");
+        // SAFETY: freeing the handle we created.
+        unsafe { drakey_session_free(session) };
+    }
+
+    #[test]
     fn a_secure_session_composes_nothing() {
         let session = drakey_session_new(method_id::TELEX, tone_style_id::OLD);
         // SAFETY: live handle created above.
@@ -1494,6 +1548,7 @@ mod header_tests {
         "drakey_session_key",
         "drakey_session_backspace",
         "drakey_session_escape",
+        "drakey_session_restore_last_word",
         "drakey_session_reset",
         "drakey_session_set_capabilities",
         "drakey_session_set_inline_edit",

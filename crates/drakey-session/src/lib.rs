@@ -18,7 +18,7 @@
 
 use std::fmt;
 
-use drakey_core::{to_nfc, to_nfd, Action, Engine, Method, Options, ToneStyle, UnicodeForm};
+use drakey_core::{to_nfc, to_nfd, Action, Engine, Macros, Method, Options, ToneStyle, UnicodeForm};
 
 /// What the host application can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -397,6 +397,20 @@ pub struct Session {
     /// text with the text the session believes it wrote. `None` means the
     /// text is not known: the session then trusts the host.
     surrounding: Option<String>,
+    /// The word the session ended last, while the host can still undo it.
+    last_word: Option<LastWord>,
+}
+
+/// A word the session ended in the document, with the keys that typed it.
+///
+/// Only the last word is kept, and it is dropped by the next key or event:
+/// restoring a word is possible only right after it was ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LastWord {
+    /// The text the document must end with: the word and its break key.
+    written: String,
+    /// The keys as typed, with the break key.
+    typed: String,
 }
 
 /// A read-only view of the session, for diagnostics and tests.
@@ -430,6 +444,7 @@ impl Session {
             base_method: options.method,
             base_enabled: options.enabled,
             surrounding: None,
+            last_word: None,
         }
     }
 
@@ -528,6 +543,7 @@ impl Session {
     /// method change, and the window would otherwise keep text that is no
     /// longer composed.
     fn apply_rules(&mut self, before: Mode) -> Vec<Effect> {
+        self.last_word = None;
         let was = self.engine.options();
         let mut options = self.engine.options();
         options.method = self.base_method;
@@ -587,6 +603,7 @@ impl Session {
     /// A preedit the host shows is not in the document, so it is committed
     /// when the mode leaves preedit; the commit is returned as an effect.
     fn drop_token_if_the_mode_changed(&mut self, before: Mode) -> Vec<Effect> {
+        self.last_word = None;
         if before == self.mode() {
             return Vec::new();
         }
@@ -611,6 +628,11 @@ impl Session {
         self.redraw(action, &previous)
     }
 
+    /// Use these text expansions: the open word is not changed by it.
+    pub fn set_macros(&mut self, macros: Macros) {
+        self.engine.set_macros(macros);
+    }
+
     /// Change the Unicode form of the composed text.
     ///
     /// The redraw replaces the open word, because the number of characters
@@ -626,6 +648,7 @@ impl Session {
     /// `previous` is the text the engine showed before the change: the text
     /// that the action replaces.
     fn redraw(&mut self, action: Action, previous: &str) -> Outcome {
+        self.last_word = None;
         match action {
             Action::PassThrough => Outcome::idle(Status::Ok),
             Action::Replace { before, text } => {
@@ -654,6 +677,42 @@ impl Session {
                     }
                 }
             }
+        }
+    }
+
+    /// Undo the last word: put back the keys the user typed.
+    ///
+    /// `around` is the text before the caret, read by the host now. The
+    /// restore runs only when that text still ends with the word and its
+    /// break key, so it never deletes text that is not the session's. It
+    /// is refused when the host cannot report the text, when the field is
+    /// secure, or when the session does not compose inline. A word can be
+    /// restored once, and only right after it was ended.
+    pub fn restore_last_word(&mut self, around: Option<&str>) -> Outcome {
+        let Some(last) = self.last_word.take() else {
+            return Outcome::idle(Status::Ok);
+        };
+        if self.secure {
+            return Outcome::idle(Status::Secure);
+        }
+        if self.mode() != Mode::Inline {
+            return Outcome::idle(Status::Unsupported);
+        }
+        let Some(document) = around else {
+            return Outcome::idle(Status::Unsupported);
+        };
+        if !document.ends_with(&last.written) {
+            return Outcome::idle(Status::SurroundingMismatch);
+        }
+        let before = last.written.chars().count();
+        self.surrounding = None;
+        Outcome {
+            consumed: true,
+            effects: vec![Effect::Replace {
+                before,
+                text: last.typed,
+            }],
+            status: Status::Ok,
         }
     }
 
@@ -698,6 +757,7 @@ impl Session {
 
     /// Offer a key to the session.
     pub fn key(&mut self, ch: char) -> Outcome {
+        self.last_word = None;
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
@@ -720,6 +780,7 @@ impl Session {
 
     /// Delete one typed key.
     pub fn backspace(&mut self) -> Outcome {
+        self.last_word = None;
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
@@ -756,6 +817,7 @@ impl Session {
     /// deletion: if the host rewrote the text around the caret, the token is
     /// dropped instead of deleting text that is not ours.
     pub fn escape(&mut self) -> Outcome {
+        self.last_word = None;
         if self.secure {
             return Outcome::idle(Status::Secure);
         }
@@ -793,6 +855,7 @@ impl Session {
 
     /// Handle an event that is not a key.
     pub fn event(&mut self, event: SessionEvent) -> Outcome {
+        self.last_word = None;
         match event {
             SessionEvent::FocusIn { app } => {
                 // The focus change ends the open word first: a preedit that is
@@ -857,6 +920,7 @@ impl Session {
     /// When a preedit window is open, the returned effect clears it: the
     /// composed text is dropped, so the host must stop showing it.
     pub fn reset(&mut self) -> Vec<Effect> {
+        self.last_word = None;
         let effects = if self.is_preedit() && !self.engine.text().is_empty() {
             vec![Effect::Preedit {
                 text: String::new(),
@@ -890,10 +954,18 @@ impl Session {
     /// Compose inline: the document holds the text.
     fn key_inline(&mut self, ch: char) -> Outcome {
         let previous = self.engine.text();
+        let typed = self.engine.exact_typed_keys();
         let action = self.engine.key(ch);
         match action {
             Action::PassThrough => {
-                // The token ended; its text is already in the document.
+                // The token ended; its text is already in the document, and
+                // the host inserts the break key after it.
+                if let Some(keys) = typed.filter(|keys| !keys.is_empty()) {
+                    self.last_word = Some(LastWord {
+                        written: format!("{previous}{ch}"),
+                        typed: format!("{keys}{ch}"),
+                    });
+                }
                 self.surrounding = None;
                 Outcome::idle(Status::Ok)
             }
@@ -902,6 +974,16 @@ impl Session {
                     return self.abandon();
                 }
                 self.apply_write(before, &text);
+                // A macro closes the word in this same edit, so the document
+                // ends with the expansion and its break key.
+                if let Some(keys) = typed.filter(|keys| !keys.is_empty()) {
+                    if self.engine.raw_keys().is_empty() {
+                        self.last_word = Some(LastWord {
+                            written: text.clone(),
+                            typed: format!("{keys}{ch}"),
+                        });
+                    }
+                }
                 Outcome {
                     consumed: true,
                     effects: vec![Effect::Replace { before, text }],
@@ -989,6 +1071,7 @@ impl Session {
 
     /// Drop the token because the host changed the text around the caret.
     fn abandon(&mut self) -> Outcome {
+        self.last_word = None;
         self.engine.reset();
         self.surrounding = None;
         Outcome::idle(Status::SurroundingMismatch)
@@ -1040,7 +1123,7 @@ mod tests {
         AppPolicy, AppRule, Capabilities, Effect, InlineEdit, Options, Outcome, Session,
         SessionEvent, Status,
     };
-    use drakey_core::{Method, UnicodeForm};
+    use drakey_core::{Macros, Method, UnicodeForm};
 
     fn session() -> Session {
         Session::new(Options::default())
@@ -1056,6 +1139,116 @@ mod tests {
             vec![Effect::Replace {
                 before: 0,
                 text: "a".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_word_ended_by_a_break_is_restored_to_the_typed_keys() {
+        let mut session = session();
+        session.key('a');
+        session.key('a');
+        assert!(!session.key(' ').consumed, "the host inserts the space");
+        let outcome = session.restore_last_word(Some("xin â "));
+        assert!(outcome.consumed);
+        assert_eq!(outcome.status, Status::Ok);
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Replace {
+                before: "â ".chars().count(),
+                text: "aa ".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_restore_is_refused_without_the_text_around_the_caret() {
+        let mut session = session();
+        session.key('a');
+        session.key('a');
+        session.key(' ');
+        let outcome = session.restore_last_word(None);
+        assert!(!outcome.consumed);
+        assert!(outcome.effects.is_empty());
+        assert_eq!(outcome.status, Status::Unsupported);
+    }
+
+    #[test]
+    fn a_restore_is_refused_when_the_text_changed() {
+        let mut session = session();
+        session.key('a');
+        session.key('a');
+        session.key(' ');
+        let outcome = session.restore_last_word(Some("xin chào "));
+        assert!(outcome.effects.is_empty());
+        assert_eq!(outcome.status, Status::SurroundingMismatch);
+    }
+
+    #[test]
+    fn only_the_last_word_is_restored_and_only_once() {
+        let mut session = session();
+        session.key('a');
+        session.key('a');
+        session.key(' ');
+        let first = session.restore_last_word(Some("xin â "));
+        assert!(first.consumed);
+        let second = session.restore_last_word(Some("xin aa "));
+        assert!(!second.consumed);
+        assert!(second.effects.is_empty());
+    }
+
+    #[test]
+    fn a_key_after_the_break_forgets_the_word() {
+        let mut session = session();
+        session.key('a');
+        session.key('a');
+        session.key(' ');
+        session.key('b');
+        let outcome = session.restore_last_word(Some("xin â b"));
+        assert!(outcome.effects.is_empty());
+    }
+
+    #[test]
+    fn a_focus_change_forgets_the_word() {
+        let mut session = session();
+        session.key('a');
+        session.key('a');
+        session.key(' ');
+        session.event(SessionEvent::FocusIn { app: None });
+        let outcome = session.restore_last_word(Some("xin â "));
+        assert!(outcome.effects.is_empty());
+    }
+
+    #[test]
+    fn a_word_with_an_escaped_key_is_not_restored() {
+        let mut session = Session::new(Options {
+            method: Method::Viqr,
+            ..Options::default()
+        });
+        session.key('a');
+        session.key('\\');
+        session.key('b');
+        session.key(' ');
+        let outcome = session.restore_last_word(Some("ab "));
+        assert!(outcome.effects.is_empty(), "the escape is not recoverable");
+    }
+
+    #[test]
+    fn a_macro_is_restored_to_the_keys_that_typed_it() {
+        let mut session = session();
+        let macros =
+            Macros::new(vec![("vn".to_string(), "Việt Nam".to_string())]).expect("valid macros");
+        session.set_macros(macros);
+        session.key('v');
+        session.key('n');
+        let expansion = session.key(' ');
+        assert!(expansion.consumed);
+        let outcome = session.restore_last_word(Some("xin Việt Nam "));
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::Replace {
+                before: "Việt Nam ".chars().count(),
+                text: "vn ".to_string()
             }]
         );
     }

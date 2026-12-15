@@ -86,6 +86,9 @@ void drakey_session_free(DrakeySession *session);
 int32_t drakey_session_key(DrakeySession *session, uint32_t codepoint);
 int32_t drakey_session_backspace(DrakeySession *session);
 int32_t drakey_session_escape(DrakeySession *session);
+/* Undo the last word: the typed keys replace it. `around` is the text before
+ * the caret (NULL when the host does not know it, which refuses the restore). */
+int32_t drakey_session_restore_last_word(DrakeySession *session, const char *around);
 void drakey_session_reset(DrakeySession *session);
 /* What the host can do: delete before the caret, show a preedit, report the
  * surrounding text. */

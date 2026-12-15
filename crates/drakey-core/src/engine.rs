@@ -248,6 +248,20 @@ impl Engine {
         self.raw.iter().map(|key| key.typed).collect()
     }
 
+    /// The keys of the open token exactly as they were typed, when that
+    /// sequence can be typed again.
+    ///
+    /// `None` when an escaped key is part of the token or an escape is
+    /// pending: the escape character is not in the text, so the sequence
+    /// cannot be recovered from the text alone.
+    #[must_use]
+    pub fn exact_typed_keys(&self) -> Option<String> {
+        if self.pending_escape || self.raw.iter().any(|key| key.escaped) {
+            return None;
+        }
+        Some(self.raw_keys())
+    }
+
     /// Current rendering of the pending word.
     #[must_use]
     pub fn text(&self) -> String {
@@ -574,6 +588,27 @@ mod tests {
                 text: format!("{} ", crate::unicode::to_nfd("Việt Nam")),
             }
         );
+    }
+
+    #[test]
+    fn a_plain_token_has_exact_typed_keys() {
+        let mut e = engine(Method::Telex);
+        e.key('a');
+        e.key('a');
+        assert_eq!(e.exact_typed_keys(), Some("aa".to_string()));
+    }
+
+    #[test]
+    fn a_token_with_an_escaped_key_or_a_pending_escape_is_not_exact() {
+        let mut escaped = engine(Method::Viqr);
+        escaped.key('a');
+        escaped.key('\\');
+        escaped.key('b');
+        assert_eq!(escaped.exact_typed_keys(), None);
+        let mut pending = engine(Method::Viqr);
+        pending.key('a');
+        pending.key('\\');
+        assert_eq!(pending.exact_typed_keys(), None);
     }
 
     fn engine(method: Method) -> Engine {
