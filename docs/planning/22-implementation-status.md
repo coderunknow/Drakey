@@ -232,19 +232,25 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   `a_value_cannot_gain_children_and_a_key_cannot_parent_a_table`,
   `a_table_made_by_dotted_keys_cannot_be_reopened_by_a_header`, `a_header_may_name_a_parent_after_its_child`.
   Also fixed: a preedit is no longer checked against the text around the caret (`5319db4`); the rollover
-  data loss in `tools/simulate.py`. Open, deferred: surrounding text in NFD hosts. The session stores the
-  normalized form, so the `before` count can be wrong when the host keeps decomposed text (`á` as `a` plus
-  U+0301). The fix needs a grapheme-aware raw-span mapping, or a new fallback for decomposed hosts, and it
-  changes behaviour on those hosts. That is a design decision and was not made without a local build.
-  Open, owner decisions: the rollover-passes-key-uncomposed behaviour and the C ABI one-effect-per-call rule
-  (both are the same question for the session and the engine).
+  data loss in `tools/simulate.py`. Fixed later (review thread `DthAn`): the surrounding text of a host
+  is kept raw, and a deletion counts the host's own code points. The count is found by matching the
+  host's tail against the engine's text; when no count matches, the token is dropped and nothing is
+  deleted. Restoring a word uses the same rule. A host that keeps decomposed text (`á` as `a` plus
+  U+0301) is therefore edited with the right count. Tests: `a_decomposed_host_is_edited_with_its_own_code_points`
+  and the corrected restore expectation (2 code points, not 3). Open, owner decisions: the
+  rollover-passes-key-uncomposed behaviour and the C ABI one-effect-per-call rule.
 - **CodeRabbit review on `dc6cb55`: triaged in `092d804`–`9d44a94`.** Fixed: a doubled VIQR escape passes through
   in `tools/simulate.py` (it returned nothing); the evidence docs now list each workflow's real triggers and the
   limits of the M24 scan and the dependency check; a method file or method directory with a non-UTF-8 name is
   loaded under its own name (the lossy string had renamed it). The macOS run refuses such names, so that test
   is skipped there. The `fmt` comment is written only by the run for the current head (narrowed, not atomic).
-  Open and deferred: an escaped letter can grow a token past `max_token_chars` (the rollover contract is the
-  owner's decision); `t_elex` as a custom method id reads as built-in Telex (the alias policy is the owner's).
+  Fixed later (`kl3`): an escaped letter follows the same token limit as any key. A full token is closed
+  before the literal, in the engine, in `tools/simulate.py` and in the session's preedit rollover. Test:
+  `an_escaped_literal_is_bounded_by_the_token_limit`, `a_full_preedit_word_is_committed_before_an_escaped_literal`.
+  This is the owner's contract question, decided here for consistency with ordinary keys; the owner may
+  change it. Fixed later (`kly`): an id that the built-in parser reads as a built-in under another spelling
+  (`t_elex`) is refused in a method file. The configuration's alias for `t_elex` is unchanged, so no
+  file can be silently ignored. Whether the alias should exist at all stays the owner's decision.
 - **Insert and append `text` takes exactly one Vietnamese letter.** [08 §3.4](08-spec-methods.md) refuses a
   `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
   (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
