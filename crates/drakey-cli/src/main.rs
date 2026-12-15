@@ -1180,14 +1180,14 @@ fn validate_config_methods(
         explicit_files.push(resolve_against(config_path, named));
     }
     if let Some(id) = config.method_id.as_deref() {
-        method_ids.insert(id.clone());
+        method_ids.insert(id.to_owned());
     }
     for profile in &config.profiles {
         if let Some(named) = profile.method_file.as_deref() {
             explicit_files.push(resolve_against(config_path, named));
         }
         if let Some(id) = profile.method_id.as_deref() {
-            method_ids.insert(id.clone());
+            method_ids.insert(id.to_owned());
         }
     }
     explicit_files.sort();

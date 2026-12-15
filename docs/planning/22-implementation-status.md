@@ -320,13 +320,14 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   empty `Preedit` is untested.
 - **Phase 0 items not done here.** The workspace has six crates, not the nine in T-002: `charset`,
   `dict` and `suggest` belong to later phases, and empty placeholders would add no behaviour, so they were
-  not created. The CI matrix has Ubuntu, Windows x64 and macOS arm64; the Windows arm64 and macOS Intel
-  legs of T-003 are not added because their runner availability is not verified from here. The
-  decisions D1–D7 in [21](21-open-decisions.md) are not recorded: they need the owner. No maintainer or
-  code owner is named, so `CODEOWNERS` is not set up.
-- **Supply chain.** The `deny` workflow runs `cargo deny check` by category (licences, bans, sources,
-  advisories). It resolves the lockfile itself, because none is committed. The workspace crates are
-  `publish = false`; no crate is published.
+  not created. CI now tests Ubuntu, Windows x64, Windows ARM64 and macOS; Windows ARM64 is blocking, with
+  the fresh matrix run pending. Cross-target checks compile Windows x86/ARM64 and macOS x64/ARM64, but do
+  not replace execution on those systems. The decisions D1–D7 in [21](21-open-decisions.md) are not
+  recorded: they need the owner. No maintainer or code owner is named, so `CODEOWNERS` is not set up.
+- **Supply chain.** The `deny` workflow audits the portable root graph by category (licences, bans, sources,
+  advisories). The independent settings workspace has a separate workflow configured to generate its lockfile
+  and run the same `deny.toml` policy; that job has not yet completed successfully on this revision. The
+  project crates are `publish = false`; no crate is published.
 - **Corpus semantics are checked by hand, not by an oracle.** Each row's expected text is written from the
   standard spelling of the word; the engine and the Python model are checked against it.
 
@@ -368,8 +369,8 @@ still an expansion when it is the whole word. Letters only: a digit key (VNI) is
    inventory and the English corpus do not.
 4. `T-201` migration chain (ADR-0012): the schema is still version 1, so the chain would be empty. Add
    it when the first schema change is decided, as pure functions, with a test per step.
-5. Phase 0 exit criterion 1 names a `windows-11-arm` runner. The compile check exists (`targets` job); the
-   runner is a non-blocking matrix entry until it is proven ([14 Phase 0 risks](14-roadmap.md)).
+5. Phase 0 exit criterion 1 names a `windows-11-arm` runner. Repeated historical runs passed, so the
+   runner is now blocking in the test matrix; the first run after promotion and these changes is pending.
 6. Owner decisions still open: D1–D7 ([21](21-open-decisions.md)); ADR-0012 unknown keys (refused in code,
    ignored in the ADR); the `insert` text length (one letter in code, up to 8 in the spec); the C ABI
    one-effect-per-call and the policy warning channel; `rw` (the spec's `insert` rule); the human merge.
