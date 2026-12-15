@@ -413,7 +413,13 @@ impl Engine {
     /// The text of the macro for the open word, if its typed keys are exactly a
     /// macro's key. An escaped key is never part of a macro key.
     fn expansion(&self) -> Option<String> {
-        if self.raw.is_empty() || self.raw.iter().any(|key| key.escaped) {
+        // With no table, or no key typed, nothing can expand. This runs at
+        // every non-letter key, so it must cost nothing then: the typed keys
+        // are not copied.
+        if self.macros.is_empty() || self.raw.is_empty() {
+            return None;
+        }
+        if self.raw.iter().any(|key| key.escaped) {
             return None;
         }
         let typed: String = self.raw.iter().map(|key| key.typed).collect();

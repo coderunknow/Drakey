@@ -91,6 +91,50 @@ fn entries_of(value: &Value) -> Result<Vec<(String, String)>, Error> {
 mod tests {
     use super::parse_macros;
 
+    fn next(state: &mut u64) -> u64 {
+        *state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        *state >> 33
+    }
+
+    #[test]
+    fn malformed_files_are_refused_and_never_panic() {
+        // Fixed hostile inputs, then inputs generated from a fixed seed. Each
+        // one must come back as a table or an error; a panic or an overflow of
+        // the stack fails the test.
+        let open = "[".repeat(4096);
+        let close = "]".repeat(4096);
+        let deep = format!("schema = 1\nmacro = {open}{close}\n");
+        let mut inputs: Vec<String> = vec![
+            String::new(),
+            "schema".to_string(),
+            "schema = 1\n[[macro".to_string(),
+            "[[macro]]".to_string(),
+            "schema = 1\n[[macro]]\nkey = 1\ntext = \"x\"".to_string(),
+            "schema = 1\n[[macro]]\nkey = \"a\"\n".to_string(),
+            "schema = 99999999999999999999999999\n".to_string(),
+            "schema = 1\n[macro]\nkey = \"a\"\n".to_string(),
+            "schema = 1\n[[macro]]\nkey = \"a\"\ntext = \"b\"\nextra = 1\n".to_string(),
+            deep,
+        ];
+        let alphabet: &[u8] = b"[]=\"\n #1a.-_\\\t{}";
+        let mut state: u64 = 0x2026_1215;
+        for _ in 0..1000 {
+            let length = next(&mut state) % 96;
+            let text: String = (0..length)
+                .map(|_| {
+                    let index = usize::try_from(next(&mut state)).unwrap_or(0);
+                    char::from(*alphabet.get(index % alphabet.len()).unwrap_or(&b'x'))
+                })
+                .collect();
+            inputs.push(text);
+        }
+        for input in &inputs {
+            let _ = parse_macros(input);
+        }
+    }
+
     #[test]
     fn a_macro_file_defines_its_expansions() {
         let text = "schema = 1\n[[macro]]\nkey = \"vn\"\ntext = \"Việt Nam\"\n";

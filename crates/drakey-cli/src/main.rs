@@ -633,8 +633,7 @@ fn load_method(path: Option<&std::path::Path>, options: Options) -> Result<Engin
     };
     // The path is opened as given: a lossy string would name another file.
     let shown = path.display();
-    let text =
-        std::fs::read_to_string(path).map_err(|err| format!("cannot read {shown}: {err}"))?;
+    let text = read_bounded(path)?;
     let method = drakey_methods::load(&text).map_err(|err| format!("{shown}: {err}"))?;
     Ok(Engine::from_spec(method.spec(), options))
 }
@@ -972,9 +971,32 @@ fn resolve_against(config_path: &str, named: &str) -> std::path::PathBuf {
     resolved
 }
 
+/// The largest configuration, method or text-expansion file the tools read.
+/// A real file is a few kilobytes; the bound stops a wrong path (a log, a disk
+/// image) from filling memory before the file is refused.
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+/// Reads a configuration, method or text-expansion file, refusing one larger
+/// than [`MAX_FILE_BYTES`].
+fn read_bounded(path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let shown = path.display();
+    let file = std::fs::File::open(path).map_err(|err| format!("cannot read {shown}: {err}"))?;
+    let mut text = String::new();
+    // One byte past the bound is read, so a file of exactly the bound passes
+    // and a larger one is seen to be larger.
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|err| format!("cannot read {shown}: {err}"))?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_FILE_BYTES {
+        return Err(format!("{shown}: larger than {MAX_FILE_BYTES} bytes"));
+    }
+    Ok(text)
+}
+
 /// Reads a configuration file.
 fn load_config(path: &str) -> Result<drakey_config::Config, String> {
-    let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
+    let text = read_bounded(std::path::Path::new(path))?;
     let loaded = drakey_config::Config::load(&text).map_err(|err| format!("{path}: {err}"))?;
     for warning in &loaded.warnings {
         eprintln!("warning: {path}: {warning}");
@@ -984,7 +1006,7 @@ fn load_config(path: &str) -> Result<drakey_config::Config, String> {
 
 /// Reads a text-expansion file (`--macros`).
 fn load_macros(path: &str) -> Result<drakey_core::Macros, String> {
-    let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
+    let text = read_bounded(std::path::Path::new(path))?;
     drakey_config::parse_macros(&text).map_err(|err| format!("{path}: {}", err.message))
 }
 
@@ -1337,6 +1359,23 @@ mod tests {
         let mut engine = Engine::new(Options::default());
         engine.set_macros(loaded.expect("loads"));
         assert_eq!(type_into(&mut engine, "vn "), "Việt Nam ");
+    }
+
+    #[test]
+    fn a_file_larger_than_the_bound_is_refused_before_it_is_parsed() {
+        let root = std::env::temp_dir().join(format!("drakey-bound-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("directory");
+        let large = root.join("large.toml");
+        let exact = root.join("exact.toml");
+        let bound = usize::try_from(super::MAX_FILE_BYTES).unwrap_or(0);
+        std::fs::write(&large, "#".repeat(bound + 1)).expect("write");
+        std::fs::write(&exact, "#".repeat(bound)).expect("write");
+        let refused = super::read_bounded(&large);
+        let accepted = super::read_bounded(&exact);
+        let _ = std::fs::remove_dir_all(&root);
+        let message = refused.expect_err("larger than the bound");
+        assert!(message.contains("larger than"), "{message}");
+        assert!(accepted.is_ok(), "a file of exactly the bound is read");
     }
 
     #[test]
