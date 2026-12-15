@@ -15,7 +15,7 @@ drakey — Vietnamese input engine tools
 
 USAGE:
   drakey type [--method M] [--method-file F] [--config F] [--profile P] [--tone-style S]
-              [--nfd] [--json] <keys>
+              [--macros F] [--nfd] [--json] <keys>
   drakey type [--method M] [--config F] [--profile P] [--tone-style S] [--nfd] --stdin
   drakey check <transcript.tsv|->...   (\"-\" reads standard input)
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
@@ -24,6 +24,7 @@ USAGE:
   drakey method check [--strict] <method.toml>...
   drakey config check <config.toml>...
   drakey config show <config.toml> [--profile P]
+  drakey macros check <macros.toml>...
   drakey apps <policy.toml>
   drakey methods [--config F]   (with a config: also the method files of its method_dir
                                  and of its methods directory)
@@ -53,6 +54,7 @@ fn main() -> ExitCode {
         "validate" => cmd_validate(rest),
         "method" => cmd_method(rest),
         "config" => cmd_config(rest),
+        "macros" => cmd_macros(rest),
         "apps" => cmd_apps(rest),
         "methods" => cmd_methods(rest),
         "diagnose" => cmd_diagnose(rest),
@@ -196,11 +198,20 @@ fn cmd_type(args: &[String]) -> ExitCode {
     let mut method_file: Option<std::path::PathBuf> = None;
     let mut config_file: Option<String> = None;
     let mut profile: Option<String> = None;
+    let mut macros_file: Option<String> = None;
     let mut filtered: Vec<String> = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
-        if let Some(value) = arg.strip_prefix("--method-file=") {
+        if let Some(value) = arg.strip_prefix("--macros=") {
+            macros_file = Some(value.to_string());
+            index += 1;
+        } else if arg == "--macros" {
+            if let Some(value) = args.get(index + 1) {
+                macros_file = Some(value.clone());
+            }
+            index += 2;
+        } else if let Some(value) = arg.strip_prefix("--method-file=") {
             method_file = Some(std::path::PathBuf::from(value));
             index += 1;
         } else if arg == "--method-file" {
@@ -294,6 +305,15 @@ fn cmd_type(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(path) = macros_file.as_deref() {
+        match load_macros(path) {
+            Ok(macros) => engine.set_macros(macros),
+            Err(message) => {
+                eprintln!("error: {message}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     if wants_stdin {
         if wants_json || !positional.is_empty() {
             eprintln!("error: --stdin takes its keys from input, not from arguments");
@@ -962,6 +982,36 @@ fn load_config(path: &str) -> Result<drakey_config::Config, String> {
     Ok(loaded.config)
 }
 
+/// Reads a text-expansion file (`--macros`).
+fn load_macros(path: &str) -> Result<drakey_core::Macros, String> {
+    let text = std::fs::read_to_string(path).map_err(|err| format!("cannot read {path}: {err}"))?;
+    drakey_config::parse_macros(&text).map_err(|err| format!("{path}: {}", err.message))
+}
+
+/// `drakey macros check <file>...`: report whether each text-expansion file is
+/// valid, and how many expansions it defines.
+fn cmd_macros(args: &[String]) -> ExitCode {
+    if args.first().map(String::as_str) != Some("check") || args.len() < 2 {
+        eprintln!("usage: drakey macros check <macros.toml>...");
+        return ExitCode::FAILURE;
+    }
+    let mut failures = 0usize;
+    for path in args.iter().skip(1) {
+        match load_macros(path) {
+            Ok(macros) => println!("macros {path}: ok ({} expansions)", macros.len()),
+            Err(message) => {
+                eprintln!("error: {message}");
+                failures += 1;
+            }
+        }
+    }
+    if failures == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 /// `drakey config check|show <file>...`: read a configuration file and
 /// report what it says or what is wrong with it.
 fn cmd_config(args: &[String]) -> ExitCode {
@@ -1269,6 +1319,27 @@ mod tests {
         let loaded = found.and_then(|path| load_method(Some(path.as_path()), Options::default()));
         let _ = std::fs::remove_dir_all(&root);
         assert!(loaded.is_ok(), "{:?}", loaded.err());
+    }
+
+    #[test]
+    fn a_macros_file_expands_words_when_typed() {
+        let root = std::env::temp_dir().join(format!("drakey-macros-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("directory");
+        let file = root.join("macros.toml");
+        std::fs::write(&file, "schema = 1\n[[macro]]\nkey = \"vn\"\ntext = \"Việt Nam\"\n")
+            .expect("write");
+        let path = file.to_str().expect("utf-8").to_string();
+        let loaded = super::load_macros(&path);
+        let _ = std::fs::remove_dir_all(&root);
+        let mut engine = Engine::new(Options::default());
+        engine.set_macros(loaded.expect("loads"));
+        assert_eq!(type_into(&mut engine, "vn "), "Việt Nam ");
+    }
+
+    #[test]
+    fn a_missing_macros_file_is_reported_by_name() {
+        let error = super::load_macros("/nonexistent-drakey/macros.toml").expect_err("missing");
+        assert!(error.contains("cannot read"), "{error}");
     }
 
     #[test]

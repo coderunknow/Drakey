@@ -10,6 +10,7 @@
 //! from the history after a backspace, and a property test asserts that the
 //! two paths always agree.
 
+use crate::macros::Macros;
 use crate::method::{self, Method, Outcome};
 use crate::spec::{self, MethodSpec};
 use crate::syllable::{ToneStyle, Word};
@@ -113,6 +114,8 @@ pub struct Engine {
     spec: Option<MethodSpec>,
     /// A `\` was typed in VIQR and the next key must be literal.
     pending_escape: bool,
+    /// Text expansions, applied when a word ends.
+    macros: Macros,
 }
 
 impl Engine {
@@ -126,6 +129,7 @@ impl Engine {
             options,
             spec: None,
             pending_escape: false,
+            macros: Macros::default(),
         }
     }
 
@@ -144,7 +148,19 @@ impl Engine {
             options,
             spec: Some(spec.clone()),
             pending_escape: false,
+            macros: Macros::default(),
         }
+    }
+
+    /// Replaces the text expansions. They apply to words typed from now on.
+    pub fn set_macros(&mut self, macros: Macros) {
+        self.macros = macros;
+    }
+
+    /// The text expansions in use.
+    #[must_use]
+    pub fn macros(&self) -> &Macros {
+        &self.macros
     }
 
     /// The key that makes the next key literal, if this method has one.
@@ -323,6 +339,14 @@ impl Engine {
                 self.emit()
             }
             Outcome::Literal => {
+                // The word ends. A macro replaces the shown word and the key
+                // is part of that same edit, so the host applies one change.
+                if let Some(mut text) = self.expansion() {
+                    let before = self.shown.chars().count();
+                    text.push(ch);
+                    self.close();
+                    return Action::Replace { before, text };
+                }
                 // Anything else ends the word; the host inserts the character
                 // itself.
                 self.close();
@@ -370,6 +394,20 @@ impl Engine {
     /// Forget the pending word (focus change, host reset).
     pub fn reset(&mut self) {
         self.close();
+    }
+
+    /// The text of the macro for the open word, if its typed keys are exactly a
+    /// macro's key. An escaped key is never part of a macro key.
+    fn expansion(&self) -> Option<String> {
+        if self.raw.is_empty() || self.raw.iter().any(|key| key.escaped) {
+            return None;
+        }
+        let typed: String = self.raw.iter().map(|key| key.typed).collect();
+        let text = self.macros.lookup(&typed)?;
+        Some(match self.options.unicode {
+            UnicodeForm::Nfc => text.to_string(),
+            UnicodeForm::Nfd => crate::unicode::to_nfd(text),
+        })
     }
 
     fn close(&mut self) {
@@ -442,6 +480,101 @@ mod tests {
     use crate::method::Method;
     use crate::syllable::ToneStyle;
     use crate::unicode::UnicodeForm;
+
+    fn macro_engine(method: Method, entries: &[(&str, &str)]) -> Engine {
+        let mut e = engine(method);
+        let owned = entries
+            .iter()
+            .map(|(key, text)| (key.to_string(), text.to_string()))
+            .collect();
+        e.set_macros(crate::Macros::new(owned).expect("valid macros"));
+        e
+    }
+
+    #[test]
+    fn a_macro_replaces_the_word_and_the_break_key_is_part_of_the_edit() {
+        let mut e = macro_engine(Method::Telex, &[("vn", "Việt Nam")]);
+        assert_eq!(type_keys(&mut e, "vn"), "vn");
+        assert_eq!(
+            e.key(' '),
+            Action::Replace {
+                before: 2,
+                text: "Việt Nam ".to_string(),
+            }
+        );
+        assert!(!e.is_composing());
+    }
+
+    #[test]
+    fn a_macro_needs_the_whole_word_and_the_word_must_end() {
+        let mut e = macro_engine(Method::Telex, &[("vn", "Việt Nam")]);
+        // A longer word is not the key, so the break key is passed through.
+        assert_eq!(type_keys(&mut e, "vnk"), "vnk");
+        assert_eq!(e.key(' '), Action::PassThrough);
+        // The key alone, with no word before the break, expands nothing.
+        assert_eq!(e.key(' '), Action::PassThrough);
+    }
+
+    #[test]
+    fn a_macro_key_takes_precedence_over_the_method_and_counts_the_shown_text() {
+        // `dd` shows one letter (`đ`) in Telex; the macro replaces that one character.
+        let mut e = macro_engine(Method::Telex, &[("dd", "Đồng"), ("aa", "A")]);
+        assert_eq!(type_keys(&mut e, "dd"), "đ");
+        assert_eq!(
+            e.key(','),
+            Action::Replace {
+                before: 1,
+                text: "Đồng,".to_string(),
+            }
+        );
+        assert_eq!(type_keys(&mut e, "aa"), "â");
+        assert_eq!(
+            e.key(' '),
+            Action::Replace {
+                before: 1,
+                text: "A ".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn an_escaped_key_is_never_part_of_a_macro_key() {
+        let mut e = macro_engine(Method::Viqr, &[("ab", "X")]);
+        // `a\b` is the word `ab` in VIQR, but the escaped `b` is a literal, so
+        // the key is not `ab` as typed and no macro applies.
+        assert_eq!(type_keys(&mut e, "a\\b"), "ab");
+        assert_eq!(e.key(' '), Action::PassThrough);
+    }
+
+    #[test]
+    fn a_disabled_engine_expands_nothing() {
+        let mut e = Engine::new(Options {
+            enabled: false,
+            ..Options::default()
+        });
+        e.set_macros(crate::Macros::new(vec![("vn".to_string(), "x".to_string())]).expect("ok"));
+        assert_eq!(e.key('v'), Action::PassThrough);
+        assert_eq!(e.key(' '), Action::PassThrough);
+    }
+
+    #[test]
+    fn a_macro_text_follows_the_output_form() {
+        let mut e = Engine::new(Options {
+            unicode: UnicodeForm::Nfd,
+            ..Options::default()
+        });
+        e.set_macros(
+            crate::Macros::new(vec![("vn".to_string(), "Việt Nam".to_string())]).expect("ok"),
+        );
+        type_keys(&mut e, "vn");
+        assert_eq!(
+            e.key(' '),
+            Action::Replace {
+                before: 2,
+                text: format!("{} ", crate::unicode::to_nfd("Việt Nam")),
+            }
+        );
+    }
 
     fn engine(method: Method) -> Engine {
         Engine::new(Options {

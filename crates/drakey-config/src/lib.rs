@@ -42,6 +42,8 @@ use drakey_session::{AppPolicy, InlineEdit};
 /// The type lives in the session crate, because the session is what applies
 /// it; the configuration file only fills it in.
 pub use drakey_session::AppRule;
+pub mod macros;
+pub use macros::parse_macros;
 
 /// The schema version this loader reads.
 pub const SCHEMA_VERSION: i64 = 1;
