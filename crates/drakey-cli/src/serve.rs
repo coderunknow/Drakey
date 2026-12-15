@@ -185,23 +185,61 @@ fn options_from_query(query: &str) -> Result<Options, &'static str> {
     Ok(options)
 }
 
-/// Whether the Host header names one of the allowed hosts. The port is ignored.
+/// Whether the Host header names one of the allowed hosts. A port is optional,
+/// but if present it must be a valid decimal port. IPv6 literals must be
+/// bracketed and parse as IPv6; malformed authorities are never normalized
+/// into an allowed host.
 fn host_allowed(authority: &str, allowed: &[String]) -> bool {
-    let name = host_name(authority);
+    if let Some(bracketed) = authority.strip_prefix('[') {
+        let Some((address, suffix)) = bracketed.split_once(']') else {
+            return false;
+        };
+        let port = if suffix.is_empty() {
+            None
+        } else {
+            let Some(port) = suffix.strip_prefix(':') else {
+                return false;
+            };
+            Some(port)
+        };
+        if !valid_port(port) {
+            return false;
+        }
+        let Ok(address) = address.parse::<std::net::Ipv6Addr>() else {
+            return false;
+        };
+        return allowed.iter().any(|candidate| {
+            candidate
+                .parse::<std::net::Ipv6Addr>()
+                .is_ok_and(|candidate| candidate == address)
+        });
+    }
+
+    // An unbracketed colon is either one host/port separator or a malformed
+    // IPv6 authority. Multiple colons are not accepted here.
+    let (name, port) = match authority.split_once(':') {
+        Some((name, port)) if !port.contains(':') => (name, Some(port)),
+        Some(_) => return false,
+        None => (authority, None),
+    };
+    if name.is_empty() || !valid_port(port) {
+        return false;
+    }
     allowed
         .iter()
-        .any(|allowed| allowed.eq_ignore_ascii_case(name))
+        .any(|candidate| candidate.eq_ignore_ascii_case(name))
 }
 
-/// The host name of a Host value, without its port and without the brackets
-/// of an IPv6 address.
-fn host_name(authority: &str) -> &str {
-    if let Some((bracketed, _)) = authority.split_once(']') {
-        return bracketed.trim_start_matches('[');
+/// Reject empty, non-decimal and out-of-range ports.
+fn valid_port(port: Option<&str>) -> bool {
+    match port {
+        None => true,
+        Some(port) => {
+            !port.is_empty()
+                && port.bytes().all(|byte| byte.is_ascii_digit())
+                && port.parse::<u16>().is_ok()
+        },
     }
-    authority
-        .rsplit_once(':')
-        .map_or(authority, |(name, _)| name)
 }
 
 fn reply(status: u16, content_type: &'static str, body: &str) -> Response {
@@ -351,8 +389,31 @@ mod tests {
         assert_eq!(respond(&request(rebound), &allowed()).status, 403);
         let ipv6 = "GET / HTTP/1.1\r\nHost: [::1]:7878\r\n\r\n";
         assert_eq!(respond(&request(ipv6), &allowed()).status, 200);
+        let expanded_ipv6 =
+            "GET / HTTP/1.1\r\nHost: [0:0:0:0:0:0:0:1]:7878\r\n\r\n";
+        assert_eq!(respond(&request(expanded_ipv6), &allowed()).status, 200);
         let no_host = "GET / HTTP/1.1\r\n\r\n";
         assert_eq!(respond(&request(no_host), &allowed()).status, 400);
+    }
+
+    #[test]
+    fn malformed_host_authorities_do_not_match_an_allowed_host() {
+        for authority in [
+            "[::1]suffix",
+            "[::1]:not-a-port",
+            "[::1]:65536",
+            "localhost:",
+            "localhost:+80",
+            "localhost:not-a-port",
+            "::1",
+        ] {
+            let text = format!("GET / HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+            assert_eq!(
+                respond(&request(&text), &allowed()).status,
+                403,
+                "authority {authority:?} must be rejected"
+            );
+        }
     }
 
     #[test]
