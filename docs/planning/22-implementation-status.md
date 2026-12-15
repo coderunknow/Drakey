@@ -88,7 +88,8 @@ The portable root workspace has **zero** registry dependencies; the core is `std
   JSON record per non-empty input row.
 - **Privacy-safe diagnostics:** `drakey diagnose --config F` now validates bounded method files referenced
   by the main config and its profiles, resolves method ids, and checks discovered method directories.
-  The report omits configured directories and paths; it can be shared without disclosing the user's home.
+  Explicit paths already found during directory scans are counted once. The report omits configured directories
+  and paths; it can be shared without disclosing the user's home.
 - **Configuration and method-source checks:** duplicate profile names and duplicate application rules are
   rejected case-insensitively. `config check` validates explicit method paths and resolves method IDs in the
   base configuration and profiles. Duplicate valid method IDs fail closed instead of selecting by filename
@@ -129,7 +130,7 @@ The portable root workspace has **zero** registry dependencies; the core is `std
 | FFI tests | 21 | ABI version, typing over the ABI, the session over the ABI, the restore over the ABI, the session status, the application policy, the application rules, null-pointer safety |
 | CLI unit tests | 52 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch and file reads, method-directory limits and duplicate-ID refusal, config method-source resolution, strict playground HTTP parsing, percentiles, option errors, settings paths and text-expansion file checks |
 | Configuration tests | 35 unit + 21 integration | the shipped file, settings, rules, duplicate-name rejection, rules applied to a session, profiles, refused files, text-expansion schema/entries |
-| CLI integration (CI) | 30 named checks + 11 config/method-source E2E commands | Named checks cover `check` ×4 methods, `replay`, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe diagnostics, method/config/profile and macros, server E2E, and `--version`; dedicated commands cover custom method IDs, missing references, and duplicate-ID refusal. |
+| CLI integration (CI) | 31 named checks | Covers `check` ×4 methods, `replay`, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe diagnostics, method/config/profile, macros, server E2E, and `--version`. `cli-config-method-sources` runs a 13-command E2E script for custom IDs, missing references, diagnostics, and duplicate-ID refusal; its output is captured in the bounded CI report artifact. |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there

@@ -968,6 +968,8 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
                     }
                 }
             }
+            files.sort();
+            files.dedup();
             let mut failed = 0usize;
             let mut checked_count = files.len();
             for file in &files {
@@ -994,6 +996,9 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
             selected.sort();
             selected.dedup();
             for file in selected {
+                if files.binary_search(&file).is_ok() {
+                    continue;
+                }
                 checked_count += 1;
                 let checked =
                     read_bounded(&file).map(|text| check_method_text(&text, false).1.is_none());
