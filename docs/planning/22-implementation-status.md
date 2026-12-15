@@ -309,6 +309,8 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 | The C ABI and the session file loader for expansions | Not done: `Session::set_macros` exists; no C entry point or loader yet |
 | Expansions in `config.toml` | Deliberately not done: adding a configuration key is the ADR-0012 unknown-key decision, which is the owner's |
 
+Benchmarks for this change, and the open baseline decision: [`evidence/phase-2/bench-baseline.md`](evidence/phase-2/bench-baseline.md).
+
 Design notes. A macro uses the keys typed, not the composed word, so a method's composition does not decide
 whether it fires. A macro key is decided at the break, so a macro key that is also a method's modifier is
 still an expansion when it is the whole word. Letters only: a digit key (VNI) is never a macro key.
