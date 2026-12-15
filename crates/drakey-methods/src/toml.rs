@@ -810,9 +810,11 @@ mod tests {
     use super::{parse, Value};
 
     #[test]
-    fn rejects_documents_larger_than_the_resource_limit() {
-        let input = "#".repeat(super::MAX_DOCUMENT_BYTES + 1);
-        let error = parse(&input).expect_err("oversized document");
+    fn enforces_the_document_size_limit_at_its_boundary() {
+        let exact = "#".repeat(super::MAX_DOCUMENT_BYTES);
+        assert!(parse(&exact).is_ok(), "a document exactly at the limit is valid");
+        let oversized = "#".repeat(super::MAX_DOCUMENT_BYTES + 1);
+        let error = parse(&oversized).expect_err("oversized document");
         assert!(error.message.contains("exceeds"), "{error}");
     }
 

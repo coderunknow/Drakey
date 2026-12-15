@@ -379,14 +379,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("drakey-settings-read-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
         let path = dir.join("drakey.toml");
-        std::fs::write(
-            &path,
-            "#".repeat(super::MAX_SETTINGS_FILE_BYTES as usize + 1),
-        )
-        .expect("write oversized config");
-        let result = super::read_settings_file(&path);
+        let limit = super::MAX_SETTINGS_FILE_BYTES as usize;
+        std::fs::write(&path, "#".repeat(limit)).expect("write exactly-sized config");
+        let accepted = super::read_settings_file(&path);
+        std::fs::write(&path, "#".repeat(limit + 1)).expect("write oversized config");
+        let refused = super::read_settings_file(&path);
         let _ = std::fs::remove_dir_all(&dir);
-        let error = result.expect_err("oversized settings file is refused");
+        assert!(matches!(accepted, Ok(text) if text.len() == limit));
+        let error = refused.expect_err("oversized settings file is refused");
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 
