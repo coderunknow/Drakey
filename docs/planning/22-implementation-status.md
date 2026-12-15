@@ -16,6 +16,7 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
 | `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
 | `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate / method check / config check|show / apps / methods` + JSON reader | Implemented, exercised by CI |
+| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; compiled, linted and unit-tested by the `settings` CI job. Not run in a window here; not checked by cargo-deny yet |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |

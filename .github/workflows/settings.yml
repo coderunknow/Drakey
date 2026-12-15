@@ -1,0 +1,45 @@
+name: settings
+
+# The settings window (apps/settings) is a workspace of its own: its GUI
+# toolkit needs a newer compiler than the root workspace's MSRV, so the root CI
+# does not build it. This job formats, lints, tests and builds it. Its
+# dependencies are not yet checked by cargo-deny (see the status document).
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: settings-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  settings:
+    name: settings window (ubuntu)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/settings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: system libraries for the windowing backend
+        run: >
+          sudo apt-get update &&
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libgl1-mesa-dev
+      - name: format
+        run: cargo fmt --all -- --check
+      - name: lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: test
+        run: cargo test --all-targets
+      - name: build
+        run: cargo build --release

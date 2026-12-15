@@ -30,6 +30,16 @@ cargo run -p drakey-cli -- shell        # vieejt -> việt, aa -> â, :quit ends
 
 The shell does not type into other applications yet; the OS adapters that do that are not built.
 
+To try the engine in a browser, run `cargo run -p drakey-cli -- serve` and open <http://127.0.0.1:7878/>. The page is served on the loopback address only, and typed text is not logged.
+
+To edit the settings in a window, run the settings application from its own directory. It is a separate Cargo workspace, because its GUI toolkit needs a newer compiler than the root's minimum:
+
+```bash
+cd apps/settings && cargo run --release   # reads drakey.toml here; Save creates it
+```
+
+The window owns four settings (method, tone placement, inline editing, output form). Every other line of the file is kept as it was, and a save is refused if the result would not load.
+
 ```bash
 cargo test --workspace
 cargo run -p drakey-cli -- type --method telex vieejt        # việt
