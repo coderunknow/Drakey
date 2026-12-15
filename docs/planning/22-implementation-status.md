@@ -92,7 +92,8 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 - **Configuration ambiguity checks:** duplicate profile names and duplicate application rules are rejected
   case-insensitively rather than silently selecting the first matching entry.
 - **Safer settings writes:** settings are saved through a unique `create_new` temporary file, synced before
-  replacement, and are mode `0600` on Unix. This prevents following a pre-created `.tmp` symlink and avoids
+  replacement, and are mode `0600` on Unix. Collision retries support concurrent writers; short temporary
+  names support long config filenames. This prevents following a pre-created `.tmp` symlink and avoids
   exposing newly written config contents to other local users.
 - **CLI resource/correctness hardening:** benchmark `--iters` now controls iterations and is bounded; unknown
   method/style/Unicode option values are errors. The JSONL reader validates JSON number syntax, surrogate
@@ -103,7 +104,7 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Layer | Count | Notes |
 |---|---|---|
 | Unit tests (`src/`) | 288 | core 87, session 56, methods 48, configuration 34, FFI 21, CLI 42. Counted from the `#[test]` attributes in the source at this head; tests have not been executed in this audit. |
-| Settings app unit tests | 11 | Includes save-preservation, atomic write, private Unix file mode, symlink safety and long-filename regression coverage; built in its separate workspace. |
+| Settings app unit tests | 12 | Includes save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety and long-filename regression coverage; built in its separate workspace. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |

@@ -386,6 +386,36 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_writes_leave_one_complete_settings_file() {
+        let dir = std::env::temp_dir().join(format!("drakey-settings-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join("drakey.toml");
+        let writers = (0..8)
+            .map(|writer| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let text = format!("schema = 1\n# writer = {writer}\n");
+                    write_atomically(&path, &text).expect("concurrent save");
+                    text
+                })
+            })
+            .collect::<Vec<_>>();
+        let expected = writers
+            .into_iter()
+            .map(|writer| writer.join().expect("writer thread"))
+            .collect::<Vec<_>>();
+        let saved = std::fs::read_to_string(&path).expect("saved config");
+        let files = std::fs::read_dir(&dir)
+            .expect("directory contents")
+            .filter_map(Result::ok)
+            .count();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(expected.contains(&saved), "saved file must be one complete write");
+        assert!(Config::parse(&saved).is_ok(), "saved TOML must parse: {saved:?}");
+        assert_eq!(files, 1, "concurrent temporary files were left behind");
+    }
+
+    #[test]
     fn writing_replaces_the_file_and_leaves_no_temporary() {
         let dir = std::env::temp_dir().join(format!("drakey-settings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
