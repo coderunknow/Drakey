@@ -956,7 +956,13 @@ impl Session {
     /// Compose inline: the document holds the text.
     fn key_inline(&mut self, ch: char) -> Outcome {
         let previous = self.engine.text();
-        let typed = self.engine.exact_typed_keys();
+        // Only a non-letter ends a word: a letter always extends the token, so
+        // the keys are copied only for the keys that can be restored.
+        let typed = if ch.is_ascii_alphabetic() {
+            None
+        } else {
+            self.engine.exact_typed_keys()
+        };
         let action = self.engine.key(ch);
         match action {
             Action::PassThrough => {
@@ -1022,13 +1028,29 @@ impl Session {
                     status: Status::Ok,
                 }
             }
-            Action::Replace { .. } => Outcome {
-                consumed: true,
-                effects: vec![Effect::Preedit {
-                    text: self.engine.text(),
-                }],
-                status: Status::Ok,
-            },
+            Action::Replace { text, .. } => {
+                // A text expansion closes the word in this edit, and its text
+                // ends with the break key: that text is what the window
+                // commits. An escape character that starts a word leaves no
+                // composed text, so it is not an expansion; the pending escape
+                // must survive it.
+                let closed_by_expansion = !composed.is_empty() && !self.engine.is_composing();
+                if closed_by_expansion {
+                    Outcome {
+                        consumed: true,
+                        effects: self.commit_preedit(text),
+                        status: Status::Ok,
+                    }
+                } else {
+                    Outcome {
+                        consumed: true,
+                        effects: vec![Effect::Preedit {
+                            text: self.engine.text(),
+                        }],
+                        status: Status::Ok,
+                    }
+                }
+            }
         }
     }
 
@@ -1251,6 +1273,29 @@ mod tests {
             vec![Effect::Replace {
                 before: "Việt Nam ".chars().count(),
                 text: "vn ".to_string()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_macro_in_a_preedit_window_is_committed_as_its_text() {
+        let mut session = session();
+        session.set_capabilities(Capabilities {
+            delete_before: false,
+            preedit: true,
+            surrounding_text: false,
+        });
+        let macros =
+            Macros::new(vec![("vn".to_string(), "Việt Nam".to_string())]).expect("valid macros");
+        session.set_macros(macros);
+        session.key('v');
+        session.key('n');
+        let outcome = session.key(' ');
+        assert!(outcome.consumed);
+        assert_eq!(
+            outcome.effects,
+            vec![Effect::CommitPreedit {
+                text: "Việt Nam ".to_string()
             }]
         );
     }

@@ -107,6 +107,8 @@ jobs:
           run_check cli-config-unknown-profile bash -c '! cargo run --quiet -p drakey-cli -- config show data/config/drakey.toml --profile nope'
           run_check cli-method-flag-wins bash -c 'out=$(cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --method vni a1) && [ "$out" != a1 ]'
           run_check cli-config-type-profile cargo run --quiet -p drakey-cli -- type --config data/config/drakey.toml --profile vni vie6t5
+          run_check cli-macros-check cargo run --quiet -p drakey-cli -- macros check data/macros/example.toml
+          run_check cli-macros-type bash -c 'out=$(cargo run --quiet -p drakey-cli -- type --macros data/macros/example.toml "vn.") && [ "$out" = "Việt Nam." ]'
           run_check cli-type-stdin bash -c 'cargo run --quiet -p drakey-cli -- type --stdin < crates/drakey-cli/tests/stdin-lines.txt | grep -qx hello && cargo run --quiet -p drakey-cli -- type --stdin < crates/drakey-cli/tests/stdin-lines.txt | grep -qx sun'
           run_check cli-type-stdin-keys bash -c '! cargo run --quiet -p drakey-cli -- type --stdin vieejt < /dev/null'
           run_check cli-bench cargo run --quiet -p drakey-cli -- bench --iters 2000 --max-p99-us 5000

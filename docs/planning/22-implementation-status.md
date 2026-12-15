@@ -67,24 +67,39 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   ([07 §10](07-spec-engine.md)). The common prefix of two renderings is found at grapheme-cluster
   granularity, so a replacement never splits a letter: the base and its marks are one unit.
 
+- **Text expansions (F-28)**: `drakey_core::Macros` maps a key of 1 to 16 ASCII letters, case-sensitive,
+  to a text of 1 to 256 characters with no control characters. When a word ends with a non-letter key
+  and the typed keys are exactly a macro key, the engine returns one `Replace`: the word becomes the
+  text and the break key is part of the same edit. Escaped keys never match. A disabled engine expands
+  nothing. The table is read from its own file (`drakey_config::parse_macros`, `schema = 1`, one
+  `[[macro]]` table per expansion), not from `config.toml`, because the configuration loader refuses
+  unknown fields (ADR-0012). `drakey type --macros F` applies it; `drakey macros check F` validates it.
+  `Session::set_macros` gives the table to the engine.
+- **Restore last word (F-13)**: after a word is ended by a break key in inline mode, the session keeps
+  the word's text and its keys for one step. `Session::restore_last_word(around)` replaces the word
+  with the keys the user typed, when the host's text before the caret (`around`, read now) still ends
+  with the word and its break key. It is refused without that text, in preedit or secure fields, and
+  after any other key or event. A word restores once. A word that used the escape key is not kept,
+  because the escape character is not in the text. C ABI: `drakey_session_restore_last_word`.
+
 ### Test inventory
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 223 | core 72 (engine 25, Unicode 13, methods 10, syllables 10, conditions 5, letters 4, specs 3, tone 1, crate root 1), session 42, methods 46 (loader 25, TOML reader 21), configuration 24, FFI 20, CLI 19 (incl. JSON reader 4). Counted from the `#[test]` attributes in the committed files; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
+| Unit tests (`src/`) | 255 | core 85, session 50, methods 47, configuration 30, FFI 21, CLI 22. Counted from the `#[test]` attributes in the committed files at this head. No per-module split is kept here, because it goes stale; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
 | Spec (data path) tests | 3 | every transcript row replayed through `MethodSpec`; rule coverage; no duplicate rules |
 | Method file tests | 4 | every built-in method has a file that describes it exactly; every transcript row types the same through the file |
-| Session tests | 41 unit + 8 integration | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, the per-application rules, a host simulation |
+| Session tests | 50 unit + 8 integration | capabilities, secure fields, inline and preedit modes, the surrounding-text guard, the per-application rules, text expansion in a preedit window, the restore of the last word, a host simulation |
 | Fuzz smoke tests | 2 | 20k deterministic random keys per method: host buffer stays in sync, word stays bounded |
 | Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
-| FFI tests | 20 | ABI version, typing over the ABI, the session over the ABI, the session status, the application policy, the application rules, null-pointer safety |
-| CLI unit tests | 19 | JSON reader, effect normalisation, percentiles, the Unicode form |
-| Configuration tests | 24 unit + 21 integration | the shipped file, the settings, the rules, the rules applied to a session, the profiles, the refused files (11 unit, 11 integration) |
-| CLI integration (CI) | 18 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --stdin` (one word per line, with the rejected `--stdin` plus keys), `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show` |
+| FFI tests | 21 | ABI version, typing over the ABI, the session over the ABI, the restore over the ABI, the session status, the application policy, the application rules, null-pointer safety |
+| CLI unit tests | 22 | JSON reader, effect normalisation, percentiles, the Unicode form, the text-expansion file |
+| Configuration tests | 30 unit + 21 integration | the shipped file, the settings, the rules, the rules applied to a session, the profiles, the refused files (11 unit, 11 integration), the text-expansion file (schema, entries, refused files) |
+| CLI integration (CI) | 20 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --stdin` (one word per line, with the rejected `--stdin` plus keys), `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show`, `macros check`, `type --macros` |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
@@ -276,6 +291,27 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
 - **CI is the only compiler in the authoring environment.** The sandbox had no Rust toolchain and no
   crates.io access, so every build result here comes from GitHub Actions; local developer experience is
   unverified.
+
+---
+
+### Text expansion (F-28) and restore last word (F-13): acceptance
+
+| Criterion | Status |
+|---|---|
+| A word that ends with a break key is replaced in one edit, the break key included | Met: engine tests; inline and preedit session tests |
+| Keys match exactly and case-sensitively; an escaped key never matches | Met: engine and core macro tests |
+| A disabled engine expands nothing | Met: engine test |
+| A bad file (key, text, duplicate, unknown field, schema) is refused, with the name of the problem | Met: `drakey-core` and `drakey-config` macro tests |
+| The restore needs the host's text, and refuses without it | Met: session tests (no text, changed text) |
+| The restore never removes text it did not write | Met: changed-text refusal test; C ABI test |
+| The CLI reads and applies the file, in CI | Met: `cli-macros-check`, `cli-macros-type` (`ci.yml`) |
+| A hotkey for the restore, and the platform adapters that call it | Not done: no adapter and no hotkey exist yet (F-13 needs both) |
+| The C ABI and the session file loader for expansions | Not done: `Session::set_macros` exists; no C entry point or loader yet |
+| Expansions in `config.toml` | Deliberately not done: adding a configuration key is the ADR-0012 unknown-key decision, which is the owner's |
+
+Design notes. A macro uses the keys typed, not the composed word, so a method's composition does not decide
+whether it fires. A macro key is decided at the break, so a macro key that is also a method's modifier is
+still an expansion when it is the whole word. Letters only: a digit key (VNI) is never a macro key.
 
 ---
 
