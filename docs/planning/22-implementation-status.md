@@ -207,6 +207,19 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   the newer-schema path for a file the reader cannot parse (TOML dates), and ADR-0012 unknown keys.
   Not fixed by choice: the `drakey_session_surrounding_text` signature stays void; its effect is kept for
   `drakey_session_effect_kind`, since changing the C ABI is an owner decision (one effect per call).
+- **CodeRabbit review on `7fce891`–`640374d`: triaged.** Fixed in the TOML reader: a scalar or inline table
+  cannot gain children (`a = 1` then `[a.b]`); a header cannot name a key that already holds a value, in either
+  order; a header or `[[array]]` header cannot reopen a table created by dotted keys (`a.b = 1` then `[a]`, which
+  TOML forbids). Dotted keys under a header table and a header under a different parent stay valid. Tests:
+  `a_value_cannot_gain_children_and_a_key_cannot_parent_a_table`,
+  `a_table_made_by_dotted_keys_cannot_be_reopened_by_a_header`, `a_header_may_name_a_parent_after_its_child`.
+  Also fixed: a preedit is no longer checked against the text around the caret (`5319db4`); the rollover
+  data loss in `tools/simulate.py`. Open, deferred: surrounding text in NFD hosts. The session stores the
+  normalized form, so the `before` count can be wrong when the host keeps decomposed text (`á` as `a` plus
+  U+0301). The fix needs a grapheme-aware raw-span mapping, or a new fallback for decomposed hosts, and it
+  changes behaviour on those hosts. That is a design decision and was not made without a local build.
+  Open, owner decisions: the rollover-passes-key-uncomposed behaviour and the C ABI one-effect-per-call rule
+  (both are the same question for the session and the engine).
 - **Insert and append `text` takes exactly one Vietnamese letter.** [08 §3.4](08-spec-methods.md) refuses a
   `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
   (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
