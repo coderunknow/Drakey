@@ -208,17 +208,6 @@ fn from_document(document: &BTreeMap<String, Value>) -> Result<MethodFile, Error
             "the method id {id:?} must start with a lower case letter or a digit and may only contain lower case letters, digits, '-' and '_'"
         )));
     }
-    // The built-in parser reads some other spellings as a built-in method (`t_elex`
-    // is Telex). The configuration selects the built-in for those, so a file under
-    // such an id would be ignored without a word: it is refused here instead.
-    if let Some(method) = Method::parse(&id) {
-        if method.id() != id {
-            return Err(Error::new(format!(
-                "the method id {id:?} is the built-in {} under another spelling; choose another id",
-                method.id()
-            )));
-        }
-    }
     let replaces_builtin = document
         .get("override")
         .and_then(Value::as_boolean)
@@ -1204,13 +1193,13 @@ tone = "acute"
     }
 
     #[test]
-    fn an_id_that_spells_a_built_in_method_another_way_is_refused() {
+    fn an_id_that_spells_a_built_in_another_way_is_a_custom_id() {
+        // Only the canonical ids are built-in, so `t_elex` is an ordinary id
+        // and the file is the method the configuration selects.
         let rule = "\n[[rule]]\nkey = \"s\"\nkind = \"tone\"\ntone = \"acute\"\n";
-        let refused = format!("schema = 1\nid = \"t_elex\"\n{rule}");
-        let error = load(&refused).expect_err("error");
-        assert!(error.message.contains("built-in"), "{}", error.message);
-        let accepted = format!("schema = 1\nid = \"my-telex\"\n{rule}");
-        assert!(load(&accepted).is_ok());
+        let file = format!("schema = 1\nid = \"t_elex\"\n{rule}");
+        let loaded = load(&file).expect("loads");
+        assert_eq!(loaded.id, "t_elex");
     }
 
     #[test]

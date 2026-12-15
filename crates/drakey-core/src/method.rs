@@ -34,21 +34,16 @@ impl Method {
         Method::Viqr,
     ];
 
-    /// Parse a method name (case-insensitive, accepts `simple-telex`).
+    /// Parse a built-in method id: one of [`Method::ALL`]'s ids, in any case.
+    ///
+    /// No other spelling is a built-in. A name such as `t_elex` is not Telex:
+    /// it may name a method file, and the configuration reads it as an id.
     #[must_use]
     pub fn parse(name: &str) -> Option<Method> {
-        let normalised: String = name
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .map(|c| c.to_ascii_lowercase())
-            .collect();
-        match normalised.as_str() {
-            "telex" => Some(Method::Telex),
-            "simpletelex" => Some(Method::SimpleTelex),
-            "vni" => Some(Method::Vni),
-            "viqr" => Some(Method::Viqr),
-            _ => None,
-        }
+        Method::ALL
+            .iter()
+            .copied()
+            .find(|method| method.id().eq_ignore_ascii_case(name))
     }
 
     /// Stable identifier used in config files.
@@ -262,6 +257,16 @@ pub(crate) fn auto_shape(base: char) -> Option<Shape> {
 mod tests {
     use super::{apply, Method, Outcome};
     use crate::syllable::{ToneStyle, Word};
+
+    #[test]
+    fn only_the_built_in_ids_are_built_in() {
+        assert_eq!(Method::parse("Telex"), Some(Method::Telex));
+        assert_eq!(Method::parse("simple-telex"), Some(Method::SimpleTelex));
+        assert_eq!(Method::parse("VIQR"), Some(Method::Viqr));
+        assert_eq!(Method::parse("t_elex"), None);
+        assert_eq!(Method::parse("simpletelex"), None);
+        assert_eq!(Method::parse("simple telex"), None);
+    }
 
     fn feed(keys: &str, method: Method) -> Word {
         let mut word = Word::new();

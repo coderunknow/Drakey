@@ -61,8 +61,8 @@ claim about a platform that has no adapter yet.
 - `PRRT_kwDOWRkWxc7Dteh3`: outdated. The preedit rollover commits the closed word; a regression test pins it.
 - `PRRT_kwDOWRkWxc7EOkl3`: fixed. An escaped literal follows the token limit (engine, session, simulator).
   The contract choice is the owner's to confirm.
-- `PRRT_kwDOWRkWxc7EOkly`: fixed for the collision. A method id that spells a built-in differently is refused.
-  Whether `t_elex` should remain an alias is the owner's decision.
+- `PRRT_kwDOWRkWxc7EOkly`: fixed by owner decision (2026-12-15): only canonical built-in ids are built-in;
+  `t_elex` is an ordinary method id.
 
 `PRRT_kwDOWRkWxc7D0931` (queued commits in the C ABI) is answered and resolved: the current session returns
 at most one effect per call, and a test pins the exact sequence.

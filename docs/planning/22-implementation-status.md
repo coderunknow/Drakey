@@ -247,10 +247,11 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   Fixed later (`kl3`): an escaped letter follows the same token limit as any key. A full token is closed
   before the literal, in the engine, in `tools/simulate.py` and in the session's preedit rollover. Test:
   `an_escaped_literal_is_bounded_by_the_token_limit`, `a_full_preedit_word_is_committed_before_an_escaped_literal`.
-  This is the owner's contract question, decided here for consistency with ordinary keys; the owner may
-  change it. Fixed later (`kly`): an id that the built-in parser reads as a built-in under another spelling
-  (`t_elex`) is refused in a method file. The configuration's alias for `t_elex` is unchanged, so no
-  file can be silently ignored. Whether the alias should exist at all stays the owner's decision.
+  The owner confirmed this contract on 2026-12-15. Fixed (`kly`), owner decision applied: only the
+  canonical built-in ids (`telex`, `simple-telex`, `vni`, `viqr`, any case) are built-in. The alias
+  `t_elex` (and `simpletelex`, `simple_telex`, `Simple Telex`) is no longer Telex; it is an ordinary method
+  id that a method file can define. This is a breaking change for anyone who used those spellings. The CLI,
+  the playground, the configuration and the method loader use the same parser.
 - **Insert and append `text` takes exactly one Vietnamese letter.** [08 §3.4](08-spec-methods.md) refuses a
   `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
   (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
