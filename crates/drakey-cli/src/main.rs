@@ -1271,8 +1271,7 @@ fn read_bounded(path: &std::path::Path) -> Result<String, String> {
 fn read_bounded_with_limit(path: &std::path::Path, limit: u64) -> Result<String, String> {
     let shown = path.display();
     let file = std::fs::File::open(path).map_err(|err| format!("cannot read {shown}: {err}"))?;
-    read_reader_bounded(file, limit)
-        .map_err(|err| format!("cannot read {shown}: {err}"))
+    read_reader_bounded(file, limit).map_err(|err| format!("cannot read {shown}: {err}"))
 }
 
 fn read_stdin_bounded(input: impl std::io::Read, limit: u64) -> Result<String, String> {
@@ -1284,7 +1283,10 @@ fn read_reader_bounded(input: impl std::io::Read, limit: u64) -> Result<String, 
     let mut text = String::new();
     // One byte past the bound distinguishes an exactly-full input from a
     // truncated oversized input without ever buffering the rest.
-    input.take(limit.saturating_add(1)).read_to_string(&mut text)?;
+    input
+        .take(limit.saturating_add(1))
+        .read_to_string(&mut text)
+        .map_err(|err| err.to_string())?;
     if u64::try_from(text.len()).unwrap_or(u64::MAX) > limit {
         return Err(format!("input exceeds {limit} bytes"));
     }
@@ -1893,10 +1895,7 @@ mod tests {
 
     #[test]
     fn method_directory_rejects_too_many_toml_files() {
-        let root = std::env::temp_dir().join(format!(
-            "drakey-many-methods-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("drakey-many-methods-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("directory");
         for index in 0..=super::MAX_METHOD_FILES {
             std::fs::write(root.join(format!("method-{index}.toml")), "").expect("create method");
