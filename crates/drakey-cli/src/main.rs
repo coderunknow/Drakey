@@ -1078,8 +1078,8 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
                 let mut failed = 0usize;
                 let mut checked_count = files.len();
                 for file in &files {
-                    let checked = read_bounded(file)
-                        .map(|text| check_method_text(&text, false).1.is_none());
+                    let checked =
+                        read_bounded(file).map(|text| check_method_text(&text, false).1.is_none());
                     if !matches!(checked, Ok(true)) {
                         failed += 1;
                     }
@@ -1105,8 +1105,8 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
                         continue;
                     }
                     checked_count += 1;
-                    let checked = read_bounded(&file)
-                        .map(|text| check_method_text(&text, false).1.is_none());
+                    let checked =
+                        read_bounded(&file).map(|text| check_method_text(&text, false).1.is_none());
                     if !matches!(checked, Ok(true)) {
                         failed += 1;
                     }
@@ -1144,9 +1144,7 @@ fn cmd_diagnose(args: &[String]) -> ExitCode {
         for warning in &plain_warnings {
             println!("config warning: {warning}");
         }
-        if let (Some(file), Some(status)) =
-            (report.config_file.as_deref(), report.config_status)
-        {
+        if let (Some(file), Some(status)) = (report.config_file.as_deref(), report.config_status) {
             println!("config {file}: {status}");
         }
         for _ in 0..report.unreadable_method_dirs {
@@ -1790,13 +1788,15 @@ mod tests {
     use super::{
         bench_json, check_method_text, describe, diagnose_json, expected_effects,
         method_file_for_id, method_paths, percentile, replay_input, resolve_against, self_test,
-        type_into, type_lines, validate_batch, validate_config_methods, DiagnoseReport, ReplayInput,
+        type_into, type_lines, validate_batch, validate_config_methods, DiagnoseReport,
+        ReplayInput,
     };
     use drakey_core::{Action, Engine, Options};
 
     #[test]
     fn replay_inputs_accept_characters_and_supported_editing_keys_only() {
-        let parse = |source: &str| super::json::parse(source).and_then(|value| replay_input(&value));
+        let parse =
+            |source: &str| super::json::parse(source).and_then(|value| replay_input(&value));
         assert_eq!(
             parse(r#"{"key":{"ch":"é"}}"#),
             Ok(ReplayInput::Character('é'))
