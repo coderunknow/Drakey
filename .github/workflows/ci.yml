@@ -210,7 +210,7 @@ jobs:
         run: |
           set -eEuo pipefail
           trap 'rc=$?; echo "::error title=artifact staging failed::line ${LINENO}: ${BASH_COMMAND} (exit ${rc})"; exit "$rc"' ERR
-          if [ "$RUNNER_OS" = Windows_NT ]; then
+          if [[ "$RUNNER_OS" == Windows* ]]; then
             cli_binary="target/release/drakey.exe"
             settings_binary="apps/settings/target/release/drakey-settings.exe"
             cli_artifact="drakey.exe"
@@ -231,6 +231,7 @@ jobs:
           rm -f "$settings_file"
           "$settings_binary" --file "$settings_file" set method vni
           test "$("$settings_binary" --file "$settings_file" preview vie6t5)" = "việt"
+          echo "artifact platform: RUNNER_OS=$RUNNER_OS; CLI=$cli_artifact; settings=$settings_artifact"
           stage=drakey-binaries-artifact
           mkdir -p "$stage"
           cp "$cli_binary" "$stage/$cli_artifact"
@@ -295,7 +296,7 @@ jobs:
           settings_version="$(sed -n 's/^settings_version=//p' artifact/manifest.txt)"
           test -n "$cli_version"
           test -n "$settings_version"
-          if [ "$RUNNER_OS" = Windows_NT ]; then
+          if [[ "$RUNNER_OS" == Windows* ]]; then
             cli_binary=artifact/drakey.exe
             settings_binary=artifact/drakey-settings.exe
           else
@@ -306,7 +307,7 @@ jobs:
           test -s "$settings_binary"
           if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
           "$py" tools/artifact_checksums.py verify artifact "${cli_binary#artifact/}" "${settings_binary#artifact/}"
-          if [ "$RUNNER_OS" != Windows_NT ]; then
+          if [[ "$RUNNER_OS" != Windows* ]]; then
             # Actions artifacts are ZIPs and do not retain Unix executable bits.
             chmod +x "$cli_binary" "$settings_binary"
           fi
