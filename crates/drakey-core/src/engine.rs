@@ -718,7 +718,13 @@ mod tests {
         assert_eq!(type_keys(&mut e, "d"), "d");
         let _ = e.key('\\');
         // Backspace drops the buffered escape; the `d` stays.
-        assert_eq!(e.backspace(), Action::Replace { before: 0, text: String::new() });
+        assert_eq!(
+            e.backspace(),
+            Action::Replace {
+                before: 0,
+                text: String::new()
+            }
+        );
         assert_eq!(e.raw_keys(), "d");
         assert_eq!(e.text(), "d");
         assert!(e.is_composing());
@@ -732,7 +738,13 @@ mod tests {
     fn viqr_escape_restores_a_pending_escape() {
         let mut e = engine(Method::Viqr);
         let _ = e.key('\\');
-        assert_eq!(e.escape(), Action::Replace { before: 0, text: "\\".to_string() });
+        assert_eq!(
+            e.escape(),
+            Action::Replace {
+                before: 0,
+                text: "\\".to_string()
+            }
+        );
         assert!(!e.is_composing());
         assert_eq!(e.text(), "");
     }

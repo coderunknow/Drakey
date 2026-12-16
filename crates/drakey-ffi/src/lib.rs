@@ -1546,7 +1546,10 @@ mod tests {
         assert!(!engine.is_null());
         // U+D800 is a surrogate, not a valid Unicode scalar value.
         // SAFETY: live handle created above.
-        assert_eq!(unsafe { drakey_engine_key(engine, 0xd800) }, action_kind::PASS_THROUGH);
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 0xd800) },
+            action_kind::PASS_THROUGH
+        );
         // SAFETY: freeing the handle we created.
         unsafe { drakey_engine_free(engine) };
     }
@@ -1557,13 +1560,19 @@ mod tests {
         assert!(!engine.is_null());
         for ch in "viee".chars() {
             // SAFETY: live handle created above.
-            assert_eq!(unsafe { drakey_engine_key(engine, ch as u32) }, action_kind::REPLACE);
+            assert_eq!(
+                unsafe { drakey_engine_key(engine, ch as u32) },
+                action_kind::REPLACE
+            );
         }
         // SAFETY: live handle created above.
         unsafe { drakey_engine_set_enabled(engine, 0) };
         // Disabling closes the open token on the next key and passes that key through.
         // SAFETY: live handle created above.
-        assert_eq!(unsafe { drakey_engine_key(engine, 'j' as u32) }, action_kind::PASS_THROUGH);
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 'j' as u32) },
+            action_kind::PASS_THROUGH
+        );
         // SAFETY: preview accessor accepts the live handle and returns engine-owned text.
         let preview_ptr = unsafe { drakey_engine_preview(engine) };
         assert!(!preview_ptr.is_null());
@@ -1574,11 +1583,15 @@ mod tests {
         // SAFETY: live handle created above.
         unsafe { drakey_engine_set_enabled(engine, 1) };
         // SAFETY: live handle created above.
-        assert_eq!(unsafe { drakey_engine_key(engine, 'a' as u32) }, action_kind::REPLACE);
+        assert_eq!(
+            unsafe { drakey_engine_key(engine, 'a' as u32) },
+            action_kind::REPLACE
+        );
         // SAFETY: freeing the handle we created.
         unsafe { drakey_engine_free(engine) };
     }
 
+    #[test]
     fn null_pointers_are_safe() {
         // SAFETY: explicitly passing null is part of the contract.
         unsafe {
