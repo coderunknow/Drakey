@@ -1,0 +1,32 @@
+# CI build-artifact round: frozen baseline and acceptance
+
+**Status:** baseline frozen before CI artifact implementation. **Start SHA:**
+`6b8c8e71c19f22fa9a7bf6e2cfa55f4e43182a8e` (branch `arena/0976fe44-drakey`).
+
+## Scope and non-goals
+
+Add short-lived, inspectable, native-host `drakey` CLI artifacts to the existing CI workflow, produced only after the test/cross-target jobs pass. Package a build manifest with commit, Rust target, compiler version, and CLI version. Run a binary smoke test before upload. Artifacts are CI outputs for validation and review, not signed/reproducible release packages and not supported installers. No engine or CLI behavior changes are in scope.
+
+## Frozen benchmark/configuration
+
+This is a CI-only change. Performance acceptance is **N/A**: there is no expected runtime change from adding a workflow job, and no performance gain will be claimed. For auditability, the exact pre-change source was measured in paired workflow run [49760778580](https://github.com/coderunknow/Drakey/actions/runs/49760778580), frozen-round check `153294869604`.
+
+- Baseline tree: `509a23d3a799f80d015008e5b18077fa6914fab2`.
+- Candidate/frozen pre-change tree: `6b8c8e71c19f22fa9a7bf6e2cfa55f4e43182a8e`.
+- Workflow: `.github/workflows/bench.yml`, job `paired A/B vs Windows TSF round baseline (ubuntu, release)`.
+- Configuration: GitHub-hosted `ubuntu-latest`; release builds; stable Rust from runner; `RUSTFLAGS=-D warnings`; Telex fixed corpus; `drakey bench --iters 20000 --json`; five interleaved pairs; each sample checked for Telex, 1,100,000 keys, checksum `1,560,000`.
+- All timing metrics are lower-is-better. Frozen candidate values: p50 median `0.129 µs`, sample stdev `0.005`, best `0.121`; p99 median `0.210 µs`, stdev `0.004`, best `0.210`; total median `196.375 ms`, stdev `1.530`, best `195.405`. Behavior checksum is a correctness canary, not a performance score.
+- The candidate timing in this run is not directly comparable to all earlier runner sessions. It is retained as the exact-start evidence, not as a performance claim.
+
+## Acceptance criteria
+
+- **PASS required:** release CLI built natively on the existing Ubuntu, Windows x64, macOS, and Windows ARM runners.
+- **PASS required:** before upload, `--version` succeeds and Telex `vieejt` renders exactly `việt`.
+- **PASS required:** each artifact includes the executable and a plain-text manifest recording exact source commit, Rust target, compiler version, and CLI version; missing artifact files fail the job.
+- **PASS required:** artifact uploads occur only when all platform test jobs and cross-target checks pass; read-only repository permissions are preserved; retention is bounded.
+- **PASS required:** CI verifies archive/download usability, naming, and metadata; workflow lint/format and full CI checks pass.
+- **N/A:** engine performance change; this workflow-only feature does not alter runtime code. No engine performance improvement is claimed.
+
+## Known constraints
+
+The repository is still pre-alpha. These CI artifacts do not provide code signing, SBOMs, reproducible release builds, installers, adapters, or human application validation; they must not be described as release-ready product binaries.
