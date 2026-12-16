@@ -1,4 +1,4 @@
-# GA readiness (production-ready 1.0), assessed at head `4e622f8` (2026-12-16 UTC)
+# GA readiness (production-ready 1.0), assessed at head `5f8a2eb` (2026-12-16 UTC)
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
@@ -17,7 +17,7 @@ claim about a platform that has no adapter yet.
 | P1 | Word-level correctness, 500-word corpus, ≥ 99.7 % | **Not met** | The method corpora exist (1,685 non-comment transcript rows across four methods, `crates/drakey-core/tests/data/`). The 500-word corpus does not exist in the repository, so the run cannot be made. |
 | P2 | English false positives ≤ 0.1 % | **Not met** | Not measured. Telex and Simple Telex fail the English passthrough target M4 (documented non-goal, `22-implementation-status.md` §5). |
 | P3 | App matrix, ≥ 25 apps per platform, 0 lost or duplicated keys | **Blocked** | Needs platform adapters and the applications on each OS. None exists yet. |
-| P4 | Added latency p99 ≤ 4 ms | **Partly** | No TSF/host latency measurement exists. The accepted portable-core paired comparison against exact start SHA `509a23d` (run `49754982746`) had matching Telex/1.1M-key/checksum assertions and unchanged p99 median (0.160 µs each). This does not measure TSF delivery or host-app latency: no adapter. See `evidence/phase-2/windows-tsf-round-baseline-2026-12-16.md`. |
+| P4 | Added latency p99 ≤ 4 ms | **Partly** | No TSF/host latency measurement exists. Four accepted portable-core paired comparisons against exact start SHA `509a23d` validate Telex/1.1M-key/checksum. Medians move in inconsistent directions; no stable performance gain is claimed. These measure neither TSF delivery nor host-app latency: no adapter. See `evidence/phase-2/windows-tsf-round-baseline-2026-12-16.md`. |
 | P5 | RAM ≤ 25 MB for 10 host processes (Windows) | **Blocked** | No host process exists to measure. |
 | P6 | Idle CPU 0 %, 0 timers | **Partly** | The engine and session have no clock, timer or I/O (`no_text_in_logs.rs` checks the library crates for network and I/O). Idle behaviour of an adapter is not measured. |
 | P7 | 24 h soak per platform | **Blocked** | No adapter to soak. T-115's 10-minute soak is above its budget (`22-implementation-status.md` §5). |
@@ -54,12 +54,12 @@ claim about a platform that has no adapter yet.
 ## Human and owner items
 
 - M26 and the human merge of this pull request are human acts. No merge is authorized before the user's goal time.
-- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check run `153285773551` for implementation head `c712755` is in progress; the latest head's check `153288657119` is queued. Both results must be reviewed before merge.
+- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check `153285773551` for implementation head `c712755` remains in progress; check `153293667313` for the latest evidence head was skipped because this OSS repository requires a manual review trigger. Review findings and required maintainer approval are still outstanding. Do not merge before 10:00 UTC on 2026-12-16.
 - Branch protection on `main` cannot be read with the available token (HTTP 403), so it is not verified.
 
 ## Review findings
 
-Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. The fresh CodeRabbit check `153285773551` for implementation head `c712755` remains in progress; the latest head's review is queued as check `153288657119`. Neither has completed as of this assessment. This is not GA evidence. Review results and maintainer sign-off remain pending.
+Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. CodeRabbit check `153285773551` for implementation head `c712755` remains in progress. The current evidence head's check `153293667313` was skipped with the reason “manual review required for this OSS repository”; it did not perform an analysis. Review findings and maintainer sign-off remain pending. This is not GA evidence.
 
 ## Work recorded in this assessment
 
