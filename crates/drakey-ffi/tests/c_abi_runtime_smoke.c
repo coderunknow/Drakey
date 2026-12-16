@@ -23,15 +23,17 @@ int main(void) {
 
     drakey_session_secure_input(session, 0u);
     drakey_session_reset(session);
+    int result = failed ? 4 : 0;
 
     /* Exercise a real C-host composition/replacement round trip, not just
      * pointer validity and secure-input pass-through. */
     const char *word = "vieejt";
     char host_text[64] = "";
+    int composition_failed = 0;
     for (const char *key = word; *key != '\0'; ++key) {
         if (drakey_session_key(session, (uint32_t)(unsigned char)*key) !=
             DRAKEY_SESSION_REPLACE) {
-            failed = 1;
+            composition_failed = 1;
             break;
         }
 
@@ -41,7 +43,7 @@ int main(void) {
         uint32_t remove = drakey_session_before(session);
         while (remove > 0u) {
             if (end == 0u) {
-                failed = 1;
+                composition_failed = 1;
                 break;
             }
             --end;
@@ -52,29 +54,33 @@ int main(void) {
             host_text[end] = '\0';
             --remove;
         }
-        if (failed) {
+        if (composition_failed) {
             break;
         }
 
         const char *replacement = drakey_session_text(session);
         if (replacement == 0) {
-            failed = 1;
+            composition_failed = 1;
             break;
         }
         size_t used = strlen(host_text);
         size_t replacement_len = strlen(replacement);
         if (replacement_len >= sizeof(host_text) - used) {
-            failed = 1;
+            composition_failed = 1;
             break;
         }
         memcpy(host_text + used, replacement, replacement_len + 1u);
     }
-    if (drakey_session_consumed(session) != 1u ||
-        strcmp(host_text, "vi\xe1\xbb\x87t") != 0) {
-        failed = 1;
+    if (composition_failed && result == 0) {
+        result = 5;
+    } else if (!composition_failed &&
+               (drakey_session_consumed(session) != 1u ||
+                strcmp(host_text, "vi\xe1\xbb\x87t") != 0) &&
+               result == 0) {
+        result = 6;
     }
 
     drakey_session_reset(session);
     drakey_session_free(session);
-    return failed ? 4 : 0;
+    return result;
 }
