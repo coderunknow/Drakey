@@ -10,11 +10,12 @@ are in `merge-readiness-round-2026-12-16.md`. This implementation round does not
 |---|---|---|
 | Freeze exact benchmark baseline before implementation | **PASS** | Exact SHA and five-pair candidate metrics are documented in the linked baseline record. |
 | Preserve correctness and benchmark comparability | **PASS** | No runtime source changes. Existing paired benchmark workflows retain their independent references and workload validation. |
-| Protect downloadable CI binaries from unnoticed corruption | **BLOCKED pending rerun** | `tools/artifact_checksums.py` creates a deterministic SHA-256 manifest for the two explicitly named executables. Native artifact build and download-verification jobs generate and validate it before execution. The verifier rejects altered binaries, missing/extra entries, unsafe filenames, and symlinked binaries. Ubuntu/macOS build stages passed in runs `49783245080`, `49784489656`, and `49785967420`. Windows checksum creation failed in run `49787239503`; the detailed annotation showed it looked for `drakey-binaries-artifact\\drakey` without the `.exe` suffix. This points to the Windows platform-name condition selecting Unix filenames. The retry recognizes `RUNNER_OS` values beginning with `Windows` in both build and verify jobs, uses workspace-relative staging, and retains error annotations; CI is pending. |
-| Unit-test checksum behavior | **PASS (local and CI test matrix)** | `python3 -m unittest tools/test_artifact_checksums.py -v`: 5 tests passed locally. The same root test step passed on Ubuntu, Windows x64, macOS, and Windows ARM64 in run `49783245080`; platform artifact packaging remains independently pending. |
-| Validate workflow on all supported platforms and run full Rust CI | **BLOCKED pending artifact rerun** | `cargo`/`rustc` are not installed locally. Rust tests and cross-target checks passed on all four runners in runs `49783245080` and `49785413668`, but both Windows native artifact build steps failed before upload; see above. The retry must validate build and download verification on Ubuntu, Windows x64, macOS, and Windows ARM64. |
-| Establish post-change performance comparison | **PASS (measurement; no gain claimed)** | New independent `paired-merge-readiness-baseline` job compared exact frozen SHA `83970b0965c8da1a36650d3041c0f1cbc96ef1aa` with final candidate `8bdcbba35719ad09adb134810937dc815b403219` in run `49785967491`. Five interleaved samples used the same workload and checksum. That run's medians were p50 0.080→0.071 µs, p99 0.120→0.120 µs, total 118.347→117.184 ms. A prior run on candidate `e4e8c4cc1bdb82f23d3b3b9d8a034de9d45a18da` had p50/p99 unchanged and total 0.134 ms slower. Large differences in runner-side absolute timings and no runtime code changes mean no speedup is claimed; per-run results remain separate below. |
-| Automated code-review findings | **BLOCKED / optional** | CodeRabbit review is optional for this task and automated review quota/availability has been unreliable; no new review of this implementation is recorded. Existing historical review comments refer to earlier commits, not these changes. |
+| Protect downloadable CI binaries from unnoticed corruption | **PASS** | `tools/artifact_checksums.py` writes deterministic SHA-256 entries for the explicitly named executables. Build and post-download verification passed on Ubuntu, Windows x64, macOS, and Windows ARM64 in CI run `49787738053` (PR #6 head `431e1b2`). The Windows filename condition now handles `RUNNER_OS` values beginning with `Windows`; verification hashes downloaded bytes before functional smoke tests. Earlier Windows run `49787239503` exposed that the script was looking for `drakey` instead of `drakey.exe`; the platform check was corrected. |
+| Unit-test checksum behavior | **PASS (local and CI test matrix)** | `python3 -m unittest tools/test_artifact_checksums.py -v`: all 5 tests passed locally and in the root CI test step on Ubuntu, Windows x64, macOS, and Windows ARM64 in run `49787738053`. |
+| Validate workflow on all supported platforms and run full Rust CI | **PASS** | Run `49787738053` passed workspace tests, cross-target checks, four native artifact builds, and four post-download checksum + functional verification jobs. Settings CLI passed Ubuntu/Windows/macOS in run `49787738071`; fmt `49787738046`, deny `49787738056`, fuzz `49787727268`, and all benchmark jobs in `49787726886` passed. Local Rust tools remain unavailable; successful CI is the Rust validation evidence. |
+| Merge gate and time constraint | **BLOCKED** | PR #6 is open and reports `CLEAN`, but `reviewDecision` has no maintainer approval. The user explicitly set the merge time gate; this work does not merge or close the PR. |
+| Establish post-change performance comparison | **PASS (measurement; no gain claimed)** | Independent `paired-merge-readiness-baseline` job compared exact frozen SHA `83970b0965c8da1a36650d3041c0f1cbc96ef1aa` with candidate `431e1b211327cf92929e983b1d54fcb1c57c8fd3` in run `49787726886`. Five interleaved samples used the same workload and checksum. Latest medians: p50 0.090→0.090 µs, p99 0.160→0.160 µs, total 152.848→152.410 ms. Earlier exact-start runs varied substantially in absolute timings; no runtime source changed, so no speedup is attributed to the patch. All per-run values are kept separate below. |
+| Automated code-review findings | **N/A (optional; no unresolved threads)** | GitHub reports zero unresolved review threads on PR #6. The CodeRabbit check is `skipping`; no new third-party findings were returned for this round. Historical review comments are from earlier commits and their actionable findings were addressed/outdated. |
 | Production GA | **BLOCKED** | Native input-method adapters, signed distribution, real-host/human validation, and product-owner decisions remain external gates. CI binaries are not release packages. |
 
 ## Benchmark signal (separate references; not pooled)
@@ -24,26 +25,28 @@ other independently frozen references below are auxiliary signals and are not mi
 
 ### Exact frozen-start comparison
 
-Run [`49785967491`](https://github.com/coderunknow/Drakey/actions/runs/49785967491), check `153380978563`,
+Run [`49787726886`](https://github.com/coderunknow/Drakey/actions/runs/49787726886), check `153387043951`,
 compared the exact frozen start SHA `83970b0965c8da1a36650d3041c0f1cbc96ef1aa` with candidate
-`8bdcbba35719ad09adb134810937dc815b403219`: release build, same `ubuntu-latest` runner, 20,000 iterations,
+`431e1b211327cf92929e983b1d54fcb1c57c8fd3`: release build, same `ubuntu-latest` runner, 20,000 iterations,
 five interleaved pairs, Telex, exactly 1,100,000 keys and checksum 1,560,000 on every sample.
 
 | Metric | Baseline median / stdev / best | Candidate median / stdev / best | Signal |
 |---|---:|---:|---|
-| p50 (µs) | 0.080 / 0.000 / 0.080 | 0.071 / 0.004 / 0.070 | Lower candidate median, candidate spread higher |
-| p99 (µs) | 0.120 / 0.019 / 0.120 | 0.120 / 0.000 / 0.120 | No median change |
-| total (ms) | 118.347 / 1.991 / 118.088 | 117.184 / 0.746 / 116.987 | Lower candidate median |
+| p50 (µs) | 0.090 / 0.001 / 0.090 | 0.090 / 0.000 / 0.090 | No median change |
+| p99 (µs) | 0.160 / 0.000 / 0.160 | 0.160 / 0.007 / 0.151 | No median change; one best sample lower |
+| total (ms) | 152.848 / 0.573 / 152.273 | 152.410 / 0.675 / 151.826 | Candidate median 0.438 ms lower |
 | behavior checksum | 1,560,000 | 1,560,000 | Exact match |
 
-A prior separate exact-start run, [`49785413740`](https://github.com/coderunknow/Drakey/actions/runs/49785413740),
-check `153379058644`, compared baseline SHA `83970b0965c8da1a36650d3041c0f1cbc96ef1aa` to candidate
-`e4e8c4cc1bdb82f23d3b3b9d8a034de9d45a18da` under the same declared workload. It reported p50
-0.096→0.096 µs (stdev 0.001→0.000; best 0.095→0.095), p99 0.157→0.157 µs (0.002→0.001; best
-0.156→0.157), and total 145.610→145.744 ms (0.930→0.396; best 144.681→145.319). No results from
-these sessions are pooled. Since runtime code did not change and the baseline-side absolute timings shifted
-substantially between runs, the lower latest p50/total is not attributed to the patch. This is not evidence of
-TSF/host-app latency.
+Earlier independent exact-start sessions also used five interleaved pairs but are not pooled. Run
+[`49785967491`](https://github.com/coderunknow/Drakey/actions/runs/49785967491), check `153380978563`,
+(candidate `8bdcbba35719ad09adb134810937dc815b403219`) reported p50 0.080→0.071 µs, p99
+0.120→0.120 µs, total 118.347→117.184 ms. Run
+[`49785413740`](https://github.com/coderunknow/Drakey/actions/runs/49785413740), check `153379058644`,
+(candidate `e4e8c4cc1bdb82f23d3b3b9d8a034de9d45a18da`) reported p50 0.096→0.096 µs, p99
+0.157→0.157 µs, total 145.610→145.744 ms. The large baseline-side absolute timing shifts between sessions,
+without runtime source changes, show that cross-run samples cannot be treated as interchangeable. No results
+are pooled and no speedup is attributed to the patch. These are portable engine measures, not TSF/host-app
+latency.
 
 ### Other frozen references (kept separate)
 
