@@ -79,8 +79,9 @@ a manual read before use.
 8. **Licence gate:** `cargo-deny` with the allowlist in §4; no exceptions without an ADR. State
    (2026-12-14): `deny.toml` is committed and the `deny` workflow runs `cargo deny check` by category
   (licences, bans, sources, advisories) on every push and pull request. The portable root workspace has
-  no registry crates; the separate settings workspace uses `eframe` and its transitive GUI dependencies,
-  which the settings workflow is configured to audit under the same policy (fresh result pending).
+  no registry crates; the separate settings workspace uses `eframe` and its transitive GUI dependencies.
+  Its audit found the `clipboard-win` 5.5.0 BSL-1.0 license and now has a crate/version-scoped exception
+  proposed in ADR-0013; the exception's fresh CI verification is pending.
 9. **Size gate:** release binary size diff reported on PRs (informational until 1.0).
 
 ---
@@ -92,7 +93,9 @@ CC0-1.0 (data), Unlicense.
 
 **Allowed with review:** MPL-2.0 (file-level copyleft; must keep those files MPL), LGPL-2.1/3.0 **only
 for dynamically linked system frameworks** (fcitx5, IBus headers) and never statically linked into our
-binaries, Apache-2.0 with LLVM exception.
+binaries, Apache-2.0 with LLVM exception, and BSL-1.0 only for the exact `clipboard-win` 5.5.0
+transitive dependency used by the settings app's clipboard feature. The latter is a crate-and-version
+exception in `deny.toml`, not a global allow; any dependency version or license change must be reviewed.
 
 **Forbidden:** GPL-2.0/3.0, AGPL, SSPL, BUSL, CC-BY-NC/ND, "free for non-commercial", unknown/custom
 licences without legal review.

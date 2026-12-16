@@ -54,11 +54,12 @@ Corpus files are versioned, with a header recording the tool/version that produc
 
 Rules: one file per (method, mode); a test fails on any extra, missing, or reordered effect.
 
-This format is executable today: `drakey replay <file.jsonl>` ([22](22-implementation-status.md)). Each
-line may also carry `"expect": {"text": "..."}` to assert the pending word after that key, which is how
-the seed file `crates/drakey-core/tests/data/telex.jsonl` is written (progressive state, no recorder
-needed). A change to
-expected output requires a PR that explains the behavioural change and updates the docs.
+This format is executable today: `drakey replay <file.jsonl>` ([22](22-implementation-status.md)). A key
+may be a one-scalar `{"ch":"v"}` or an editing code `{"code":"backspace"}` / `{"code":"escape"}`.
+Each line may also carry `"expect": {"text": "..."}` to assert the pending word after that event. The
+`crates/drakey-cli/tests/editing-keys.jsonl` smoke fixture exercises composition, backspace and Escape,
+so human-recorded editing policies can be replayed in CI without a native adapter. A change to expected
+output requires a PR that explains the behavioural change and updates the docs.
 
 ---
 

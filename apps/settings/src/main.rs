@@ -9,7 +9,9 @@ use std::path::Path;
 use drakey_config::Config;
 use drakey_core::{Method, ToneStyle, UnicodeForm};
 use drakey_session::InlineEdit;
-use drakey_settings::{apply, read_settings_file, type_text, write_atomically, Settings};
+use drakey_settings::{
+    apply, preview_text, read_settings_file, write_atomically, Settings, MAX_TRIAL_BYTES,
+};
 use eframe::egui;
 
 const DEFAULT_FILE: &str = "drakey.toml";
@@ -179,7 +181,13 @@ impl eframe::App for SettingsWindow {
             ui.separator();
             ui.label("Try it: type keys below. The engine makes the text with these settings.");
             ui.text_edit_multiline(&mut self.trial);
-            ui.label(type_text(&self.settings, &self.trial));
+            if let Some(preview) = preview_text(&self.settings, &self.trial) {
+                ui.label(preview);
+            } else {
+                ui.label(format!(
+                    "Preview paused above {MAX_TRIAL_BYTES} UTF-8 bytes; the input is kept."
+                ));
+            }
 
             ui.separator();
             if ui.button("Save").clicked() {

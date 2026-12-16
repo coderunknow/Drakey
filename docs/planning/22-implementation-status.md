@@ -15,16 +15,16 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-methods` | Method files: a dependency-free TOML reader (`toml`) and the method schema loader (`load`) | Implemented, tested |
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
 | `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
-| `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate [--stdin] [--json] / method check / config check\|show / apps / methods / diagnose` + strict bounded JSON reader | Implemented, exercised by CI |
-| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. Settings reads are capped at 1 MiB. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; the new Ubuntu/Windows/macOS workflow matrix and Ubuntu cargo-deny audit are configured. The first fresh matrix stopped at formatting before tests/build/audit; verification is pending. Native window display is not tested; no native IME is integrated |
+| `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay` (characters, Backspace and Escape) / bench [--json] / validate [--stdin] [--json] / method check / config check\|show / apps / methods / diagnose [--json]` + strict bounded JSON reader | Implemented; new JSON diagnostics and editing-key transcript checks await CI |
+| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box with a 64 KiB preview-work cap that preserves oversized pasted input; saves only through a check that the file loads, and keeps every other line. Settings reads are capped at 1 MiB. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; the new Ubuntu/Windows/macOS workflow matrix and Ubuntu cargo-deny audit are configured. Native window display is not tested; no native IME is integrated |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
 | `data/config/drakey.toml` | The configuration file, schema 1 | Implemented, checked by CI |
 | `docs/user-guide.md` | English and Vietnamese guide to the current CLI, settings preview, limits, privacy, and pre-alpha limitations | Draft for current preview; not a complete 1.0 user guide |
-| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and MSRV gate; Ubuntu, Windows x64, Windows ARM64 and macOS matrix; bounded diagnostics for test and cross-target failures; third-party actions pinned to verified commit SHAs | Root CI passed on all four runners and cross-target check at `f2123e3`; Windows ARM64 is blocking. Settings matrix/audit remains separate and pending |
+| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and MSRV gate; Ubuntu, Windows x64, Windows ARM64 and macOS matrix; bounded diagnostics for test and cross-target failures; third-party actions pinned to verified commit SHAs | Root CI passed on all four runners and cross-target check at `951175a`; Windows ARM64 is blocking. Current audit-round code changes and separate settings matrix/audit await CI |
 
-The portable root workspace has **zero** registry dependencies; the core is `std`-only and `#![forbid(unsafe_code)]`. The separate settings workspace depends on `eframe` 0.38 and its transitive GUI stack; its workflow is configured to check that graph against `deny.toml`, but fresh audit failed on Ubuntu in run `49556172156` (exit 4); job-log download returned EOF, leaving the exact cause undiagnosed. The workflow now emits bounded diagnostics for lockfile resolution and cargo-deny on its next run. No settings `Cargo.lock` is committed yet, so the workflow currently resolves dependencies at build time; this is not a reproducible release graph. No release artifacts or complete generated third-party notice inventory exist yet. The FFI crate is the only current root crate allowed `unsafe`, and every block carries a `SAFETY` comment.
+The portable root workspace has **zero** registry dependencies; the core is `std`-only and `#![forbid(unsafe_code)]`. The separate settings workspace depends on `eframe` 0.38 and its transitive GUI stack. Its first audit rejected `clipboard-win` 5.5.0 (BSL-1.0); a version-constrained exception is now proposed in ADR-0013 and awaits fresh CI verification. No settings `Cargo.lock` is committed, so the workflow resolves dependencies at build time; this is not a reproducible release graph. No release artifacts or complete generated third-party notice inventory exist yet. The FFI crate is the only current root crate allowed `unsafe`, and every block carries a `SAFETY` comment.
 
 ### Engine surface
 
@@ -86,10 +86,11 @@ The portable root workspace has **zero** registry dependencies; the core is `std
   validates all non-empty rows, reports their original line numbers, caps total input at 1 MiB and each
   word at 256 Unicode scalar values, and exits unsuccessfully if any row is invalid. `--json` emits one
   JSON record per non-empty input row.
-- **Privacy-safe diagnostics:** `drakey diagnose --config F` now validates bounded method files referenced
+- **Privacy-safe diagnostics:** `drakey diagnose --config F` validates bounded method files referenced
   by the main config and its profiles, resolves method ids, and checks discovered method directories.
-  Explicit paths already found during directory scans are counted once. The report omits configured directories
-  and paths; it can be shared without disclosing the user's home.
+  Explicit paths already found during directory scans are counted once. `--json` emits a versioned report
+  schema with only a config basename, status/counts and platform; it omits warning text, configured paths,
+  and typed text. The new JSON mode and editing-key replay checks await the next CI run.
 - **Configuration and method-source checks:** duplicate profile names and duplicate application rules are
   rejected case-insensitively. `config check` validates explicit method paths and resolves method IDs in the
   base configuration and profiles. Duplicate valid method IDs fail closed instead of selecting by filename
@@ -116,8 +117,8 @@ The portable root workspace has **zero** registry dependencies; the core is `std
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 302 | core 87, session 56, methods 51, configuration 35, FFI 21, CLI 52. Counted from the `#[test]` attributes in the source at this head; CI runs the suite on Linux, Windows and macOS. |
-| Settings app unit tests | 14 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety, long-filename and temporary/destination-collision regression coverage; built in its separate workspace and verified by its latest CI run. |
+| Unit tests (`src/`) | 304 | core 87, session 56, methods 51, configuration 35, FFI 21, CLI 54. Counted from the `#[test]` attributes in the source at this head; CI runs the suite on Linux, Windows and macOS. |
+| Settings app unit tests | 15 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety, long-filename and temporary/destination-collision regression coverage, and the 64 KiB live-preview work bound. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
@@ -130,7 +131,7 @@ The portable root workspace has **zero** registry dependencies; the core is `std
 | FFI tests | 21 | ABI version, typing over the ABI, the session over the ABI, the restore over the ABI, the session status, the application policy, the application rules, null-pointer safety |
 | CLI unit tests | 52 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch and file reads, method-directory limits and duplicate-ID refusal, config method-source resolution, strict playground HTTP parsing, percentiles, option errors, settings paths and text-expansion file checks |
 | Configuration tests | 35 unit + 21 integration | the shipped file, settings, rules, duplicate-name rejection, rules applied to a session, profiles, refused files, text-expansion schema/entries |
-| CLI integration (CI) | 31 named checks | Covers `check` ×4 methods, `replay`, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe diagnostics, method/config/profile, macros, server E2E, and `--version`. `cli-config-method-sources` runs a 13-command E2E script for custom IDs, missing references, diagnostics, and duplicate-ID refusal; its output is captured in the bounded CI report artifact. |
+| CLI integration (CI) | 33 named checks | Covers `check` ×4 methods, character and Backspace/Escape transcript replay, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe text/JSON diagnostics, method/config/profile, macros, server E2E, and `--version`. `cli-config-method-sources` runs a 13-command E2E script for custom IDs, missing references, diagnostics, and duplicate-ID refusal; its output is captured in the bounded CI report artifact. |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there

@@ -21,10 +21,10 @@
 | Commit | Run | Result |
 |---|---|---|
 | `f2123e3` | [49556172287](https://github.com/coderunknow/Drakey/actions/runs/49556172287) | success on Ubuntu, Windows x64, Windows ARM64, macOS, and the cross-target check; Windows ARM64 was blocking |
+| `951175a` | [49731923615](https://github.com/coderunknow/Drakey/actions/runs/49731923615) | success on Ubuntu, Windows x64, Windows ARM64, macOS, and the cross-target check; validates the new audit-baseline benchmark job's companion commit |
 
-The fresh run validates the promotion of `windows-11-arm` from experimental to blocking. The separate
-settings app matrix (`49556172156`) was still running when this evidence was updated; its status is not
-implied by the root CI pass.
+Both runs validate the promotion of `windows-11-arm` from experimental to blocking. The separate settings
+matrix/audit runs independently and is not implied by either root CI pass.
 - The cross-target check compiles `i686-pc-windows-msvc`, `aarch64-pc-windows-msvc`,
   `x86_64-apple-darwin` and `aarch64-apple-darwin`. A compile is not a run on those platforms.
 
@@ -68,8 +68,8 @@ stable Rust with `rustfmt` + `clippy`). The settings workflow has a separate Ubu
 
 | # | Criterion ([14](../../14-roadmap.md) Phase 0) | State | Evidence |
 |---|---|---|---|
-| 1 | CI green on `ubuntu-latest`, `windows-latest`, `windows-11-arm`, `macos-latest` | Met for the root workspace: fresh run `49556172287` passed on all four; Windows ARM64 is blocking. The separate settings matrix is tracked independently. | run 49556172287 |
-| 2 | `cargo-deny` enforces the licence allowlist; zero forbidden licences | Root workspace: `cargo deny` passed in run `49556172150` and has no registry dependencies. The separate settings graph audit failed in run `49556172156` (Ubuntu, exit 4); job-log retrieval returned an Azure EOF, so the underlying audit error is not yet identified. The workflow now emits bounded step-specific diagnostics on the next run. | root deny run 49556172150; settings audit failure 49556172156 |
+| 1 | CI green on `ubuntu-latest`, `windows-latest`, `windows-11-arm`, `macos-latest` | Met for the root workspace: run `49731923615` passed on all four; Windows ARM64 is blocking. The separate settings matrix is tracked independently. | run 49731923615 |
+| 2 | `cargo-deny` enforces the licence allowlist; zero forbidden licences | Root workspace: `cargo deny` passed in run `49731923558` and has no registry dependencies. The settings graph audit identified `clipboard-win` 5.5.0 (BSL-1.0) as the failure. A version-scoped exception and ADR-0013 are in the current worktree; fresh CI verification is still pending. | root deny run 49731923558; settings audit finding 49556172156 |
 | 3 | The golden harness fails when a known-bad expectation is inserted | Met | `a_known_bad_expectation_is_reported` (`crates/drakey-core/tests/transcripts.rs`) |
 | 4 | D1–D7 resolved and recorded in [21](../../21-open-decisions.md) | **Owner.** Not done by the agent | — |
 | 5 | A human has reviewed and merged the documentation PR | **Owner.** Not done by the agent | — |

@@ -33,7 +33,7 @@ USAGE:
   drakey apps <policy.toml>
   drakey methods [--config F]   (with a config: also the method files of its method_dir
                                  and of its methods directory)
-  drakey diagnose [--config F]  (text-free report for a bug report: no typed text, no full paths)
+  drakey diagnose [--config F] [--json]  (text-free report; no typed text or full paths)
   drakey --version | --help
 
 METHODS: telex, simple-telex, vni, viqr
@@ -41,7 +41,7 @@ STYLES:  old, new
 FORMS:   nfc (default), nfd
 
 TSV format:    keys<TAB>expected        (one word per line, `#` comment)
-JSONL format:  {\"seq\":1,\"key\":{\"ch\":\"v\"},\"expect\":{...}}
+JSONL format:  key {\"ch\":\"v\"} or {\"code\":\"backspace\"}/{\"code\":\"escape\"}
                see docs/planning/15-test-benchmark.md §3.";
 
 fn main() -> ExitCode {
@@ -561,6 +561,42 @@ fn expected_effects(value: &json::Json) -> Result<Option<Vec<Effect>>, String> {
     Ok(Some(effects))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReplayInput {
+    Character(char),
+    Backspace,
+    Escape,
+}
+
+/// A replay key is either one Unicode scalar or a supported editing key.
+fn replay_input(document: &json::Json) -> Result<ReplayInput, String> {
+    let key = document
+        .get("key")
+        .ok_or_else(|| "missing key object".to_string())?;
+    let character = key.get("ch");
+    let code = key.get("code");
+    match (character, code) {
+        (Some(value), None) => {
+            let text = value
+                .as_str()
+                .ok_or_else(|| "key.ch must be a string".to_string())?;
+            let mut characters = text.chars();
+            let Some(character) = characters.next().filter(|_| characters.next().is_none()) else {
+                return Err("key.ch must contain exactly one Unicode scalar".to_string());
+            };
+            Ok(ReplayInput::Character(character))
+        }
+        (None, Some(value)) => match value.as_str() {
+            Some("backspace") => Ok(ReplayInput::Backspace),
+            Some("escape") => Ok(ReplayInput::Escape),
+            Some(other) => Err(format!("unknown key.code {other:?}")),
+            None => Err("key.code must be a string".to_string()),
+        },
+        (Some(_), Some(_)) => Err("key must contain either ch or code, not both".to_string()),
+        (None, None) => Err("key needs a string ch or supported code".to_string()),
+    }
+}
+
 fn cmd_replay(args: &[String]) -> ExitCode {
     let (options, positional) = match parse_options(args) {
         Ok(parsed) => parsed,
@@ -597,20 +633,13 @@ fn cmd_replay(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let Some(ch_text) = document
-            .get("key")
-            .and_then(|key| key.get("ch"))
-            .and_then(json::Json::as_str)
-        else {
-            eprintln!("{path}:{position}: missing string key.ch");
-            failures += 1;
-            continue;
-        };
-        let mut characters = ch_text.chars();
-        let Some(ch) = characters.next().filter(|_| characters.next().is_none()) else {
-            eprintln!("{path}:{position}: key.ch must contain exactly one Unicode scalar");
-            failures += 1;
-            continue;
+        let input = match replay_input(&document) {
+            Ok(input) => input,
+            Err(error) => {
+                eprintln!("{path}:{position}: {error}");
+                failures += 1;
+                continue;
+            }
         };
         let Some(expect) = document.get("expect") else {
             eprintln!("{path}:{position}: missing expect object");
@@ -652,7 +681,11 @@ fn cmd_replay(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let action = engine.key(ch);
+        let action = match input {
+            ReplayInput::Character(ch) => engine.key(ch),
+            ReplayInput::Backspace => engine.backspace(),
+            ReplayInput::Escape => engine.escape(),
+        };
         let actual = describe(&action);
         checked += 1;
         if let Some(consumed) = consumed_expected {
@@ -677,7 +710,7 @@ fn cmd_replay(args: &[String]) -> ExitCode {
         if let Some(expected) = expected_effects {
             if expected != actual {
                 eprintln!(
-                    "{path}:{position}: key {ch:?} effects {actual:?}, expected {expected:?}"
+                    "{path}:{position}: key {input:?} effects {actual:?}, expected {expected:?}"
                 );
                 failures += 1;
             }
@@ -913,121 +946,220 @@ fn self_test() -> (usize, usize) {
     (passed, SELF_TEST.len())
 }
 
-/// `drakey diagnose [--config F]`: a report that is safe to paste into an
-/// issue. It holds versions, the platform, the self-test and the state of the
-/// configuration. It never prints typed text, and it prints the file name of
-/// the configuration, not its directory, because a directory can name a user.
+/// The fields shared by the text and JSON diagnostic reports.
+#[derive(Debug, Default)]
+struct DiagnoseReport {
+    version: String,
+    platform: String,
+    self_test_passed: usize,
+    self_test_total: usize,
+    config_file: Option<String>,
+    config_status: Option<&'static str>,
+    config_warnings: usize,
+    method_files_checked: Option<usize>,
+    method_source_failures: usize,
+    unreadable_method_dirs: usize,
+    problems: usize,
+}
+
+/// Render a stable, path-redacted JSON report. Warning contents are omitted:
+/// they can contain values from user configuration, while their count is enough
+/// to make the report useful for issue triage.
+fn diagnose_json(report: &DiagnoseReport) -> String {
+    let config = match (report.config_file.as_deref(), report.config_status) {
+        (Some(file), Some(status)) => format!(
+            r#"{{"file":"{}","status":"{status}","warnings":{}}}"#,
+            json::escape(file),
+            report.config_warnings
+        ),
+        _ => "null".to_string(),
+    };
+    let method_sources = report
+        .method_files_checked
+        .map(|checked| {
+            format!(
+                r#"{{"files_checked":{checked},"failures":{},"unreadable_directories":{}}}"#,
+                report.method_source_failures, report.unreadable_method_dirs
+            )
+        })
+        .unwrap_or_else(|| "null".to_string());
+    format!(
+        r#"{{"schema":1,"drakey":"{}","platform":"{}","self_test":{{"passed":{},"total":{}}},"config":{},"method_sources":{},"problems":{}}}"#,
+        json::escape(&report.version),
+        json::escape(&report.platform),
+        report.self_test_passed,
+        report.self_test_total,
+        config,
+        method_sources,
+        report.problems
+    )
+}
+
+/// `drakey diagnose [--config F] [--json]`: a text-free report that is safe to
+/// paste into an issue. Only the configuration's basename is reported.
 fn cmd_diagnose(args: &[String]) -> ExitCode {
-    let config_path = match args {
-        [] => None,
-        [flag, path] if flag == "--config" => Some(path.clone()),
-        _ => {
-            eprintln!("usage: drakey diagnose [--config F]");
+    const USAGE: &str = "usage: drakey diagnose [--config F] [--json]";
+    let mut config_path: Option<String> = None;
+    let mut as_json = false;
+    let mut index = 0usize;
+    while let Some(arg) = args.get(index).map(String::as_str) {
+        if arg == "--json" {
+            if as_json {
+                eprintln!("error: --json may be specified only once\n{USAGE}");
+                return ExitCode::FAILURE;
+            }
+            as_json = true;
+            index += 1;
+        } else if arg == "--config" {
+            if config_path.is_some() {
+                eprintln!("error: --config may be specified only once\n{USAGE}");
+                return ExitCode::FAILURE;
+            }
+            let Some(path) = args.get(index + 1).filter(|path| !path.is_empty()) else {
+                eprintln!("error: --config needs a path\n{USAGE}");
+                return ExitCode::FAILURE;
+            };
+            config_path = Some(path.clone());
+            index += 2;
+        } else if let Some(path) = arg.strip_prefix("--config=") {
+            if config_path.is_some() || path.is_empty() {
+                eprintln!("error: invalid or repeated --config\n{USAGE}");
+                return ExitCode::FAILURE;
+            }
+            config_path = Some(path.to_string());
+            index += 1;
+        } else {
+            eprintln!("{USAGE}");
             return ExitCode::FAILURE;
         }
-    };
-    let mut problems = 0usize;
-    println!("drakey: {}", drakey_core::version());
-    println!(
-        "platform: {}-{}",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    );
-    let (passed, total) = self_test();
-    println!("self-test: {passed}/{total} sample words typed as expected");
-    if passed != total {
-        problems += 1;
     }
-    let Some(path) = config_path else {
-        return if problems == 0 {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        };
+
+    let mut report = DiagnoseReport {
+        version: drakey_core::version().to_string(),
+        platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+        ..DiagnoseReport::default()
     };
-    let name = std::path::Path::new(&path)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let config = read_bounded(std::path::Path::new(&path))
-        .and_then(|text| drakey_config::Config::load(&text).map_err(|error| error.to_string()));
-    match config {
-        Ok(loaded) => {
-            for warning in &loaded.warnings {
-                println!("config warning: {warning}");
-            }
-            let config = loaded.config;
-            println!("config {name}: ok");
-            let mut files = Vec::new();
-            for dir in config_method_dirs(&path, &config) {
-                match method_files(&dir) {
-                    Ok(found) => files.extend(found),
-                    Err(_) => {
-                        println!("method files: a configured directory cannot be read");
-                        problems += 1;
+    let (self_test_passed, self_test_total) = self_test();
+    report.self_test_passed = self_test_passed;
+    report.self_test_total = self_test_total;
+    if report.self_test_passed != report.self_test_total {
+        report.problems += 1;
+    }
+
+    let mut plain_warnings = Vec::new();
+    if let Some(path) = config_path {
+        report.config_file = Some(
+            std::path::Path::new(&path)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        );
+        report.config_status = Some("invalid");
+        let config = read_bounded(std::path::Path::new(&path))
+            .and_then(|text| drakey_config::Config::load(&text).map_err(|error| error.to_string()));
+        match config {
+            Ok(loaded) => {
+                report.config_status = Some("ok");
+                report.config_warnings = loaded.warnings.len();
+                plain_warnings = loaded.warnings;
+                let config = loaded.config;
+                let mut files = Vec::new();
+                for dir in config_method_dirs(&path, &config) {
+                    match method_files(&dir) {
+                        Ok(found) => files.extend(found),
+                        Err(_) => {
+                            report.unreadable_method_dirs += 1;
+                            report.problems += 1;
+                        }
                     }
                 }
-            }
-            files.sort();
-            files.dedup();
-            let mut failed = 0usize;
-            let mut checked_count = files.len();
-            for file in &files {
-                let checked =
-                    read_bounded(file).map(|text| check_method_text(&text, false).1.is_none());
-                if !matches!(checked, Ok(true)) {
-                    failed += 1;
+                files.sort();
+                files.dedup();
+                let mut failed = 0usize;
+                let mut checked_count = files.len();
+                for file in &files {
+                    let checked = read_bounded(file)
+                        .map(|text| check_method_text(&text, false).1.is_none());
+                    if !matches!(checked, Ok(true)) {
+                        failed += 1;
+                    }
                 }
-            }
-            let mut selected = Vec::new();
-            if let Some(named) = config.method_file.as_deref() {
-                selected.push(resolve_against(&path, named));
-            }
-            let profile_ids: Vec<&str> = config
-                .profiles
-                .iter()
-                .filter_map(|profile| profile.method_id.as_deref())
-                .collect();
-            for profile in &config.profiles {
-                if let Some(named) = profile.method_file.as_deref() {
+                let mut selected = Vec::new();
+                if let Some(named) = config.method_file.as_deref() {
                     selected.push(resolve_against(&path, named));
                 }
-            }
-            selected.sort();
-            selected.dedup();
-            for file in selected {
-                if files.binary_search(&file).is_ok() {
-                    continue;
+                let profile_ids: Vec<&str> = config
+                    .profiles
+                    .iter()
+                    .filter_map(|profile| profile.method_id.as_deref())
+                    .collect();
+                for profile in &config.profiles {
+                    if let Some(named) = profile.method_file.as_deref() {
+                        selected.push(resolve_against(&path, named));
+                    }
                 }
-                checked_count += 1;
-                let checked =
-                    read_bounded(&file).map(|text| check_method_text(&text, false).1.is_none());
-                if !matches!(checked, Ok(true)) {
+                selected.sort();
+                selected.dedup();
+                for file in selected {
+                    if files.binary_search(&file).is_ok() {
+                        continue;
+                    }
+                    checked_count += 1;
+                    let checked = read_bounded(&file)
+                        .map(|text| check_method_text(&text, false).1.is_none());
+                    if !matches!(checked, Ok(true)) {
+                        failed += 1;
+                    }
+                }
+                if config.method_file.is_some() && config.method_id.is_some() {
                     failed += 1;
                 }
-            }
-            if config.method_file.is_some() && config.method_id.is_some() {
-                failed += 1;
-            }
-            if let Some(id) = config.method_id.as_deref() {
-                if method_file_for_id(&path, &config, id).is_err() {
-                    failed += 1;
+                if let Some(id) = config.method_id.as_deref() {
+                    if method_file_for_id(&path, &config, id).is_err() {
+                        failed += 1;
+                    }
                 }
-            }
-            for id in profile_ids {
-                if method_file_for_id(&path, &config, id).is_err() {
-                    failed += 1;
+                for id in profile_ids {
+                    if method_file_for_id(&path, &config, id).is_err() {
+                        failed += 1;
+                    }
                 }
+                report.method_files_checked = Some(checked_count);
+                report.method_source_failures = failed;
+                report.problems += failed;
             }
-            println!("method files: {checked_count} checked, {failed} failing");
-            problems += failed;
-        }
-        Err(_) => {
-            println!("config {name}: invalid");
-            problems += 1;
+            Err(_) => report.problems += 1,
         }
     }
-    if problems == 0 {
+
+    if as_json {
+        println!("{}", diagnose_json(&report));
+    } else {
+        println!("drakey: {}", report.version);
+        println!("platform: {}", report.platform);
+        println!(
+            "self-test: {}/{} sample words typed as expected",
+            report.self_test_passed, report.self_test_total
+        );
+        for warning in &plain_warnings {
+            println!("config warning: {warning}");
+        }
+        if let (Some(file), Some(status)) =
+            (report.config_file.as_deref(), report.config_status)
+        {
+            println!("config {file}: {status}");
+        }
+        for _ in 0..report.unreadable_method_dirs {
+            println!("method files: a configured directory cannot be read");
+        }
+        if let Some(checked) = report.method_files_checked {
+            println!(
+                "method files: {checked} checked, {} failing",
+                report.method_source_failures
+            );
+        }
+    }
+    if report.problems == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -1656,11 +1788,53 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_method_text, describe, expected_effects, method_file_for_id,
-        method_paths, percentile, resolve_against, self_test, type_into, type_lines,
-        validate_batch, validate_config_methods,
+        bench_json, check_method_text, describe, diagnose_json, expected_effects,
+        method_file_for_id, method_paths, percentile, replay_input, resolve_against, self_test,
+        type_into, type_lines, validate_batch, validate_config_methods, DiagnoseReport, ReplayInput,
     };
     use drakey_core::{Action, Engine, Options};
+
+    #[test]
+    fn replay_inputs_accept_characters_and_supported_editing_keys_only() {
+        let parse = |source: &str| super::json::parse(source).and_then(|value| replay_input(&value));
+        assert_eq!(
+            parse(r#"{"key":{"ch":"é"}}"#),
+            Ok(ReplayInput::Character('é'))
+        );
+        assert_eq!(
+            parse(r#"{"key":{"code":"backspace"}}"#),
+            Ok(ReplayInput::Backspace)
+        );
+        assert_eq!(
+            parse(r#"{"key":{"code":"escape"}}"#),
+            Ok(ReplayInput::Escape)
+        );
+        assert!(parse(r#"{"key":{"ch":"a","code":"escape"}}"#).is_err());
+        assert!(parse(r#"{"key":{"code":"delete"}}"#).is_err());
+        assert!(parse(r#"{"key":{"ch":"ab"}}"#).is_err());
+    }
+
+    #[test]
+    fn diagnostic_json_is_valid_and_does_not_include_full_paths_or_warning_text() {
+        let report = DiagnoseReport {
+            version: "0.1.0".to_string(),
+            platform: "linux-x86_64".to_string(),
+            self_test_passed: 8,
+            self_test_total: 8,
+            config_file: Some("drakey.toml".to_string()),
+            config_status: Some("ok"),
+            config_warnings: 1,
+            method_files_checked: Some(2),
+            method_source_failures: 0,
+            unreadable_method_dirs: 0,
+            problems: 0,
+        };
+        let output = diagnose_json(&report);
+        assert!(super::json::parse(&output).is_ok(), "{output}");
+        assert!(!output.contains("/home/"), "{output}");
+        assert!(!output.contains("private config warning"), "{output}");
+        assert!(output.contains(r#""warnings":1"#), "{output}");
+    }
 
     #[test]
     fn batch_validation_reports_every_line_and_fails_if_any_word_is_invalid() {

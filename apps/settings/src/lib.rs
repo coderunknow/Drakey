@@ -18,6 +18,9 @@ use drakey_session::InlineEdit;
 /// Largest settings document accepted by the settings application.
 pub const MAX_SETTINGS_FILE_BYTES: u64 = 1024 * 1024;
 
+/// Maximum UTF-8 input size rendered by the live settings preview each frame.
+pub const MAX_TRIAL_BYTES: usize = 64 * 1024;
+
 /// Read a settings file without allowing an unexpectedly large file to exhaust memory.
 ///
 /// # Errors
@@ -138,7 +141,16 @@ pub fn apply(original: &str, settings: &Settings) -> Result<String, String> {
     Ok(text)
 }
 
-/// Types `keys` with the settings, one word per line, as the playground does.
+/// Render the settings preview only when its UTF-8 input is within the per-frame work bound.
+#[must_use]
+pub fn preview_text(settings: &Settings, keys: &str) -> Option<String> {
+    if keys.len() > MAX_TRIAL_BYTES {
+        return None;
+    }
+    Some(type_text(settings, keys))
+}
+
+/// Types keys as the playground does, one word per line.
 #[must_use]
 pub fn type_text(settings: &Settings, keys: &str) -> String {
     let mut engine = Engine::new(settings.options());
@@ -372,6 +384,17 @@ mod tests {
         assert_eq!(
             type_text(&Settings::default(), "vieejt nam\naa"),
             "việt nam\nâ"
+        );
+    }
+
+    #[test]
+    fn preview_pauses_for_oversized_paste_without_changing_the_input() {
+        let input = "a".repeat(super::MAX_TRIAL_BYTES + 1);
+        assert_eq!(super::preview_text(&Settings::default(), &input), None);
+        assert_eq!(input.len(), super::MAX_TRIAL_BYTES + 1);
+        assert_eq!(
+            super::preview_text(&Settings::default(), "vieejt"),
+            Some("việt".to_string())
         );
     }
 

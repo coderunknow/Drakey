@@ -84,15 +84,18 @@ cd apps/settings
 cargo run --release
 ```
 
-It edits method, tone placement, inline-edit policy, and Unicode form. Saving validates the resulting configuration and preserves other lines and comments. It is not a native input-method installer.
+It edits method, tone placement, inline-edit policy, and Unicode form. Saving validates the resulting configuration and preserves other lines and comments. The live try-it preview pauses above 64 KiB of input to bound per-frame work, but keeps the pasted input intact. It is not a native input-method installer.
 
 For a text-free report about a configuration, run:
 
 ```sh
 cargo run -p drakey-cli -- diagnose --config PATH
+cargo run -p drakey-cli -- diagnose --json --config PATH
 ```
 
-The diagnostic output avoids full configured paths and typed text. Review it before sharing; errors printed by other CLI commands can include the path you supplied.
+The JSON form is a stable, machine-readable schema for issue templates and scripts. Both forms omit typed text and full paths; JSON reports only the config basename, status, warning count, and method-source check counts. Review any report before sharing; errors printed by other CLI commands can include the path you supplied.
+
+Human-recorded engine transcripts may use `{"key":{"code":"backspace"}}` or `{"key":{"code":"escape"}}` as well as character keys, then run with `drakey replay`. This checks the engine's editing policies, not native application behavior.
 
 ### 7. Current limitations and help
 
@@ -184,13 +187,16 @@ cd apps/settings
 cargo run --release
 ```
 
-Ứng dụng chỉnh phương thức, vị trí dấu thanh, chính sách sửa nội dòng và dạng Unicode. Khi lưu, cấu hình mới được kiểm tra; các dòng và ghi chú khác được giữ nguyên. Đây không phải trình cài đặt bộ gõ cho hệ điều hành.
+Ứng dụng chỉnh phương thức, vị trí dấu thanh, chính sách sửa nội dòng và dạng Unicode. Khi lưu, cấu hình mới được kiểm tra; các dòng và ghi chú khác được giữ nguyên. Bản xem trước tạm dừng khi dữ liệu vượt 64 KiB để giới hạn công việc mỗi khung hình, nhưng vẫn giữ nguyên văn bản đã dán. Đây không phải trình cài đặt bộ gõ cho hệ điều hành.
 
-Để tạo báo cáo không chứa văn bản đã gõ về một cấu hình:
+Để tạo báo cáo không chứa văn bản đã gõ về một cấu hình, dùng dạng văn bản hoặc JSON máy đọc được:
 
 ```sh
 cargo run -p drakey-cli -- diagnose --config PATH
+cargo run -p drakey-cli -- diagnose --json --config PATH
 ```
+
+Cả hai dạng đều không đưa văn bản đã gõ hay đường dẫn đầy đủ vào báo cáo; JSON chỉ ghi tên tệp cấu hình, trạng thái, số cảnh báo và kết quả kiểm tra nguồn phương thức. Có thể ghi transcript kiểm thử thao tác Backspace/Escape bằng `drakey replay`; việc này kiểm tra chính sách của engine, không thay thế kiểm thử trong ứng dụng thật.
 
 Báo cáo chẩn đoán không hiển thị đầy đủ đường dẫn cấu hình và không chứa văn bản đã gõ. Hãy xem lại báo cáo trước khi chia sẻ; thông báo lỗi từ lệnh CLI khác có thể bao gồm đường dẫn bạn nhập.
 

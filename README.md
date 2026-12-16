@@ -12,7 +12,7 @@ nothing to install. What exists today is the portable engine plus its test and C
 | `crates/drakey-methods` | Reads a method from a TOML file: the four built-in methods ship as data in `data/methods/` |
 | `crates/drakey-session` | What an adapter drives: host capabilities, secure fields, inline or preedit, and a guard against deleting text the host rewrote |
 | `crates/drakey-config` | The configuration file (schema 1): the method, the tone style, the inline policy, the Unicode form, the per-application rules and the named profiles |
-| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / method check [--strict] / config check|show / apps / methods [--config]` |
+| `crates/drakey-cli` | `drakey type / check / replay` (characters, Backspace, Escape) `/ bench / validate / method check [--strict] / config check|show / apps / methods [--config] / diagnose [--json]` |
 | `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) with the engine and the session, for the future OS adapters |
 
 The portable root workspace has no external crates, and the core is `unsafe`-free; the separate settings app uses `eframe` and its dependency audit is configured in CI. Start with the [user guide in English and Vietnamese](docs/user-guide.md). Details and honest gaps:
@@ -38,7 +38,7 @@ To edit the settings in a window, run the settings application from its own dire
 cd apps/settings && cargo run --release   # reads drakey.toml here; Save creates it
 ```
 
-The window owns four settings (method, tone placement, inline editing, output form). Every other line of the file is kept as it was, and a save is refused if the result would not load.
+The window owns four settings (method, tone placement, inline editing, output form). Every other line of the file is kept as it was, and a save is refused if the result would not load. The live preview pauses above 64 KiB of pasted input to bound per-frame work without discarding that input.
 
 ```bash
 cargo test --workspace
@@ -46,6 +46,8 @@ cargo run -p drakey-cli -- type --method telex vieejt        # việt
 cargo run -p drakey-cli -- type --method vni d9u7o7ng2       # đường
 cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
 cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+cargo run -p drakey-cli -- replay crates/drakey-cli/tests/editing-keys.jsonl  # includes Backspace/Escape
+cargo run -p drakey-cli -- diagnose --json --config data/config/drakey.toml # redacted machine-readable report
 cargo run -p drakey-cli -- bench --iters 20000
 cargo run -p drakey-cli -- validate nghiêng                 # valid
 printf 'việt\nnam\n' | cargo run -p drakey-cli -- validate --stdin  # batch syllable validation

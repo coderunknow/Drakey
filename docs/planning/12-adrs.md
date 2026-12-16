@@ -249,3 +249,27 @@ compatible reader (unknown keys ignored), newer-schema files read as defaults + 
 - − Config is plain text (fine: no secrets).
 
 **Revisit:** never; this is a one-way door we want.
+
+## ADR-0013 — Narrow BSL-1.0 exception for settings clipboard support
+
+**Status:** Proposed — maintainer review required before distributing the settings application
+
+**Context.** The separate `drakey-settings` workspace enables eframe's clipboard feature so users can
+paste paths and test text. Its resolved Windows dependency graph includes `clipboard-win` 5.5.0,
+reported by `cargo-deny` as BSL-1.0. The license is not in the global allowlist, so the settings supply-chain
+job correctly failed instead of silently accepting it.
+
+**Decision.** Keep the clipboard feature for usability and permit BSL-1.0 only for `clipboard-win` 5.5.0
+through a version-constrained `deny.toml` exception. Do not add BSL-1.0 to the global allowlist. A version,
+license-expression, or dependency-graph change must fail the audit until reviewed again. Before distributing
+a settings binary, a maintainer must approve or reject this exception and ensure the exact third-party license
+notice is included in the generated notices.
+
+**Consequences.**
+- + Users retain normal clipboard paste in the settings and preview fields; no license is accepted globally.
+- + CI makes dependency upgrades visible by restricting the exception to one crate version.
+- − The current pre-alpha CI policy includes a proposed, not owner-approved, exception; this remains a release
+  blocker until a maintainer reviews it.
+
+**Revisit if:** `clipboard-win` changes version or license, eframe changes clipboard implementation, or the
+settings app is prepared for distribution.

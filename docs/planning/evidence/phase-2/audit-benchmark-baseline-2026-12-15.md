@@ -37,4 +37,27 @@ The p99 and total values show higher run-to-run spread than p50. The minimums ar
 
 ## Audit-round comparison protocol
 
+## Baseline-job calibration
+
+The new dedicated audit-baseline job was validated on commit `951175a38582db2410c21dd15ed25f99c08c2831`, which changes benchmark evidence/workflow only:
+
+- **Run:** [49731915601](https://github.com/coderunknow/Drakey/actions/runs/49731915601), job `paired A/B vs audit baseline (ubuntu, release)`, check run `153199780447`.
+- **Compared:** frozen `82e619189ab5f31da16119c62a2a5a5c256da3eb` versus candidate `951175a38582db2410c21dd15ed25f99c08c2831`; same five-pair configuration above; checksums all `1,560,000`.
+
+| Rep | Baseline p50 | Candidate p50 | Baseline p99 | Candidate p99 | Baseline total | Candidate total |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 0.092 | 0.093 | 0.157 | 0.156 | 142.516 | 143.245 |
+| 2 | 0.093 | 0.092 | 0.155 | 0.155 | 142.878 | 142.571 |
+| 3 | 0.094 | 0.092 | 0.184 | 0.155 | 146.903 | 142.397 |
+| 4 | 0.093 | 0.093 | 0.170 | 0.157 | 144.986 | 144.093 |
+| 5 | 0.092 | 0.095 | 0.156 | 0.179 | 142.625 | 146.819 |
+
+| Metric | Baseline median | Candidate median | Baseline best/min | Candidate best/min | Baseline stdev | Candidate stdev |
+|---|---:|---:|---:|---:|---:|---:|
+| p50 (µs) | 0.093 | 0.093 | 0.092 | 0.092 | 0.001 | 0.001 |
+| p99 (µs) | 0.157 | 0.156 | 0.155 | 0.155 | 0.013 | 0.010 |
+| total (ms) | 142.878 | 143.245 | 142.516 | 142.397 | 1.920 | 1.802 |
+
+The medians agree with the expected no-product-change calibration within run-to-run spread; this is not a product performance result. It confirms the frozen SHA is loadable and the dedicated job reports both medians and minimums. Future audit changes use this same frozen SHA, without pooling against other baselines.
+
 Subsequent audit-round code changes use `bench/audit-baseline.sha`, the same runner class, build mode, flags, CLI workload, 20,000 iterations and five interleaved pairs. Report every repetition, median, sample standard deviation, minimum and checksum. Keep comparisons against the project baseline, the branch's original parent, and the fresh frozen baseline separate. Do not attribute a speedup to changes that the benchmark does not exercise.

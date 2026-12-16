@@ -87,10 +87,12 @@ jobs:
           run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
           run_check cli-check-viqr cargo run --quiet -p drakey-cli -- check --method viqr crates/drakey-core/tests/data/viqr.tsv
           run_check cli-replay cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+          run_check cli-replay-editing-keys cargo run --quiet -p drakey-cli -- replay crates/drakey-cli/tests/editing-keys.jsonl
           run_check cli-method-check cargo run --quiet -p drakey-cli -- method check data/methods/telex.toml data/methods/simple-telex.toml data/methods/vni.toml data/methods/viqr.toml
           run_check cli-method-strict cargo run --quiet -p drakey-cli -- method check --strict data/methods/telex.toml data/methods/simple-telex.toml data/methods/vni.toml data/methods/viqr.toml
           run_check cli-methods-dir bash -c 'cargo run --quiet -p drakey-cli -- methods --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml | grep -q "demo.toml: ok: demo"'
           run_check cli-diagnose bash -c 'out=$(cargo run --quiet -p drakey-cli -- diagnose --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml) && printf "%s\n" "$out" | grep -q "method files: 1 checked, 0 failing" && ! printf "%s\n" "$out" | grep -F "$PWD"'
+          run_check cli-diagnose-json bash .github/scripts/check-diagnose-json.sh
           run_check cli-method-type cargo run --quiet -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
           run_check cli-app-policy cargo run --quiet -p drakey-cli -- apps data/apps/preedit.toml
           run_check cli-config-check cargo run --quiet -p drakey-cli -- config check data/config/drakey.toml
