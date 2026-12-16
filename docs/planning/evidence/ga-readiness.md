@@ -1,11 +1,12 @@
-# GA readiness (production-ready 1.0), assessed at head `229464d`
+# GA readiness (production-ready 1.0), assessed at head `cf463d2` (2026-12-16 UTC)
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
 platform coverage of §2.1, and the phase gates of §4. Most of them need things that this repository does not
 contain and that cannot be produced in a CI sandbox: the native platform adapters (TSF, IMK, IBus, Fcitx 5),
-signed installers, a 25-application matrix on each platform, and 24-hour soaks. The separate settings
-application exists, but its keyboard and screen-reader usability and candidate UI are not yet evidenced.
+signed installers, a 25-application matrix on each platform, and 24-hour soaks. The settings frontend is now a
+dependency-free CLI; the graphical settings shell, screen-reader/accessibility evidence, and candidate UI remain
+unavailable.
 
 This file records, for each criterion, what is met, what is only partly met, and what blocks the rest. A
 criterion is marked **met** only with a test or a file in this repository that shows it. Nothing here is a
@@ -16,7 +17,7 @@ claim about a platform that has no adapter yet.
 | P1 | Word-level correctness, 500-word corpus, ≥ 99.7 % | **Not met** | The method corpora exist (1,685 non-comment transcript rows across four methods, `crates/drakey-core/tests/data/`). The 500-word corpus does not exist in the repository, so the run cannot be made. |
 | P2 | English false positives ≤ 0.1 % | **Not met** | Not measured. Telex and Simple Telex fail the English passthrough target M4 (documented non-goal, `22-implementation-status.md` §5). |
 | P3 | App matrix, ≥ 25 apps per platform, 0 lost or duplicated keys | **Blocked** | Needs platform adapters and the applications on each OS. None exists yet. |
-| P4 | Added latency p99 ≤ 4 ms | **Partly** | The core is measured: `drakey bench` p99 ≈ 0.12–0.2 µs per key on CI (see `evidence/phase-2/bench-baseline.md`). Latency added inside a host application is not measured: no adapter. |
+| P4 | Added latency p99 ≤ 4 ms | **Partly** | No TSF/host latency measurement exists. A portable-core calibration against exact start SHA `509a23d` (run `49754398622`) matched 1.1M keys/checksum but used legacy-argument fallback; the refreshed common-command run is pending. See `evidence/phase-2/windows-tsf-round-baseline-2026-12-16.md`. |
 | P5 | RAM ≤ 25 MB for 10 host processes (Windows) | **Blocked** | No host process exists to measure. |
 | P6 | Idle CPU 0 %, 0 timers | **Partly** | The engine and session have no clock, timer or I/O (`no_text_in_logs.rs` checks the library crates for network and I/O). Idle behaviour of an adapter is not measured. |
 | P7 | 24 h soak per platform | **Blocked** | No adapter to soak. T-115's 10-minute soak is above its budget (`22-implementation-status.md` §5). |
@@ -27,7 +28,7 @@ claim about a platform that has no adapter yet.
 | P12 | Logs text-free, verified by scan | **Partly** | A textual scan (`no_text_in_logs.rs`) runs in CI for the library crates. The CLI is excluded by design: it prints the typed text as its output. The scan is textual, not semantic. |
 | P13 | No network calls except an explicit update check | **Met for the library, not for shipped binaries** | The library crates have no network or process code and no external dependencies (a CI test checks both). No update check exists, so none is made. |
 | P14 | Security review of the FFI and the update path, issues closed | **Not met** | No independent review has been done. `SECURITY.md` describes the process. There is no update path. |
-| P15 | Settings and candidates usable by keyboard and screen reader | **Partly** | A separate settings app exists in `apps/settings`; keyboard and screen-reader usability are not evidenced, and the candidate UI (T-208) is not built. |
+| P15 | Settings and candidates usable by keyboard and screen reader | **Partly** | `apps/settings` is a dependency-free text CLI; the graphical/native settings shell, screen-reader audit, and candidate UI are not built/evidenced. |
 | P16 | SBOM and notices shipped with every artefact | **Partly** | `THIRD-PARTY-NOTICES.md` exists and states that nothing is bundled. No artefact exists, so no SBOM is generated. |
 | P17 | Reproducible build verified for unsigned artefacts | **Blocked** | No artefacts. |
 | P18 | Documentation complete, Vietnamese and English | **Partly** | [`docs/user-guide.md`](../../user-guide.md) now has English and Vietnamese guidance for the current CLI/settings preview. It is explicitly a pre-alpha guide; there are no native input-method installation, platform troubleshooting, or complete 1.0 user docs yet. |
@@ -52,22 +53,23 @@ claim about a platform that has no adapter yet.
 
 ## Human and owner items
 
-- M26 and the human merge of this pull request are human acts.
-- D1–D7 remain open owner decisions (`21-open-decisions.md`). No unresolved PR review thread remained at assessed head `229464d`; CodeRabbit's automated check was skipped under the repository's manual-trigger policy.
+- M26 and the human merge of this pull request are human acts. No merge is authorized before the user's goal time.
+- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub currently reports zero unresolved review threads; the fresh CodeRabbit check for the current head is still pending and must be reviewed before merge.
 - Branch protection on `main` cannot be read with the available token (HTTP 403), so it is not verified.
 
 ## Review findings
 
-All PR review threads were resolved at assessed head `229464d`. Recently verified fixes include linear duplicate-key detection in JSON replay, bounded method-ID reads, atomic settings temp-name collision avoidance, strict playground Host/header parsing, and bounded CI diagnostics for test and cross-target failures. These review resolutions are not GA evidence; the current CodeRabbit check is skipped because a maintainer must manually trigger it.
+Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. A fresh CodeRabbit review was explicitly requested after the C ABI/benchmark changes, but the latest current-head check has not completed as of this assessment. This is not GA evidence. The fresh code review and maintainer sign-off remain pending.
 
 ## Work recorded in this assessment
 
+- Windows TSF priority: the A/B source SHA is frozen at the exact fresh-run start commit `509a23d`; portable-engine benchmark evidence is recorded, but no TSF code, registration, or app test exists yet.
+- C ABI: the declaration-only header covers all 37 exported functions; compile-only C header and linked C host runtime smoke checks passed in Ubuntu CI run `49754398632`.
 - Engine: the macro lookup costs nothing when no table is loaded (`expansion()` returns before copying keys).
 - Files: the configuration, method and text-expansion files are read with a 1 MiB bound, checked before parsing.
 - Parser: a deterministic corpus of hostile and generated inputs, including 4,096 levels of nesting, is refused
   without a panic or an overflow.
-- Settings: the atomic-save allocator avoids exact and ASCII-case-equivalent destination names; regression
-  coverage checks the destination remains absent until the complete temporary is ready. CI validation is pending.
+- Settings: eframe, clipboard, and bundled-font dependencies were removed; the CLI uses local crates and CI smoke-tests show/set/check/preview across Ubuntu, Windows, and macOS (run `49754039166` passed on the same settings source). License exceptions were withdrawn; `deny.toml` has none for those packages.
 - Playground: duplicate Origin headers, invalid header-name characters and non-decimal Content-Length values
   are rejected, in addition to strict Host-authority checks.
 - CI: same-repository PR summaries can carry bounded cross-target compiler details; fork builds retain downloadable

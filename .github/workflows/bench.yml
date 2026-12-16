@@ -4,10 +4,11 @@ name: bench
 # (bench/baseline.sha) and the candidate commit, interleaved, so drift in the
 # shared runner cannot masquerade as an improvement.
 #
-# The harness (`drakey bench --iters N --json`) must stay byte-compatible
-# between the two trees; `crates/drakey-cli/src/main.rs::cmd_bench` is frozen
-# for that reason. The `checksum` field in the output is a behaviour canary:
-# it must not change unless the engine's rendered text changes on purpose.
+# Paired jobs use a fixed Telex corpus and a shared iteration count. The exact-
+# start-SHA job also asserts method, measured key count, and behavior checksum
+# on every sample, so CLI argument-parser drift cannot silently alter the load.
+# The checksum is a behavior canary and must not change unless rendered text
+# changes intentionally.
 #
 # Results are published as check annotations and as a sticky PR comment,
 # because runner logs and artifacts are not reachable from every environment.
@@ -466,8 +467,10 @@ jobs:
           set -euo pipefail
           : > paired-windows-tsf.jsonl
           for i in $(seq 1 "$REPS"); do
-            b="$(baseline/target/release/drakey bench --iters "$ITERS" --json)"
-            c="$(candidate/target/release/drakey bench --iters "$ITERS" --json)"
+            # Positional iterations are supported by both the frozen 1.75-MSRV
+            # baseline CLI and the current flag-based CLI.
+            b="$(baseline/target/release/drakey bench "$ITERS" --json)"
+            c="$(candidate/target/release/drakey bench "$ITERS" --json)"
             echo "{\"side\":\"baseline\",\"rep\":$i,\"raw\":$b}" >> paired-windows-tsf.jsonl
             echo "{\"side\":\"candidate\",\"rep\":$i,\"raw\":$c}" >> paired-windows-tsf.jsonl
           done
@@ -485,9 +488,22 @@ jobs:
                   row = json.loads(line)
                   sides[row["side"]].append(row["raw"])
           checksums = sorted({raw["checksum"] for side in sides.values() for raw in side})
+          expected_reps = int(os.environ["REPS"])
+          expected_keys = 1_100_000  # 20,000 iterations × 55 corpus characters
+          for side, samples in sides.items():
+              if len(samples) != expected_reps:
+                  raise SystemExit(f"{side}: expected {expected_reps} reps, got {len(samples)}")
+              for index, raw in enumerate(samples, 1):
+                  if raw.get("method") != "telex" or raw.get("keys") != expected_keys:
+                      raise SystemExit(
+                          f"{side} rep {index}: unexpected workload method={raw.get('method')!r} "
+                          f"keys={raw.get('keys')!r} (expected telex/{expected_keys})"
+                      )
+          if len(checksums) != 1:
+              raise SystemExit(f"behavior checksum changed between samples: {checksums}")
           lines = [
               f"baseline {os.environ['BASELINE_REF']} vs candidate {os.environ['GITHUB_SHA']}, "
-              f"{len(sides['baseline'])} interleaved reps; checksum(s) {checksums}"
+              f"{len(sides['baseline'])} interleaved reps; method=telex, keys={expected_keys}, checksum(s) {checksums}"
           ]
           for field in ("p50_us", "p99_us", "total_ms"):
               baseline = [raw[field] for raw in sides["baseline"]]
