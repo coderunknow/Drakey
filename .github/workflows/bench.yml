@@ -431,3 +431,83 @@ jobs:
         with:
           name: paired-bench-fresh-${{ github.run_id }}
           path: paired-fresh.jsonl
+
+  # Frozen at the start of the Windows TSF implementation round. Never move
+  # this reference; this job is deliberately independent of other baselines.
+  paired-windows-tsf-baseline:
+    name: paired A/B vs Windows TSF round baseline (ubuntu, release)
+    runs-on: ubuntu-latest
+    env:
+      ITERS: "20000"
+      REPS: "5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          fetch-depth: 0
+
+      - name: read frozen round baseline
+        run: echo "BASELINE_REF=$(tr -d '[:space:]' < candidate/bench/windows-tsf-round-baseline.sha)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.BASELINE_REF }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: build both trees
+        run: |
+          cargo build --release --manifest-path baseline/Cargo.toml --bin drakey
+          cargo build --release --manifest-path candidate/Cargo.toml --bin drakey
+
+      - name: run paired benchmark
+        run: |
+          set -euo pipefail
+          : > paired-windows-tsf.jsonl
+          for i in $(seq 1 "$REPS"); do
+            b="$(baseline/target/release/drakey bench --iters "$ITERS" --json)"
+            c="$(candidate/target/release/drakey bench --iters "$ITERS" --json)"
+            echo "{\"side\":\"baseline\",\"rep\":$i,\"raw\":$b}" >> paired-windows-tsf.jsonl
+            echo "{\"side\":\"candidate\",\"rep\":$i,\"raw\":$c}" >> paired-windows-tsf.jsonl
+          done
+
+      - name: summarize frozen-round comparison
+        env:
+          BASELINE_REF: ${{ env.BASELINE_REF }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, statistics
+          sides = {"baseline": [], "candidate": []}
+          with open("paired-windows-tsf.jsonl", encoding="utf-8") as source:
+              for line in source:
+                  row = json.loads(line)
+                  sides[row["side"]].append(row["raw"])
+          checksums = sorted({raw["checksum"] for side in sides.values() for raw in side})
+          lines = [
+              f"baseline {os.environ['BASELINE_REF']} vs candidate {os.environ['GITHUB_SHA']}, "
+              f"{len(sides['baseline'])} interleaved reps; checksum(s) {checksums}"
+          ]
+          for field in ("p50_us", "p99_us", "total_ms"):
+              baseline = [raw[field] for raw in sides["baseline"]]
+              candidate = [raw[field] for raw in sides["candidate"]]
+              lines.append(
+                  f"{field}: median {statistics.median(baseline):.3f} -> {statistics.median(candidate):.3f}; "
+                  f"stdev {statistics.stdev(baseline):.3f} -> {statistics.stdev(candidate):.3f}; "
+                  f"best {min(baseline):.3f} -> {min(candidate):.3f}"
+              )
+          for i, (baseline, candidate) in enumerate(zip(sides["baseline"], sides["candidate"]), 1):
+              print(
+                  f"::notice title=Windows TSF baseline rep {i}::baseline={baseline} | candidate={candidate}"
+              )
+          print(f"::notice title=Windows TSF frozen-baseline summary::{' | '.join(lines)}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write("### Windows TSF round frozen-baseline A/B\n\n" + "\n".join(f"- {line}" for line in lines) + "\n")
+          PY
+
+      - name: upload raw results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paired-bench-windows-tsf-baseline-${{ github.run_id }}
+          path: paired-windows-tsf.jsonl
