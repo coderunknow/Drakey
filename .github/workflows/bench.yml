@@ -499,8 +499,11 @@ jobs:
                           f"{side} rep {index}: unexpected workload method={raw.get('method')!r} "
                           f"keys={raw.get('keys')!r} (expected telex/{expected_keys})"
                       )
-          if len(checksums) != 1:
-              raise SystemExit(f"behavior checksum changed between samples: {checksums}")
+          expected_checksum = 1_560_000
+          if checksums != [expected_checksum]:
+              raise SystemExit(
+                  f"behavior checksum changed: expected [{expected_checksum}], got {checksums}"
+              )
           lines = [
               f"baseline {os.environ['BASELINE_REF']} vs candidate {os.environ['GITHUB_SHA']}, "
               f"{len(sides['baseline'])} interleaved reps; method=telex, keys={expected_keys}, checksum(s) {checksums}"
