@@ -25,7 +25,7 @@ allow = [
 # Narrow review exception: eframe's optional clipboard support uses this exact
 # dependency/version. A version or license change must trigger a fresh review.
 exceptions = [
-  { crate = "clipboard-win", version = "=5.5.0", allow = ["BSL-1.0"] },
+  { crate = "clipboard-win@=5.5.0", allow = ["BSL-1.0"] },
 ]
 confidence-threshold = 0.8
 
