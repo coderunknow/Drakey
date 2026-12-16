@@ -208,7 +208,8 @@ jobs:
       - name: smoke test and stage binaries
         shell: bash
         run: |
-          set -euo pipefail
+          set -eEuo pipefail
+          trap 'rc=$?; echo "::error title=artifact staging failed::line ${LINENO}: ${BASH_COMMAND} (exit ${rc})"; exit "$rc"' ERR
           if [ "$RUNNER_OS" = Windows_NT ]; then
             cli_binary="target/release/drakey.exe"
             settings_binary="apps/settings/target/release/drakey-settings.exe"
@@ -235,6 +236,7 @@ jobs:
           cp "$cli_binary" "$stage/$cli_artifact"
           cp "$settings_binary" "$stage/$settings_artifact"
           if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
+          echo "checksum interpreter: $py ($($py --version))"
           "$py" tools/artifact_checksums.py write "$stage" "$cli_artifact" "$settings_artifact"
           {
             printf 'commit=%s\n' "$GITHUB_SHA"
