@@ -1,4 +1,4 @@
-# GA readiness (production-ready 1.0), assessed at head `cf463d2` (2026-12-16 UTC)
+# GA readiness (production-ready 1.0), assessed at head `a614696` (2026-12-16 UTC)
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
@@ -17,7 +17,7 @@ claim about a platform that has no adapter yet.
 | P1 | Word-level correctness, 500-word corpus, ≥ 99.7 % | **Not met** | The method corpora exist (1,685 non-comment transcript rows across four methods, `crates/drakey-core/tests/data/`). The 500-word corpus does not exist in the repository, so the run cannot be made. |
 | P2 | English false positives ≤ 0.1 % | **Not met** | Not measured. Telex and Simple Telex fail the English passthrough target M4 (documented non-goal, `22-implementation-status.md` §5). |
 | P3 | App matrix, ≥ 25 apps per platform, 0 lost or duplicated keys | **Blocked** | Needs platform adapters and the applications on each OS. None exists yet. |
-| P4 | Added latency p99 ≤ 4 ms | **Partly** | No TSF/host latency measurement exists. A portable-core calibration against exact start SHA `509a23d` (run `49754398622`) matched 1.1M keys/checksum but used legacy-argument fallback; the refreshed common-command run is pending. See `evidence/phase-2/windows-tsf-round-baseline-2026-12-16.md`. |
+| P4 | Added latency p99 ≤ 4 ms | **Partly** | No TSF/host latency measurement exists. The accepted portable-core paired comparison against exact start SHA `509a23d` (run `49754982746`) had matching Telex/1.1M-key/checksum assertions and unchanged p99 median (0.160 µs each). This does not measure TSF delivery or host-app latency: no adapter. See `evidence/phase-2/windows-tsf-round-baseline-2026-12-16.md`. |
 | P5 | RAM ≤ 25 MB for 10 host processes (Windows) | **Blocked** | No host process exists to measure. |
 | P6 | Idle CPU 0 %, 0 timers | **Partly** | The engine and session have no clock, timer or I/O (`no_text_in_logs.rs` checks the library crates for network and I/O). Idle behaviour of an adapter is not measured. |
 | P7 | 24 h soak per platform | **Blocked** | No adapter to soak. T-115's 10-minute soak is above its budget (`22-implementation-status.md` §5). |

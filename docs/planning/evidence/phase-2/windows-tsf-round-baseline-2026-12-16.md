@@ -18,11 +18,19 @@
 
 ## Exact-SHA baseline run
 
-The first `509a23d` comparison completed, but used `--iters` syntax against a baseline CLI predating that flag. Its JSON showed 1,100,000 keys and the expected checksum, so the measured workload appears equivalent; however, to avoid relying on the old parser's fallback-to-default behavior, this run is retained as calibration only. The benchmark workflow now passes the shared positional iteration argument supported by both exact source trees and rejects any method/key-count/checksum mismatch.
+The initial `509a23d` comparison used `--iters` syntax against a baseline CLI predating that flag. Although that run happened to report 1,100,000 keys and the expected checksum, it is retained as calibration only because the baseline parser silently falls back to its default. The benchmark workflow was hardened to pass the common positional iteration argument supported by both source trees and reject sample-count, method, key-count, and checksum mismatches.
 
-- **Calibration candidate:** `cf463d210ee21208af607e7716735eb8130c7cd6`.
-- **Calibration run:** [49754398622](https://github.com/coderunknow/Drakey/actions/runs/49754398622), check `153273474319`, PASS, with 5 samples of 1.1 million Telex keys and matching checksum `1,560,000`.
-- **Accepted result:** pending rerun with the explicit common positional command and hard workload assertions added in the latest benchmark workflow update.
+- **Accepted candidate:** `a61469688016e4800ad430cee4aac97387da8c49`.
+- **GitHub Actions run:** [49754982746](https://github.com/coderunknow/Drakey/actions/runs/49754982746), job `paired A/B vs Windows TSF round baseline (ubuntu, release)`, check `153275447832`, PASS.
+- Five interleaved pairs; all samples explicitly asserted Telex, 1,100,000 keys, and matching behavior checksum `1,560,000`.
+
+| Metric | Baseline median | Candidate median | Baseline sample stdev | Candidate sample stdev | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|---:|---:|
+| p50 (µs) | 0.090 | 0.091 | 0.000 | 0.005 | 0.090 | 0.090 |
+| p99 (µs) | 0.160 | 0.160 | 0.025 | 0.023 | 0.150 | 0.160 |
+| total (ms) | 152.291 | 152.936 | 2.541 | 7.648 | 151.048 | 152.149 |
+
+Interpretation: p99 median is unchanged; p50 shifts by +0.001 µs and total median by +0.645 ms (+0.42%). Candidate total variation is higher. This is not a demonstrated optimization or regression and does not measure Windows TSF delivery or host-app latency. Per-repetition p90/max values are in the check annotations for run 49754982746, check `153275447832`.
 
 ## Superseded calibration against remote PR head
 
