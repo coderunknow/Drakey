@@ -5,6 +5,7 @@
   var text = document.getElementById("text");
   var message = document.getElementById("message");
   var copy = document.getElementById("copy");
+  var reset = document.getElementById("reset");
   var controls = ["method", "tone", "form"].map(function (id) {
     return document.getElementById(id);
   });
@@ -63,6 +64,15 @@
   keys.addEventListener("input", type);
   controls.forEach(function (control) {
     control.addEventListener("change", type);
+  });
+  // Reset clears the input and the rendered text instantly: the engine is
+  // stateless per request, so there is nothing to reset on the server.
+  reset.addEventListener("click", function () {
+    latest += 1; // drop any in-flight answer
+    keys.value = "";
+    text.textContent = "";
+    message.textContent = "";
+    type();
   });
   type();
 })();
