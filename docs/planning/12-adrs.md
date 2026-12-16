@@ -250,29 +250,29 @@ compatible reader (unknown keys ignored), newer-schema files read as defaults + 
 
 **Revisit:** never; this is a one-way door we want.
 
-## ADR-0013 — Narrow BSL-1.0 exception for settings clipboard support
+## ADR-0013 — Narrow BSL-1.0 exceptions for settings dependencies
 
 **Status:** Proposed — maintainer review required before distributing the settings application
 
 **Context.** The separate `drakey-settings` workspace enables eframe's clipboard feature so users can
-paste paths and test text. Its resolved Windows dependency graph includes `clipboard-win` 5.5.0,
-reported by `cargo-deny` as BSL-1.0. The license is not in the global allowlist, so the settings supply-chain
-job correctly failed instead of silently accepting it.
+paste paths and test text. Its resolved graph includes `clipboard-win` 5.5.0 and `error-code` 3.4.0,
+both reported by `cargo-deny` as BSL-1.0. The license is not in the global allowlist, so the settings
+supply-chain job correctly failed instead of silently accepting either dependency.
 
-**Decision.** Keep the clipboard feature for usability and permit BSL-1.0 only for `clipboard-win` 5.5.0
-through a version-constrained `deny.toml` exception. Do not add BSL-1.0 to the global allowlist. A version,
-license-expression, or dependency-graph change must fail the audit until reviewed again. Before distributing
-a settings binary, a maintainer must approve or reject this exception and ensure the exact third-party license
-notice is included in the generated notices.
+**Decision.** Keep the clipboard feature for usability and propose BSL-1.0 only for `clipboard-win` 5.5.0
+and `error-code` 3.4.0 through separate version-constrained `deny.toml` exceptions. Do not add BSL-1.0 to
+the global allowlist. A version, license-expression, or dependency-graph change must fail the audit until
+reviewed again. Before distributing a settings binary, a maintainer must approve or reject these exceptions
+and ensure exact third-party license notices are included in the generated notices.
 
 **Consequences.**
 - + Users retain normal clipboard paste in the settings and preview fields; no license is accepted globally.
-- + CI makes dependency upgrades visible by restricting the exception to one crate version.
-- − The current pre-alpha CI policy includes a proposed, not owner-approved, exception; this remains a release
-  blocker until a maintainer reviews it.
+- + CI makes dependency upgrades visible by restricting the exceptions to exact crate versions.
+- − The current pre-alpha CI policy includes proposed, not owner-approved, exceptions; this remains a release
+  blocker until a maintainer reviews them.
 
-**Revisit if:** `clipboard-win` changes version or license, eframe changes clipboard implementation, or the
-settings app is prepared for distribution.
+**Revisit if:** either crate changes version or license, eframe changes clipboard implementation, the
+`error-code` dependency path changes, or the settings app is prepared for distribution.
 
 ## ADR-0014 — Scoped font-license exception for settings preview
 

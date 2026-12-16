@@ -95,8 +95,8 @@ CC0-1.0 (data), Unlicense.
 
 **Allowed with review:** MPL-2.0 (file-level copyleft; must keep those files MPL), LGPL-2.1/3.0 **only
 for dynamically linked system frameworks** (fcitx5, IBus headers) and never statically linked into our
-binaries, Apache-2.0 with LLVM exception, and BSL-1.0 only for the exact `clipboard-win` 5.5.0
-transitive dependency used by the settings app's clipboard feature. `OFL-1.1` and `Ubuntu-font-1.0` are
+binaries, Apache-2.0 with LLVM exception, and BSL-1.0 only for exact `clipboard-win` 5.5.0 and
+`error-code` 3.4.0 settings dependencies. `OFL-1.1` and `Ubuntu-font-1.0` are
 proposed only for the exact `epaint_default_fonts` 0.38.1 settings dependency. Both are crate-and-version
 exceptions in `deny.toml`, not global allows; they remain subject to maintainer/license review and required
 third-party notice verification before distribution. Any dependency version or license change must be reviewed.
