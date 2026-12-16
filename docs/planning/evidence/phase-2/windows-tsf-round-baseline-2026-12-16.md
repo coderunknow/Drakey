@@ -17,7 +17,17 @@
 
 ## Exact-SHA baseline run
 
-Pending after the updated frozen reference is pushed. Until the resulting CI run completes and its evidence is copied here, no fresh A/B comparison claim is made for this round.
+- **Candidate:** `ee9cf1406d487a599e13236307d00cd378c5e682`.
+- **GitHub Actions run:** [49754026232](https://github.com/coderunknow/Drakey/actions/runs/49754026232), job `paired A/B vs Windows TSF round baseline (ubuntu, release)`, check run `153272209373`, PASS.
+- Five interleaved pairs; all samples used 1.1 million keys; behavior checksum `1,560,000` on all samples.
+
+| Metric | Baseline median | Candidate median | Baseline sample stdev | Candidate sample stdev | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|---:|---:|
+| p50 (µs) | 0.080 | 0.080 | 0.000 | 0.004 | 0.080 | 0.080 |
+| p99 (µs) | 0.130 | 0.130 | 0.004 | 0.005 | 0.121 | 0.121 |
+| total (ms) | 124.698 | 124.472 | 1.108 | 3.505 | 123.559 | 123.616 |
+
+Interpretation: p50 and p99 medians are unchanged. Candidate total median is -0.226 ms (-0.18%), but candidate variation is substantially larger and includes a high maximum outlier; this is not a demonstrated optimization. The checksum matches. This does not measure Windows TSF delivery or host-app latency. Per-repetition p90 and max values are in the check annotations for run 49754026232, check `153272209373`.
 
 ## Superseded calibration against remote PR head
 
