@@ -1,4 +1,4 @@
-# GA readiness (production-ready 1.0), assessed at head `a614696` (2026-12-16 UTC)
+# GA readiness (production-ready 1.0), assessed at head `ecd27da` (2026-12-16 UTC)
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
@@ -54,12 +54,12 @@ claim about a platform that has no adapter yet.
 ## Human and owner items
 
 - M26 and the human merge of this pull request are human acts. No merge is authorized before the user's goal time.
-- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub currently reports zero unresolved review threads; the fresh CodeRabbit check for the current head is still pending and must be reviewed before merge.
+- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check run `153278665408` for implementation head `ecd27da` is queued for review due to capacity; its result must be reviewed before merge.
 - Branch protection on `main` cannot be read with the available token (HTTP 403), so it is not verified.
 
 ## Review findings
 
-Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. A fresh CodeRabbit review was explicitly requested after the C ABI/benchmark changes, but the latest current-head check has not completed as of this assessment. This is not GA evidence. The fresh code review and maintainer sign-off remain pending.
+Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. The fresh CodeRabbit review check for the current head is queued due to capacity and has not completed as of this assessment. This is not GA evidence. The fresh code review and maintainer sign-off remain pending.
 
 ## Work recorded in this assessment
 
