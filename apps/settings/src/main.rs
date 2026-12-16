@@ -32,7 +32,10 @@ fn run(args: Vec<String>) -> Result<(), String> {
         }
         _ => (PathBuf::from(DEFAULT_FILE), 0),
     };
-    let command = args.get(command_index).map(String::as_str).unwrap_or("help");
+    let command = args
+        .get(command_index)
+        .map(String::as_str)
+        .unwrap_or("help");
     let operands = args.get(command_index + 1..).unwrap_or_default();
 
     match command {
@@ -44,7 +47,9 @@ fn run(args: Vec<String>) -> Result<(), String> {
         "check" => check(&path),
         "preview" => preview(&path, operands),
         "set" => set(&path, operands),
-        other => Err(format!("unknown command '{other}'. Run drakey-settings help.")),
+        other => Err(format!(
+            "unknown command '{other}'. Run drakey-settings help."
+        )),
     }
 }
 
@@ -85,7 +90,10 @@ fn check(path: &Path) -> Result<(), String> {
 
 fn preview(path: &Path, operands: &[String]) -> Result<(), String> {
     if operands.is_empty() {
-        return Err("preview requires text to type; quote spaces, for example: preview 'vieejt nam'".to_string());
+        return Err(
+            "preview requires text to type; quote spaces, for example: preview 'vieejt nam'"
+                .to_string(),
+        );
     }
     let text = read_existing(path)?;
     let settings = load_settings(&text)?;
@@ -121,7 +129,11 @@ fn set(path: &Path, operands: &[String]) -> Result<(), String> {
         ("tone_style", _) => return Err("tone_style must be old or new".to_string()),
         ("inline_edit", _) => return Err("inline_edit must be auto, always, or never".to_string()),
         ("unicode", _) => return Err("unicode must be nfc or nfd".to_string()),
-        _ => return Err("unknown setting; choose method, tone_style, inline_edit, or unicode".to_string()),
+        _ => {
+            return Err(
+                "unknown setting; choose method, tone_style, inline_edit, or unicode".to_string(),
+            )
+        }
     }
 
     // Refuse a lost update if another writer changed the file after we read it.
