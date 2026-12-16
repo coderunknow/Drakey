@@ -22,10 +22,11 @@ allow = [
   "Unlicense",
   "MPL-2.0",
 ]
-# Narrow review exception: eframe's optional clipboard support uses this exact
-# dependency/version. A version or license change must trigger a fresh review.
+# Narrow review exceptions for exact settings-app dependencies. Changes to a
+# crate version or its license expression must trigger a fresh review.
 exceptions = [
   { crate = "clipboard-win@5.5.0", allow = ["BSL-1.0"] },
+  { crate = "epaint_default_fonts@0.38.1", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
 ]
 confidence-threshold = 0.8
 

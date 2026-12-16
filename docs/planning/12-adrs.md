@@ -273,3 +273,28 @@ notice is included in the generated notices.
 
 **Revisit if:** `clipboard-win` changes version or license, eframe changes clipboard implementation, or the
 settings app is prepared for distribution.
+
+## ADR-0014 — Scoped font-license exception for settings preview
+
+**Status:** Proposed — maintainer/license review required before distributing the settings application
+
+**Context.** The settings workspace's Ubuntu `cargo-deny` audit rejects the `epaint_default_fonts` 0.38.1
+package's declared composite license expression because `OFL-1.1` and `Ubuntu-font-1.0` are not in the
+allowlist. This is an intentional fail-closed signal from the GUI dependency audit, not a core-engine
+license issue. The package is pulled by eframe's default-font bundle.
+
+**Decision.** Propose a package-and-version-scoped `deny.toml` exception for only
+`epaint_default_fonts@0.38.1`, allowing only the two additional identifiers in that package's declared
+expression. Do not add either license to the global allowlist. Any version or license-expression change
+must fail CI and receive a fresh review. Before distributing the settings app, a maintainer must review the
+actual bundled font/license notices, approve or reject this exception, and include required notices in the
+release inventory. This ADR records a proposal; it is not legal advice or owner approval.
+
+**Consequences.**
+- + The settings dependency audit can stay strict without broadening accepted licenses for unrelated crates.
+- + Font dependency updates remain visible and block until this exact exception is reviewed again.
+- − This proposed exception, together with ADR-0013, is a release blocker until maintainer review and notice
+  verification are complete.
+
+**Revisit if:** the epaint default-font package changes version or its license expression, fonts are replaced,
+or the settings app is prepared for distribution.

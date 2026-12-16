@@ -80,8 +80,10 @@ a manual read before use.
    (2026-12-14): `deny.toml` is committed and the `deny` workflow runs `cargo deny check` by category
   (licences, bans, sources, advisories) on every push and pull request. The portable root workspace has
   no registry crates; the separate settings workspace uses `eframe` and its transitive GUI dependencies.
-  Its audit found the `clipboard-win` 5.5.0 BSL-1.0 license and now has a crate/version-scoped exception
-  proposed in ADR-0013; the exception's fresh CI verification is pending.
+  Its audit found `clipboard-win` 5.5.0 (BSL-1.0) and `epaint_default_fonts` 0.38.1 (OFL-1.1 and
+  Ubuntu-font-1.0). Exact crate/version-scoped exceptions are proposed in ADR-0013 and ADR-0014; the new
+  font exception still needs CI verification, while maintainer/license approval and release-notice verification
+  remain pending.
 9. **Size gate:** release binary size diff reported on PRs (informational until 1.0).
 
 ---
@@ -94,8 +96,10 @@ CC0-1.0 (data), Unlicense.
 **Allowed with review:** MPL-2.0 (file-level copyleft; must keep those files MPL), LGPL-2.1/3.0 **only
 for dynamically linked system frameworks** (fcitx5, IBus headers) and never statically linked into our
 binaries, Apache-2.0 with LLVM exception, and BSL-1.0 only for the exact `clipboard-win` 5.5.0
-transitive dependency used by the settings app's clipboard feature. The latter is a crate-and-version
-exception in `deny.toml`, not a global allow; any dependency version or license change must be reviewed.
+transitive dependency used by the settings app's clipboard feature. `OFL-1.1` and `Ubuntu-font-1.0` are
+proposed only for the exact `epaint_default_fonts` 0.38.1 settings dependency. Both are crate-and-version
+exceptions in `deny.toml`, not global allows; they remain subject to maintainer/license review and required
+third-party notice verification before distribution. Any dependency version or license change must be reviewed.
 
 **Forbidden:** GPL-2.0/3.0, AGPL, SSPL, BUSL, CC-BY-NC/ND, "free for non-commercial", unknown/custom
 licences without legal review.
