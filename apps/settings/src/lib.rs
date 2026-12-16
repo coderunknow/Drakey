@@ -1,7 +1,7 @@
-//! The settings that the Drakey settings window edits, and the rules for
+//! The settings that the Drakey settings CLI edits, and the rules for
 //! saving them to the configuration file.
 //!
-//! The window owns four settings: the method, the tone placement, the inline
+//! The CLI owns four settings: the method, the tone placement, the inline
 //! policy and the Unicode form. Every other line of the file (the application
 //! rules, the profiles, the method files and the comments) is kept as it was.
 //! A file is written only when its new text still loads with the chosen
@@ -18,7 +18,7 @@ use drakey_session::InlineEdit;
 /// Largest settings document accepted by the settings application.
 pub const MAX_SETTINGS_FILE_BYTES: u64 = 1024 * 1024;
 
-/// Maximum UTF-8 input size rendered by the live settings preview each frame.
+/// Maximum UTF-8 input size rendered by a settings preview.
 pub const MAX_TRIAL_BYTES: usize = 64 * 1024;
 
 /// Read a settings file without allowing an unexpectedly large file to exhaust memory.
@@ -40,7 +40,7 @@ pub fn read_settings_file(path: &Path) -> std::io::Result<String> {
     Ok(text)
 }
 
-/// The settings the window edits.
+/// The settings the command-line editor changes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Settings {
     /// The input method.
@@ -83,7 +83,7 @@ impl Settings {
 /// # Errors
 ///
 /// Returns the reason when nothing should be written: the file names a method
-/// by id (the window would overwrite that id), the file does not load, or the
+/// by id (the editor would overwrite that id), the file does not load, or the
 /// new text does not load with the chosen settings.
 pub fn apply(original: &str, settings: &Settings) -> Result<String, String> {
     if !original.trim().is_empty() {
@@ -141,7 +141,7 @@ pub fn apply(original: &str, settings: &Settings) -> Result<String, String> {
     Ok(text)
 }
 
-/// Render the settings preview only when its UTF-8 input is within the per-frame work bound.
+/// Render the settings preview only when its UTF-8 input is within the work bound.
 #[must_use]
 pub fn preview_text(settings: &Settings, keys: &str) -> Option<String> {
     if keys.len() > MAX_TRIAL_BYTES {
@@ -279,7 +279,7 @@ fn unicode_name(form: UnicodeForm) -> &'static str {
 }
 
 /// `text`, with the comment that `old` ends with, so a replaced setting keeps
-/// its note. The values the window writes never contain `#`.
+/// its note. The values the editor writes never contain `#`.
 fn with_comment(old: &str, text: &str) -> String {
     match old.find('#') {
         Some(at) => format!("{text} {}", old.get(at..).unwrap_or_default()),

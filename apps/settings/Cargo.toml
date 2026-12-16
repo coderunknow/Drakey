@@ -2,10 +2,10 @@
 name = "drakey-settings"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.95"
+rust-version = "1.75"
 license = "MIT"
 publish = false
-description = "The Drakey settings window: method, tone placement, inline editing and output form."
+description = "Dependency-free command-line editor for Drakey settings."
 
 [lib]
 path = "src/lib.rs"
@@ -18,12 +18,8 @@ path = "src/main.rs"
 drakey-config = { path = "../../crates/drakey-config" }
 drakey-core = { path = "../../crates/drakey-core" }
 drakey-session = { path = "../../crates/drakey-session" }
-# The glow (OpenGL) backend only: the default wgpu stack is much larger.
-eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "clipboard", "x11", "wayland"] }
-
-# This is a workspace of its own. Its GUI dependencies need a newer compiler
-# than the root workspace's MSRV, so they stay out of the root lockfile and the
-# root MSRV job.
+# This stays a separate workspace, but uses only local crates. The previous
+# eframe GUI, clipboard and bundled-font dependency tree was removed.
 [workspace]
 
 [lints.rust]

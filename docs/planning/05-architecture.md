@@ -47,7 +47,7 @@ adapter contains orthography, encoding, or composition policy.
 | OS | What runs | Lifetime | Consequences |
 |---|---|---|---|
 | Windows | `drakey_tsf.dll` (x86/x64/ARM64) loaded into **every** process that uses text | until host exits | Must be tiny, panic-free, no I/O/locks on key path; shared immutable dictionary via mmap |
-| Windows (optional app) | `drakey-settings.exe`, tray | user session | Owns config editing, diagnostics, updates, journal compaction |
+| Settings CLI (interim) | `drakey-settings` | user session | Validates and edits configuration offline; no GUI or tray |
 | macOS | `Drakey.app` (IMK server), one process per user | login session | Can hold dictionary in RAM; crash affects Drakey only |
 | Linux | fcitx5 addon inside `fcitx5` process; IBus engine as its own process | session | Same as macOS; fcitx5 crash affects all input until restart |
 | All | No background service on the key path; no network | — | Privacy + latency |
@@ -78,7 +78,7 @@ drakey/
 │  ├─ drakey-linux-fcitx5/        # cdylib (Rust) + cpp/ facade + CMake
 │  └─ drakey-linux-ibus/          # binary, zbus
 ├─ platform/macos/                # Xcode/Swift package for Drakey.app
-├─ apps/drakey-settings/          # egui + tray
+├─ apps/settings/                 # dependency-free CLI config editor
 ├─ data/                          # planned: method/charset files (methods are code-shaped today)
 ├─ tests/                         # planned: shared corpora, transcripts, oracle recordings.
 │                                 # Today: crates/drakey-core/tests/{data,common,*.rs}
@@ -110,7 +110,7 @@ app shell (Swift/ObjC, IMK is Objective-C), (c) packaging scripts. No C++/Swift 
 | `drakey-session` | capability negotiation, effect planning, config snapshot, panic containment, metrics | contain orthography rules (delegate to core) |
 | `drakey-ffi` | stable C ABI, handle lifetimes, string marshalling, error codes | contain logic |
 | adapters | OS event plumbing, text insertion, candidate UI, registration | contain rules, config parsing, or encoding tables |
-| `drakey-settings` | UI, tray, diagnostics, file writes, updates | sit on the key path |
+| `drakey-settings` | CLI config edits, preview, diagnostics and bounded file writes | sit on the key path |
 
 **Enforced by CI [A]:**
 1. `cargo tree -p drakey-core` must contain only `unicode-normalization`-class dependencies (allowlist

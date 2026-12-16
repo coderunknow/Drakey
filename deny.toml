@@ -22,13 +22,8 @@ allow = [
   "Unlicense",
   "MPL-2.0",
 ]
-# Narrow review exceptions for exact settings-app dependencies. Changes to a
-# crate version or its license expression must trigger a fresh review.
-exceptions = [
-  { crate = "clipboard-win@5.5.0", allow = ["BSL-1.0"] },
-  { crate = "error-code@3.4.0", allow = ["BSL-1.0"] },
-  { crate = "epaint_default_fonts@0.38.1", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
-]
+# No package-specific exceptions: settings is a dependency-free CLI frontend.
+exceptions = []
 confidence-threshold = 0.8
 
 [bans]

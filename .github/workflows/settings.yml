@@ -1,8 +1,7 @@
 name: settings
 
-# The settings window is an independent workspace: its GUI toolkit needs a
-# newer compiler than the root's minimum. Check the app on each native runner,
-# and audit its third-party dependencies with the same policy as the core.
+# The settings CLI is a separate workspace so it can be checked on native
+# platforms without expanding the engine workspace's production dependency graph.
 
 on:
   push:
@@ -16,6 +15,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
+  RUSTFLAGS: "-D warnings"
 
 concurrency:
   group: settings-${{ github.ref }}
@@ -23,9 +23,9 @@ concurrency:
 
 jobs:
   settings:
-    name: settings window (${{ matrix.os }})
+    name: settings CLI (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -39,13 +39,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: system libraries for the windowing backend
-        if: runner.os == 'Linux'
-        run: >
-          sudo apt-get update &&
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libgl1-mesa-dev
-      # Each check writes its output to a file, so a failure is annotated with the
-      # diff or the error text (see .github/scripts/annotate-failure.sh).
       - name: format
         run: |
           cargo fmt --all -- --check > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh format out.txt; exit 1; }
@@ -58,12 +51,36 @@ jobs:
       - name: build
         run: |
           cargo build --release > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh build out.txt; exit 1; }
+      - name: enforce local-only dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          tree="$(cargo tree --edges normal --prefix none --format '{p}')"
+          printf '%s\n' "$tree"
+          if printf '%s\n' "$tree" | grep -Ev '^drakey-'; then
+            echo 'settings resolved a non-Drakey package; dependency policy requires a fresh review' >&2
+            exit 1
+          fi
+      - name: CLI integration smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          config="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/drakey-settings-smoke.toml"
+          rm -f "$config"
+          cargo run --quiet -- --file "$config" set method vni
+          cargo run --quiet -- --file "$config" set tone_style new
+          cargo run --quiet -- --file "$config" check
+          shown="$(cargo run --quiet -- --file "$config" show)"
+          printf '%s\n' "$shown" | grep -q '^method: vni$'
+          printf '%s\n' "$shown" | grep -q '^tone_style: new$'
+          typed="$(cargo run --quiet -- --file "$config" preview vie6t5)"
+          test "$typed" = "việt"
       - name: install cargo-deny
         if: matrix.os == 'ubuntu-latest'
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-deny
-      - name: resolve and audit settings dependencies
+      - name: audit settings dependency graph
         if: matrix.os == 'ubuntu-latest'
         run: |
           cargo generate-lockfile > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh resolve out.txt; exit 1; }

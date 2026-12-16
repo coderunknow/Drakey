@@ -39,26 +39,18 @@ cargo run -p drakey-cli -- replay crates/drakey-cli/tests/editing-keys.jsonl
 
 Expected: `ok: 4 keys replayed`. This is an engine replay; it does not verify a real keyboard or host app.
 
-## Settings-window preview
-
-The settings app is a separate workspace and may require OS GUI development libraries:
+## Settings CLI
 
 ```sh
 cd apps/settings
 cargo test --all-targets
-cargo run --release
+cargo run -- --file /tmp/drakey-preview/drakey.toml set method vni
+cargo run -- --file /tmp/drakey-preview/drakey.toml check
+cargo run -- --file /tmp/drakey-preview/drakey.toml preview vie6t5
+cargo run -- --file /tmp/drakey-preview/drakey.toml show
 ```
 
-In the window:
-
-1. Edit the **Settings file** field to a path under a disposable temporary directory (for example, `/tmp/drakey-preview/drakey.toml` on Linux/macOS or `%TEMP%\drakey-preview\drakey.toml` on Windows), create the parent directory first, then press **Reload**. Confirm the missing file is reported and is not created until Save.
-2. Try `vieejt nam` and confirm the preview reads `việt nam`.
-3. Change method, tone placement and Unicode output form; confirm the preview changes and Save preserves unrelated configuration lines.
-4. Paste more than 64 KiB of harmless ASCII. Confirm preview pauses with a notice, retains the input, and resumes after reducing it below the limit.
-5. Change the file externally after loading. Confirm Save refuses and asks for Reload rather than silently overwriting the edit.
-6. Remove the temporary file when finished.
-
-Do not interpret this as an accessibility audit or a native input-source test.
+Expected: configuration validates; preview prints `việt`; `show` reports `method: vni`. Repeat with another value (`tone_style new`, `inline_edit never`, or `unicode nfd`) and confirm the saved file retains unrelated comments/tables. Use a disposable directory and remove it after testing. The preview command bounds work to 64 KiB; this CLI is not an accessibility or native input-source test.
 
 ## Record a result
 

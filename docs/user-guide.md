@@ -75,16 +75,19 @@ printf 'vieejt nam\naa\n' | cargo run -p drakey-cli -- type --stdin
 
 The CLI deliberately limits input sizes: configuration, method, policy, and macro files are limited to 1 MiB; transcript files and `type --stdin` to 64 MiB; batch validation to 1 MiB. A discovered methods directory is limited to 256 TOML files and 4,096 entries.
 
-### 6. Settings window and diagnostics
+### 6. Settings CLI and diagnostics
 
-The settings application is a separate Cargo workspace and requires the stable toolchain plus its GUI system libraries. From the repository root:
+The settings editor is a dependency-free CLI in its own Cargo workspace. From the repository root:
 
 ```sh
 cd apps/settings
-cargo run --release
+cargo run -- --file ../../data/config/drakey.toml show
+cargo run -- --file ../../data/config/drakey.toml set method vni
+cargo run -- --file ../../data/config/drakey.toml preview 'vie6t nam'
+cargo run -- --file ../../data/config/drakey.toml check
 ```
 
-It edits method, tone placement, inline-edit policy, and Unicode form. Saving validates the resulting configuration and preserves other lines and comments. The live try-it preview pauses above 64 KiB of input to bound per-frame work, but keeps the pasted input intact. It is not a native input-method installer.
+It edits method, tone placement, inline-edit policy, and Unicode form. Saving validates the resulting configuration, preserves unrelated lines/comments, writes atomically, and refuses a detected concurrent change. Preview input is limited to 64 KiB of work. The previous GUI, clipboard and bundled-font dependency tree was removed rather than using unapproved license exceptions. This is not a native input-method installer.
 
 For a text-free report about a configuration, run:
 

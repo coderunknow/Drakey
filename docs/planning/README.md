@@ -110,8 +110,7 @@ Full rationale: [12-adrs.md](12-adrs.md).
   historical description, not the current repository inventory.
 - No platform adapter exists today (no TSF, IMK, IBus or Fcitx 5 code), so nothing has been tested inside a
   real OS text field. See [22](22-implementation-status.md) §2 and §5.
-- The portable root workspace has no registry dependencies; the separate settings application uses `eframe`.
-  The core is `std`-only and `unsafe`-free.
+- The root and separate settings workspaces use only local crates; settings is a dependency-free CLI. The former GUI, clipboard, and bundled-font stack was removed under ADR-0015. The core is `std`-only and `unsafe`-free.
 
 ## What the initial PR was, and was not
 

@@ -15,7 +15,7 @@ nothing to install. What exists today is the portable engine plus its test and C
 | `crates/drakey-cli` | `drakey type / check / replay` (characters, Backspace, Escape) `/ bench / validate / method check [--strict] / config check|show / apps / methods [--config] / diagnose [--json]` |
 | `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) with the engine and the session, for the future OS adapters |
 
-The portable root workspace has no external crates, and the core is `unsafe`-free; the separate settings app uses `eframe` and its dependency audit is configured in CI. Start with the [user guide in English and Vietnamese](docs/user-guide.md) and [human test plan](docs/testing/human-test-plan.md). Details and honest gaps: [`docs/planning/22-implementation-status.md`](docs/planning/22-implementation-status.md).
+The portable workspace and settings CLI use only local crates; the core is `unsafe`-free. The GUI, clipboard, and bundled-font dependency tree was removed in favor of a dependency-free config editor (`drakey-settings --help`). Start with the [user guide in English and Vietnamese](docs/user-guide.md) and [human test plan](docs/testing/human-test-plan.md). Details and honest gaps: [`docs/planning/22-implementation-status.md`](docs/planning/22-implementation-status.md).
 
 ## Try it
 
@@ -31,13 +31,16 @@ The shell does not type into other applications yet; the OS adapters that do tha
 
 To try the engine in a browser, run `cargo run -p drakey-cli -- serve` and open <http://127.0.0.1:7878/>. The page is served on the loopback address only, and typed text is not logged.
 
-To edit the settings in a window, run the settings application from its own directory. It is a separate Cargo workspace, because its GUI toolkit needs a newer compiler than the root's minimum:
+To inspect or edit configuration without a GUI/runtime dependency, run the settings CLI from its own workspace:
 
 ```bash
-cd apps/settings && cargo run --release   # reads drakey.toml here; Save creates it
+cd apps/settings
+cargo run -- --file ../../data/config/drakey.toml show
+cargo run -- --file ../../data/config/drakey.toml set method vni
+cargo run -- --file ../../data/config/drakey.toml preview 'vie6t nam'
 ```
 
-The window owns four settings (method, tone placement, inline editing, output form). Every other line of the file is kept as it was, and a save is refused if the result would not load. The live preview pauses above 64 KiB of pasted input to bound per-frame work without discarding that input.
+The editor supports method, tone placement, inline editing, and Unicode output form. It preserves comments and unrelated tables, validates the new file before writing, writes atomically, and refuses a detected concurrent edit. `cargo run -- help` lists commands and values.
 
 ```bash
 cargo test --workspace

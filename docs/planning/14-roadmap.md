@@ -141,7 +141,7 @@ differential agreement report, manual evidence per OS.
 | T-205 | 32-bit DLL + per-arch registration + WOW64 install logic | 2 | T-111 |
 | T-206 | Installer (per-user + machine-wide), uninstall, repair, `InstallLayoutOrTip` | 3 | T-205 |
 | T-207 | Portable ZIP + first-run experience (no admin path) | 1 | T-206 |
-| T-208 | `drakey-settings` shell (egui) + method/tone/spell/pre-app pages | 3–4 | T-201 |
+| T-208 | Dependency-free settings CLI (show/set/check/preview; preserve config and validate writes) | 1 | T-201 |
 | T-209 | Tray icon + toggle + "add current app to rules" | 2 | T-208 |
 | T-210 | Diagnostics bundle (text-free) + duplicate-IME detection warning | 1 | T-208 |
 | T-211 | App compatibility matrix run #1 (25 apps) + fixes | 3–5 | T-206 |

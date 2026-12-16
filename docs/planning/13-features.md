@@ -96,7 +96,7 @@ Priority P0 (MVP blocker), P1 (1.0), P2 (post-1.0), P3 (research/optional)
 
 | ID | Feature | Priority | Size | Notes / acceptance |
 |---|---|---|---|---|
-| F-80 | Settings app shell (tray + window) | **P0** | L | Windows first; macOS/Linux later |
+| F-80 | Native settings shell (keyboard-accessible, audited dependencies; tray optional) | **P0** | L | Deferred until an approved UI/dependency strategy and Windows adapter exist |
 | F-81 | Method/tone-style/spell-check settings | **P0** | M | Apply without restart |
 | F-82 | Per-app rules editor | P1 | M | Add by picking running app |
 | F-83 | Import/export settings | P1 | S | File only; no sync |
