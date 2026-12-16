@@ -1,4 +1,4 @@
-# GA readiness (production-ready 1.0), assessed at head `5f8a2eb` (2026-12-16 UTC)
+# GA readiness (production-ready 1.0), assessed at code head `60df4e1` (2026-12-16 UTC)
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
@@ -54,12 +54,12 @@ claim about a platform that has no adapter yet.
 ## Human and owner items
 
 - M26 and the human merge of this pull request are human acts. No merge is authorized before the user's goal time.
-- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check `153285773551` for implementation head `c712755` remains in progress; check `153293667313` for the latest evidence head was skipped because this OSS repository requires a manual review trigger. Review findings and required maintainer approval are still outstanding. Do not merge before 10:00 UTC on 2026-12-16.
+- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check `153312865075` for code head `60df4e1` is queued; it is optional and non-blocking under the current task instruction. A queued review has not produced findings. Required maintainer approval remains outstanding. Do not merge before 10:00 UTC on 2026-12-16.
 - Branch protection on `main` cannot be read with the available token (HTTP 403), so it is not verified.
 
 ## Review findings
 
-Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. CodeRabbit check `153285773551` for implementation head `c712755` remains in progress. The current evidence head's check `153293667313` was skipped with the reason “manual review required for this OSS repository”; it did not perform an analysis. Review findings and maintainer sign-off remain pending. This is not GA evidence.
+Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. CodeRabbit check `153312865075` for code head `60df4e1` is queued and has not produced an analysis. Per the current task instruction it is optional, not a blocker; a future review result can still be examined. Required maintainer sign-off remains pending. This is not GA evidence.
 
 ## Work recorded in this assessment
 
@@ -76,6 +76,11 @@ Previous CodeRabbit threads were addressed or are outdated; the current PR query
   artifacts, and the cookbook documents both paths. The standalone settings workflow now scopes `rust-cache` to
   `apps/settings -> target`; Ubuntu/Windows/macOS passed in run `49758896369`, and the prior macOS missing-cache-path
   annotation no longer appeared.
+- CI artifacts: green test and cross-target jobs gate short-lived native release builds of `drakey` and
+  `drakey-settings` for Ubuntu, Windows x64, macOS, and Windows ARM. Uploaded artifacts include a build
+  manifest and are downloaded and smoke-tested on matching runners (run `49766081072`). They are unsigned
+  CI outputs, not product releases; details and the Unix executable-bit verification fix are recorded in
+  [`ci-build-artifacts-2026-12-16.md`](ci-build-artifacts-2026-12-16.md).
 - Documentation: an English/Vietnamese pre-alpha user guide now covers the current preview, with its gaps stated.
 
 These improve robustness and documentation. They do not make Drakey GA; P18 is only partly met, and the native

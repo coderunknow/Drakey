@@ -27,6 +27,13 @@ This is a CI-only change. Performance acceptance is **N/A**: there is no expecte
 - **PASS required:** CI downloads each platform artifact on its native runner and re-runs manifest and functional smoke checks; workflow lint/format and full CI checks pass.
 - **N/A:** engine performance change; this workflow-only feature does not alter runtime code. No engine performance improvement is claimed.
 
+## Verification outcome
+
+- The first implementation run, [49765202990](https://github.com/coderunknow/Drakey/actions/runs/49765202990), built and uploaded all four platform artifacts but failed the post-download verifier on Ubuntu and macOS; Windows x64 and Windows ARM passed. The sandbox could not retrieve the detailed action log because GitHub redirected it to a host unavailable in this environment, so the precise first-run failure is not independently confirmed. The verifier was hardened to restore Unix executable bits after artifact download before smoke execution.
+- Follow-up CI run [49766081072](https://github.com/coderunknow/Drakey/actions/runs/49766081072), source head `60df4e1a3c86140a4438dd3753a48e5730de80f6`, passed on Ubuntu, Windows x64, macOS, and Windows ARM: native release builds, pre-upload CLI/settings smoke tests, artifact upload, artifact download, manifest checks, and post-download CLI/settings behavior checks all passed.
+- All other workflows on that code head passed: format, deny, settings, fuzz, paired benchmarks, platform test matrix, and cross-target checks. The benchmark round run remained checksum-identical; it is evidence only and does not imply a runtime improvement from this CI-only change.
+- YAML parsing (Prettier), extracted bash syntax checks, and `git diff --check` passed locally. Rust toolchain is not installed in this sandbox; compilation and runtime validation were performed by CI.
+
 ## Known constraints
 
 The repository is still pre-alpha. These CI artifacts do not provide code signing, SBOMs, reproducible release builds, installers, adapters, or human application validation; they must not be described as release-ready product binaries.
