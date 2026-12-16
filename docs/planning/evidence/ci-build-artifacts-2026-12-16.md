@@ -5,7 +5,7 @@
 
 ## Scope and non-goals
 
-Add short-lived, inspectable, native-host `drakey` CLI artifacts to the existing CI workflow, produced only after the test/cross-target jobs pass. Package a build manifest with commit, Rust target, compiler version, and CLI version. Run a binary smoke test before upload. Artifacts are CI outputs for validation and review, not signed/reproducible release packages and not supported installers. No engine or CLI behavior changes are in scope.
+Add short-lived, inspectable, native-host CLI artifacts (`drakey` and `drakey-settings`) to the existing CI workflow, produced only after the test/cross-target jobs pass. Package a build manifest with commit, Rust target, compiler version, and both CLI versions. Run binary smoke tests before upload and after download. Artifacts are CI outputs for validation and review, not signed/reproducible release packages and not supported installers. No engine or CLI behavior changes are in scope.
 
 ## Frozen benchmark/configuration
 
@@ -20,11 +20,11 @@ This is a CI-only change. Performance acceptance is **N/A**: there is no expecte
 
 ## Acceptance criteria
 
-- **PASS required:** release CLI built natively on the existing Ubuntu, Windows x64, macOS, and Windows ARM runners.
-- **PASS required:** before upload, `--version` succeeds and Telex `vieejt` renders exactly `việt`.
-- **PASS required:** each artifact includes the executable and a plain-text manifest recording exact source commit, Rust target, compiler version, and CLI version; missing artifact files fail the job.
+- **PASS required:** release `drakey` and `drakey-settings` binaries build natively on the existing Ubuntu, Windows x64, macOS, and Windows ARM runners.
+- **PASS required:** before upload, `drakey --version` succeeds, Telex `vieejt` renders exactly `việt`, and the settings CLI help, VNI selection, and `vie6t5` preview succeed.
+- **PASS required:** each artifact includes both executables and a plain-text manifest recording exact source commit, Rust target, compiler version, and both binary versions; missing artifact files fail the job.
 - **PASS required:** artifact uploads occur only when all platform test jobs and cross-target checks pass; read-only repository permissions are preserved; retention is bounded.
-- **PASS required:** CI verifies archive/download usability, naming, and metadata; workflow lint/format and full CI checks pass.
+- **PASS required:** CI downloads each platform artifact on its native runner and re-runs manifest and functional smoke checks; workflow lint/format and full CI checks pass.
 - **N/A:** engine performance change; this workflow-only feature does not alter runtime code. No engine performance improvement is claimed.
 
 ## Known constraints
