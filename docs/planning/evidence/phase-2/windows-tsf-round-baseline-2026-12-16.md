@@ -60,7 +60,22 @@ A further paired run on candidate `c712755` used the same fixed command, workloa
 | p99 (µs) | 0.160 | 0.160 | 0.005 | 0.023 | 0.151 | 0.160 |
 | total (ms) | 153.068 | 152.515 | 0.711 | 2.477 | 152.288 | 152.029 |
 
-The third run again has unchanged p50/p99 medians and a small total-median difference (-0.553 ms, -0.36%) with higher candidate variation. Across all three accepted runs the direction is not consistent, so no improvement is claimed. There is still no Windows TSF or host-app latency evidence.
+The third run again has unchanged p50/p99 medians and a small total-median difference (-0.553 ms, -0.36%) with higher candidate variation.
+
+## Fourth exact-SHA repeat
+
+The final code/documentation head `6e535fd` was measured with the same command and workload validation; there were no engine changes after the previous repeat.
+
+- **Run:** [49759164270](https://github.com/coderunknow/Drakey/actions/runs/49759164270), job `paired A/B vs Windows TSF round baseline (ubuntu, release)`, check `153289448764`, PASS.
+- Five interleaved pairs; Telex, 1,100,000 keys, exact checksum `1,560,000`.
+
+| Metric | Baseline median | Candidate median | Baseline sample stdev | Candidate sample stdev | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|---:|---:|
+| p50 (µs) | 0.121 | 0.130 | 0.008 | 0.005 | 0.121 | 0.121 |
+| p99 (µs) | 0.210 | 0.211 | 0.008 | 0.004 | 0.201 | 0.210 |
+| total (ms) | 196.507 | 196.796 | 4.856 | 1.186 | 195.012 | 195.466 |
+
+This run shows a small candidate slowdown across the medians (p50 +0.009 µs, p99 +0.001 µs, total +0.289 ms / +0.15%), while the previous runs moved in different directions and runner-level timing varied materially. Across all four paired runs, no stable performance improvement is demonstrated. None of these runs measures Windows TSF or host-app latency.
 
 ## Superseded calibration against remote PR head
 
