@@ -75,7 +75,22 @@ The final code/documentation head `6e535fd` was measured with the same command a
 | p99 (µs) | 0.210 | 0.211 | 0.008 | 0.004 | 0.201 | 0.210 |
 | total (ms) | 196.507 | 196.796 | 4.856 | 1.186 | 195.012 | 195.466 |
 
-This run shows a small candidate slowdown across the medians (p50 +0.009 µs, p99 +0.001 µs, total +0.289 ms / +0.15%), while the previous runs moved in different directions and runner-level timing varied materially. Across all four paired runs, no stable performance improvement is demonstrated. None of these runs measures Windows TSF or host-app latency.
+This run shows a small candidate slowdown across the medians (p50 +0.009 µs, p99 +0.001 µs, total +0.289 ms / +0.15%), while the previous runs moved in different directions and runner-level timing varied materially.
+
+## Fifth exact-SHA repeat
+
+The CI artifact addition changes workflows and documentation only; the engine and CLI source were unchanged. The paired benchmark workflow nevertheless repeated the comparison against the frozen exact start SHA.
+
+- **Run:** [49766064686](https://github.com/coderunknow/Drakey/actions/runs/49766064686), job `paired A/B vs Windows TSF round baseline (ubuntu, release)`, check `153312686333`, PASS.
+- **Candidate:** `60df4e1a3c86140a4438dd3753a48e5730de80f6`; five interleaved pairs; Telex, 1,100,000 keys, exact checksum `1,560,000`.
+
+| Metric | Baseline median | Candidate median | Baseline sample stdev | Candidate sample stdev | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|---:|---:|
+| p50 (µs) | 0.121 | 0.121 | 0.005 | 0.005 | 0.121 | 0.121 |
+| p99 (µs) | 0.210 | 0.210 | 0.008 | 0.046 | 0.201 | 0.201 |
+| total (ms) | 195.911 | 196.137 | 0.796 | 3.645 | 194.483 | 194.739 |
+
+As with the earlier repeats, these timings do not show a stable engine performance gain, and none measure Windows TSF delivery or host-app latency. The CI-artifact task has no engine-performance acceptance target; this repeat is retained for completeness, not as an optimization claim.
 
 ## Superseded calibration against remote PR head
 
