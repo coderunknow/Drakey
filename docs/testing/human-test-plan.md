@@ -49,7 +49,9 @@ cargo test --all-targets
 cargo run --release
 ```
 
-In the window, edit the **Settings file** field to a path under a disposable temporary directory (for example, `/tmp/drakey-preview/drakey.toml` on Linux/macOS or `%TEMP%\\drakey-preview\\drakey.toml` on Windows), then press **Reload**. Create the parent directory first. Confirm the missing file is reported and is not created until Save.
+In the window:
+
+1. Edit the **Settings file** field to a path under a disposable temporary directory (for example, `/tmp/drakey-preview/drakey.toml` on Linux/macOS or `%TEMP%\drakey-preview\drakey.toml` on Windows), create the parent directory first, then press **Reload**. Confirm the missing file is reported and is not created until Save.
 2. Try `vieejt nam` and confirm the preview reads `việt nam`.
 3. Change method, tone placement and Unicode output form; confirm the preview changes and Save preserves unrelated configuration lines.
 4. Paste more than 64 KiB of harmless ASCII. Confirm preview pauses with a notice, retains the input, and resumes after reducing it below the limit.
