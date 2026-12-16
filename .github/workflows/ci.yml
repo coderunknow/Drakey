@@ -235,9 +235,13 @@ jobs:
           mkdir -p "$stage"
           cp "$cli_binary" "$stage/$cli_artifact"
           cp "$settings_binary" "$stage/$settings_artifact"
+          python_stage="$stage"
+          if [ "$RUNNER_OS" = Windows_NT ]; then
+            python_stage="$(cygpath -w "$stage")"
+          fi
           if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
-          echo "checksum interpreter: $py ($($py --version))"
-          if checksum_output="$("$py" tools/artifact_checksums.py write "$stage" "$cli_artifact" "$settings_artifact" 2>&1)"; then
+          echo "checksum interpreter: $py ($($py --version)); stage=$python_stage"
+          if checksum_output="$("$py" tools/artifact_checksums.py write "$python_stage" "$cli_artifact" "$settings_artifact" 2>&1)"; then
             echo "$checksum_output"
           else
             rc=$?

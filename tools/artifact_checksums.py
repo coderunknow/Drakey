@@ -35,8 +35,10 @@ def _validated_names(names: Sequence[str]) -> tuple[str, ...]:
 
 
 def _digest(path: Path) -> str:
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"not a regular artifact file: {path.name}")
+    if path.is_symlink():
+        raise ValueError(f"artifact file is a symlink: {path}")
+    if not path.is_file():
+        raise ValueError(f"not a regular artifact file: {path} (exists={path.exists()})")
     digest = hashlib.sha256()
     with path.open("rb") as source:
         while chunk := source.read(_CHUNK_SIZE):

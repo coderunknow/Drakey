@@ -52,7 +52,7 @@ class ArtifactChecksumTests(unittest.TestCase):
         target = self.directory / "target"
         target.write_bytes(b"settings binary\x00")
         link.symlink_to(target)
-        with self.assertRaisesRegex(ValueError, "not a regular artifact file"):
+        with self.assertRaisesRegex(ValueError, "artifact file is a symlink"):
             _MODULE.write_manifest(self.directory, self.names)
 
 
