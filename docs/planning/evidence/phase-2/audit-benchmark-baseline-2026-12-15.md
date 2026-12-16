@@ -61,3 +61,16 @@ The new dedicated audit-baseline job was validated on commit `951175a38582db2410
 The medians agree with the expected no-product-change calibration within run-to-run spread; this is not a product performance result. It confirms the frozen SHA is loadable and the dedicated job reports both medians and minimums. Future audit changes use this same frozen SHA, without pooling against other baselines.
 
 Subsequent audit-round code changes use `bench/audit-baseline.sha`, the same runner class, build mode, flags, CLI workload, 20,000 iterations and five interleaved pairs. Report every repetition, median, sample standard deviation, minimum and checksum. Keep comparisons against the project baseline, the branch's original parent, and the fresh frozen baseline separate. Do not attribute a speedup to changes that the benchmark does not exercise.
+
+## Latest audited candidate retest (2026-12-16 UTC)
+
+- **Candidate:** `5325726ecd743c4c9b02b4a6fe7397f035f52a31` (benchmark run [49734917032](https://github.com/coderunknow/Drakey/actions/runs/49734917032)); all comparisons use the same `ubuntu-latest` release build, `RUSTFLAGS=-D warnings`, `drakey bench --iters 20000 --json`, five interleaved pairs, and checksum `1,560,000`.
+- Each row is an independent baseline comparison. Metrics are lower-is-better; values are median (minimum) across five samples. Do not pool baselines or treat the historical pre-change comparison as the audit acceptance result.
+
+| Baseline source | p50 µs, median (best) | p99 µs, median (best) | total ms, median (best) | Interpretation |
+|---|---:|---:|---:|---|
+| `82e6191` frozen audit baseline | 0.120 → 0.121 (0.120 → 0.121) | 0.201 → 0.210 (0.200 → 0.210) | 192.492 → 196.636 (191.238 → 195.795) | Small regression; no performance gain claimed against the required frozen audit baseline |
+| `377c4d3` prior CI source | 0.090 → 0.090 (0.090 → 0.090) | 0.150 → 0.150 (0.141 → 0.150) | 148.119 → 146.549 (145.528 → 144.656) | Medians broadly comparable; best p99 favours baseline |
+| `20676f9` pre-change comparison | 0.179 → 0.096 (0.177 → 0.095) | 0.511 → 0.158 (0.509 → 0.156) | 275.724 → 145.521 (274.215 → 145.181) | Large difference is specific to this older source pair; not evidence that diagnostics/settings features caused the change |
+
+The workflow also compares against project baseline `62d25d7c4880`; its best-only comparison was p50 0.086 → 0.095 µs, p99 0.154 → 0.157 µs, and total 134.574 → 145.292 ms (all slower for candidate). It is reported separately, not selected in place of the frozen audit comparison. All checksums matched. This workload does not exercise diagnostics, settings preview, native adapters, or host applications.
