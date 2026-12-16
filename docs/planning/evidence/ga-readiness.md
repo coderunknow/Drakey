@@ -1,4 +1,4 @@
-# GA readiness (production-ready 1.0), assessed at head `c712755` (2026-12-16 UTC)
+# GA readiness (production-ready 1.0), assessed at head `4e622f8` (2026-12-16 UTC)
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
@@ -54,12 +54,12 @@ claim about a platform that has no adapter yet.
 ## Human and owner items
 
 - M26 and the human merge of this pull request are human acts. No merge is authorized before the user's goal time.
-- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check run `153285773551` for implementation head `c712755` is in progress; its result must be reviewed before merge.
+- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check run `153285773551` for implementation head `c712755` is in progress; the latest head's check `153288657119` is queued. Both results must be reviewed before merge.
 - Branch protection on `main` cannot be read with the available token (HTTP 403), so it is not verified.
 
 ## Review findings
 
-Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. The fresh CodeRabbit check `153285773551` for implementation head `c712755` is in progress and has not completed as of this assessment. This is not GA evidence. The review result and maintainer sign-off remain pending.
+Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. The fresh CodeRabbit check `153285773551` for implementation head `c712755` remains in progress; the latest head's review is queued as check `153288657119`. Neither has completed as of this assessment. This is not GA evidence. Review results and maintainer sign-off remain pending.
 
 ## Work recorded in this assessment
 
@@ -73,7 +73,9 @@ Previous CodeRabbit threads were addressed or are outdated; the current PR query
 - Playground: duplicate Origin headers, invalid header-name characters and non-decimal Content-Length values
   are rejected, in addition to strict Host-authority checks.
 - CI: same-repository PR summaries can carry bounded cross-target compiler details; fork builds retain downloadable
-  artifacts, and the cookbook documents both paths.
+  artifacts, and the cookbook documents both paths. The standalone settings workflow now scopes `rust-cache` to
+  `apps/settings -> target`; Ubuntu/Windows/macOS passed in run `49758896369`, and the prior macOS missing-cache-path
+  annotation no longer appeared.
 - Documentation: an English/Vietnamese pre-alpha user guide now covers the current preview, with its gaps stated.
 
 These improve robustness and documentation. They do not make Drakey GA; P18 is only partly met, and the native
