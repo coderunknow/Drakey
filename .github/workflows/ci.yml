@@ -231,14 +231,11 @@ jobs:
           rm -f "$settings_file"
           "$settings_binary" --file "$settings_file" set method vni
           test "$("$settings_binary" --file "$settings_file" preview vie6t5)" = "việt"
-          stage="$RUNNER_TEMP/drakey-binaries-artifact"
+          stage=drakey-binaries-artifact
           mkdir -p "$stage"
           cp "$cli_binary" "$stage/$cli_artifact"
           cp "$settings_binary" "$stage/$settings_artifact"
           python_stage="$stage"
-          if [ "$RUNNER_OS" = Windows_NT ]; then
-            python_stage="$(cygpath -w "$stage")"
-          fi
           if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
           echo "checksum interpreter: $py ($($py --version)); stage=$python_stage"
           if checksum_output="$("$py" tools/artifact_checksums.py write "$python_stage" "$cli_artifact" "$settings_artifact" 2>&1)"; then
@@ -262,7 +259,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: drakey-binaries-${{ matrix.os }}-${{ github.sha }}
-          path: ${{ runner.temp }}/drakey-binaries-artifact/
+          path: drakey-binaries-artifact/
           if-no-files-found: error
           retention-days: 14
 

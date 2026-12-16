@@ -10,7 +10,7 @@ are in `merge-readiness-round-2026-12-16.md`. This implementation round does not
 |---|---|---|
 | Freeze exact benchmark baseline before implementation | **PASS** | Exact SHA and five-pair candidate metrics are documented in the linked baseline record. |
 | Preserve correctness and benchmark comparability | **PASS** | No runtime source changes. Existing paired benchmark workflows retain their independent references and workload validation. |
-| Protect downloadable CI binaries from unnoticed corruption | **BLOCKED pending rerun** | `tools/artifact_checksums.py` creates a deterministic SHA-256 manifest for the two explicitly named executables. Native artifact build and download-verification jobs generate and validate it before execution. The verifier rejects altered binaries, missing/extra entries, unsafe filenames, and symlinked binaries. Ubuntu/macOS build stages passed in runs `49783245080`, `49784489656`, and `49785967420`. Windows x64/ARM64 failed in the checksum write in run `49785967420`; the emitted error was `not a regular artifact file: drakey`, indicating the helper could not resolve the staged executable as a regular file. The new attempt normalizes the Windows staging path with `cygpath -w`, reports the full path/state on helper errors, and annotates captured stderr; CI is pending. |
+| Protect downloadable CI binaries from unnoticed corruption | **BLOCKED pending rerun** | `tools/artifact_checksums.py` creates a deterministic SHA-256 manifest for the two explicitly named executables. Native artifact build and download-verification jobs generate and validate it before execution. The verifier rejects altered binaries, missing/extra entries, unsafe filenames, and symlinked binaries. Ubuntu/macOS build stages passed in runs `49783245080`, `49784489656`, and `49785967420`. Windows x64/ARM64 failed in checksum write in run `49785967420`; the reported D-drive temporary staging path did not exist from Python's view, despite the shell copy succeeding. The new attempt places staging in a relative workspace directory shared by Bash, Python, and upload-artifact; captured stderr and full paths remain annotated. CI is pending. |
 | Unit-test checksum behavior | **PASS (local and CI test matrix)** | `python3 -m unittest tools/test_artifact_checksums.py -v`: 5 tests passed locally. The same root test step passed on Ubuntu, Windows x64, macOS, and Windows ARM64 in run `49783245080`; platform artifact packaging remains independently pending. |
 | Validate workflow on all supported platforms and run full Rust CI | **BLOCKED pending artifact rerun** | `cargo`/`rustc` are not installed locally. Rust tests and cross-target checks passed on all four runners in runs `49783245080` and `49785413668`, but both Windows native artifact build steps failed before upload; see above. The retry must validate build and download verification on Ubuntu, Windows x64, macOS, and Windows ARM64. |
 | Establish post-change performance comparison | **PASS (measurement; no gain claimed)** | New independent `paired-merge-readiness-baseline` job compared exact frozen SHA `83970b0965c8da1a36650d3041c0f1cbc96ef1aa` with final candidate `8bdcbba35719ad09adb134810937dc815b403219` in run `49785967491`. Five interleaved samples used the same workload and checksum. That run's medians were p50 0.080→0.071 µs, p99 0.120→0.120 µs, total 118.347→117.184 ms. A prior run on candidate `e4e8c4cc1bdb82f23d3b3b9d8a034de9d45a18da` had p50/p99 unchanged and total 0.134 ms slower. Large differences in runner-side absolute timings and no runtime code changes mean no speedup is claimed; per-run results remain separate below. |
@@ -76,11 +76,10 @@ separate references, but at a different runner-speed regime:
 | Same comparison | total (ms) | 201.117 / 3.062 / 197.405 | 197.038 / 2.851 / 195.557 | Lower candidate median |
 
 The final-head fresh-baseline candidate's second repetition reported p99 0.280 µs and total 202.919 ms;
-this outlier remains part of the stated sample and is not removed. These two runs are separately recorded,
-not pooled. Runner-side latency moved substantially between runs, reinforcing that cross-run values are not
-interchangeable. Neither reference is the exact frozen start SHA for this round, and no net improvement is
-asserted. The exact frozen-SHA post-change comparison is being added as an independent CI job; it is still
-pending and must not be inferred from these reference runs.
+this outlier remains part of the stated sample and is not removed. These runs are separately recorded, not
+pooled. Runner-side latency moved substantially between runs, reinforcing that cross-run values are not
+interchangeable. Neither auxiliary reference is the exact frozen start SHA for this round; the exact frozen-SHA
+comparison is recorded separately above, and no speedup is inferred from the auxiliary measurements.
 
 ## Scope and limits
 
