@@ -253,6 +253,95 @@ jobs:
           name: paired-bench-pre-change-${{ github.run_id }}
           path: paired.jsonl
 
+  # Frozen immediately before this audit's implementation work. Kept separate
+  # from the project baseline, fresh frozen baseline, and branch-parent run.
+  paired-audit-baseline:
+    name: paired A/B vs audit baseline (ubuntu, release)
+    runs-on: ubuntu-latest
+    env:
+      ITERS: "20000"
+      REPS: "5"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          fetch-depth: 0
+
+      - name: read audit-baseline baseline
+        run: echo "BASELINE_REF=$(tr -d '[:space:]' < candidate/bench/audit-baseline.sha)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ env.BASELINE_REF }}
+          path: baseline
+          fetch-depth: 1
+
+      - name: build both trees
+        run: |
+          cargo build --release --manifest-path baseline/Cargo.toml --bin drakey
+          cargo build --release --manifest-path candidate/Cargo.toml --bin drakey
+
+      - name: run paired benchmark
+        run: |
+          set -euo pipefail
+          out=paired.jsonl
+          : > "$out"
+          for i in $(seq 1 "$REPS"); do
+            b="$(baseline/target/release/drakey bench --iters "$ITERS" --json)"
+            c="$(candidate/target/release/drakey bench --iters "$ITERS" --json)"
+            echo "{\"side\":\"baseline\",\"rep\":$i,\"raw\":$b}" >> "$out"
+            echo "{\"side\":\"candidate\",\"rep\":$i,\"raw\":$c}" >> "$out"
+            echo "baseline  $b"
+            echo "candidate $c"
+          done
+
+      - name: summarise
+        env:
+          BASELINE_REF: ${{ env.BASELINE_REF }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, statistics
+          rows = [json.loads(line) for line in open("paired.jsonl")]
+          sides = {"baseline": [], "candidate": []}
+          for row in rows:
+              sides[row["side"]].append(row["raw"])
+          checksums = sorted({raw["checksum"] for side in sides.values() for raw in side})
+          lines = [
+              f"baseline {os.environ['BASELINE_REF'][:12]} vs candidate "
+              f"{os.environ['GITHUB_SHA'][:12]}, {len(sides['baseline'])} interleaved reps",
+          ]
+          for field in ("p50_us", "p99_us", "total_ms"):
+              b = [raw[field] for raw in sides["baseline"]]
+              c = [raw[field] for raw in sides["candidate"]]
+              lines.append(
+                  f"{field}: median {statistics.median(b):.3f} -> {statistics.median(c):.3f} "
+                  f"(stdev {statistics.stdev(b):.3f} -> {statistics.stdev(c):.3f}; "
+                  f"best {min(b):.3f} -> {min(c):.3f})"
+              )
+          lines.append(f"checksums seen: {checksums}")
+          text = "\n".join(lines)
+          # Annotations are the record the run keeps: one per repetition and
+          # one summary, inside the per-step annotation limit.
+          for index, (b, c) in enumerate(zip(sides["baseline"], sides["candidate"]), 1):
+              print(
+                  f"::notice title=Audit-baseline A/B rep {index}::baseline p50={b['p50_us']}us "
+                  f"p99={b['p99_us']}us total={b['total_ms']}ms checksum={b['checksum']} | "
+                  f"candidate p50={c['p50_us']}us p99={c['p99_us']}us "
+                  f"total={c['total_ms']}ms checksum={c['checksum']}"
+              )
+          print(f"::notice title=Audit-baseline A/B summary::{' | '.join(lines)}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### Paired benchmark vs audit baseline\n\n```\n" + text + "\n```\n")
+          PY
+
+      - name: upload raw results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paired-bench-audit-baseline-${{ github.run_id }}
+          path: paired.jsonl
+
   # Fresh-run baseline for production-readiness work. The source SHA is frozen
   # before product changes in bench/fresh-baseline.sha. Each later push runs
   # that exact source and the candidate interleaved on the same runner with the
