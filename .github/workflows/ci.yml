@@ -284,6 +284,10 @@ jobs:
           fi
           test -s "$cli_binary"
           test -s "$settings_binary"
+          if [ "$RUNNER_OS" != Windows_NT ]; then
+            # Actions artifacts are ZIPs and do not retain Unix executable bits.
+            chmod +x "$cli_binary" "$settings_binary"
+          fi
           test "$("$cli_binary" --version)" = "$cli_version"
           test "$("$cli_binary" type --method telex vieejt)" = "việt"
           "$settings_binary" --help | grep -q 'preview TEXT'

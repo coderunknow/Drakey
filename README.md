@@ -32,8 +32,9 @@ The shell does not type into other applications yet; the OS adapters that do tha
 On a green GitHub Actions CI run, the `ci` workflow publishes short-lived native release-build
 artifacts for both `drakey` and `drakey-settings` on Ubuntu, Windows x64, Windows ARM64, and macOS.
 Each artifact includes a build manifest and is available from that workflow run's **Artifacts**
-section. CI smoke-tests each packaged binary after downloading it. These are unsigned CI outputs for
-inspection/testing, not installers or supported releases.
+section. CI smoke-tests each packaged binary after downloading it. On Linux/macOS, downloaded files may
+need `chmod +x` before running. These are unsigned CI outputs for inspection/testing, not installers or
+supported releases.
 
 To try the engine in a browser, run `cargo run -p drakey-cli -- serve` and open <http://127.0.0.1:7878/>. The page is served on the loopback address only, and typed text is not logged.
 
