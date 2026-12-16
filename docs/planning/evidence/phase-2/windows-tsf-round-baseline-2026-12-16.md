@@ -12,7 +12,7 @@
 - Same GitHub-hosted `ubuntu-latest` runner builds and measures both commits; baseline runs first in each pair and they are interleaved.
 - Release build of the `drakey` CLI from each tree; `RUSTFLAGS=-D warnings`, `CARGO_TERM_COLOR=never`, runner-provided stable Rust (compiler patch version not pinned).
 - Exact command: `drakey bench 20000 --json` (legacy positional iteration syntax supported by both the frozen baseline and current CLI); five pairs; default Telex options and the fixed corpus in `crates/drakey-cli/src/main.rs::cmd_bench`.
-- The exact-SHA benchmark job asserts five samples per side, `method=telex`, `keys=1,100,000` (20,000 × 55 corpus characters), and a single identical behavior checksum across both sides before reporting metrics.
+- The exact-SHA benchmark job asserts five samples per side, `method=telex`, `keys=1,100,000` (20,000 × 55 corpus characters), and the exact expected behavior checksum `1,560,000` before reporting metrics.
 - Record each repetition, p50/p99/total, sample standard deviation, best value per metric, and checksum. Lower is better for p50, p99, and total; checksum must match and is a behavior canary, not a performance score.
 - Workflow job: `paired A/B vs Windows TSF round baseline (ubuntu, release)`. This measures portable engine processing, not Windows TSF event-delivery latency.
 
@@ -31,6 +31,21 @@ The initial `509a23d` comparison used `--iters` syntax against a baseline CLI pr
 | total (ms) | 152.291 | 152.936 | 2.541 | 7.648 | 151.048 | 152.149 |
 
 Interpretation: p99 median is unchanged; p50 shifts by +0.001 µs and total median by +0.645 ms (+0.42%). Candidate total variation is higher. This is not a demonstrated optimization or regression and does not measure Windows TSF delivery or host-app latency. Per-repetition p90/max values are in the check annotations for run 49754982746, check `153275447832`.
+
+## Repeated exact-SHA comparison
+
+The same hardened workflow ran again against the same frozen `509a23d` source and candidate `888d9ca` (no engine changes relative to the first accepted run; this candidate includes further benchmark assertions and documentation). This is reported alongside—not instead of—the first accepted run to avoid selecting only the more favorable result.
+
+- **Run:** [49756269455](https://github.com/coderunknow/Drakey/actions/runs/49756269455), job `paired A/B vs Windows TSF round baseline (ubuntu, release)`, check `153279752239`, PASS.
+- Five interleaved pairs; asserted Telex, 1,100,000 keys, exact checksum `1,560,000`.
+
+| Metric | Baseline median | Candidate median | Baseline sample stdev | Candidate sample stdev | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|---:|---:|
+| p50 (µs) | 0.080 | 0.080 | 0.000 | 0.000 | 0.080 | 0.080 |
+| p99 (µs) | 0.150 | 0.130 | 0.000 | 0.008 | 0.150 | 0.121 |
+| total (ms) | 134.927 | 126.629 | 2.161 | 5.281 | 133.419 | 125.606 |
+
+This repeat differs materially from the first accepted run (including both sides' p50 and p99 environment levels), so runner/session variation is evident. Although this run's candidate medians are lower, the two results do not support a stable performance-improvement claim. The engine's p50 remains effectively flat in each run, behavior checksums match the fixed expected value, and neither run measures Windows TSF or host-app latency.
 
 ## Superseded calibration against remote PR head
 
