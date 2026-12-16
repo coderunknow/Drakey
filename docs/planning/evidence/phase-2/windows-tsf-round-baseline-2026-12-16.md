@@ -45,7 +45,22 @@ The same hardened workflow ran again against the same frozen `509a23d` source an
 | p99 (µs) | 0.150 | 0.130 | 0.000 | 0.008 | 0.150 | 0.121 |
 | total (ms) | 134.927 | 126.629 | 2.161 | 5.281 | 133.419 | 125.606 |
 
-This repeat differs materially from the first accepted run (including both sides' p50 and p99 environment levels), so runner/session variation is evident. Although this run's candidate medians are lower, the two results do not support a stable performance-improvement claim. The engine's p50 remains effectively flat in each run, behavior checksums match the fixed expected value, and neither run measures Windows TSF or host-app latency.
+This repeat differs materially from the first accepted run (including both sides' p50 and p99 environment levels), so runner/session variation is evident. Although this run's candidate medians are lower, the two results do not support a stable performance-improvement claim. The engine's p50 remains effectively flat in each run, behavior checksums match the fixed expected value, and none of these runs measures Windows TSF or host-app latency.
+
+## Third exact-SHA repeat
+
+A further paired run on candidate `c712755` used the same fixed command, workload assertions, runner class, and exact frozen source. The engine itself remained unchanged; the intervening commit expanded the C ABI runtime smoke test.
+
+- **Run:** [49757461256](https://github.com/coderunknow/Drakey/actions/runs/49757461256), job `paired A/B vs Windows TSF round baseline (ubuntu, release)`, check `153283740380`, PASS.
+- Five interleaved pairs; Telex, 1,100,000 keys, and the fixed `1,560,000` checksum asserted.
+
+| Metric | Baseline median | Candidate median | Baseline sample stdev | Candidate sample stdev | Baseline best | Candidate best |
+|---|---:|---:|---:|---:|---:|---:|
+| p50 (µs) | 0.090 | 0.090 | 0.000 | 0.000 | 0.090 | 0.090 |
+| p99 (µs) | 0.160 | 0.160 | 0.005 | 0.023 | 0.151 | 0.160 |
+| total (ms) | 153.068 | 152.515 | 0.711 | 2.477 | 152.288 | 152.029 |
+
+The third run again has unchanged p50/p99 medians and a small total-median difference (-0.553 ms, -0.36%) with higher candidate variation. Across all three accepted runs the direction is not consistent, so no improvement is claimed. There is still no Windows TSF or host-app latency evidence.
 
 ## Superseded calibration against remote PR head
 

@@ -1,4 +1,4 @@
-# GA readiness (production-ready 1.0), assessed at head `ecd27da` (2026-12-16 UTC)
+# GA readiness (production-ready 1.0), assessed at head `c712755` (2026-12-16 UTC)
 
 **Verdict: not GA.** The repository is pre-alpha ([`SECURITY.md`](../../../SECURITY.md): "There are no
 releases yet"). The 1.0 gate in [`20-criteria.md` §2](../../20-criteria.md) requires criteria P1 to P20, the
@@ -24,7 +24,7 @@ claim about a platform that has no adapter yet.
 | P8 | Upgrade from the previous release keeps the config | **Not met** | There is no previous release. The migration framework (T-201, ADR-0012) is not built; only schema 1 exists. |
 | P9 | Rollback to the previous release | **Not met** | No release and no installer. |
 | P10 | Crash and panic counters are 0 in matrix runs | **Blocked** | No matrix runs. The FFI guards every exported function with `catch_unwind` or a null check (37 of 37, checked in this round), so the library cannot unwind across the C ABI. |
-| P11 | Secure fields never compose, learn or show candidates | **Partly** | The session refuses composition in secure fields and the C ABI has tests for it. Honouring the flag in each platform's text service is not built. |
+| P11 | Secure fields never compose, learn or show candidates | **Partly** | The session refuses composition in secure fields; the linked C-host smoke checks secure pass-through/status and applies a Telex replacement round-trip. CI run `49757474185` passed on Ubuntu. Honouring the flag in each platform's text service is not built. |
 | P12 | Logs text-free, verified by scan | **Partly** | A textual scan (`no_text_in_logs.rs`) runs in CI for the library crates. The CLI is excluded by design: it prints the typed text as its output. The scan is textual, not semantic. |
 | P13 | No network calls except an explicit update check | **Met for the library, not for shipped binaries** | The library crates have no network or process code and no external dependencies (a CI test checks both). No update check exists, so none is made. |
 | P14 | Security review of the FFI and the update path, issues closed | **Not met** | No independent review has been done. `SECURITY.md` describes the process. There is no update path. |
@@ -54,17 +54,17 @@ claim about a platform that has no adapter yet.
 ## Human and owner items
 
 - M26 and the human merge of this pull request are human acts. No merge is authorized before the user's goal time.
-- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check run `153278665408` for implementation head `ecd27da` is queued for review due to capacity; its result must be reviewed before merge.
+- D1–D7 remain open owner decisions (`21-open-decisions.md`). GitHub reports zero unresolved review threads. CodeRabbit check run `153285773551` for implementation head `c712755` is in progress; its result must be reviewed before merge.
 - Branch protection on `main` cannot be read with the available token (HTTP 403), so it is not verified.
 
 ## Review findings
 
-Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. The fresh CodeRabbit review check for the current head is queued due to capacity and has not completed as of this assessment. This is not GA evidence. The fresh code review and maintainer sign-off remain pending.
+Previous CodeRabbit threads were addressed or are outdated; the current PR query reports zero unresolved threads. The fresh CodeRabbit check `153285773551` for implementation head `c712755` is in progress and has not completed as of this assessment. This is not GA evidence. The review result and maintainer sign-off remain pending.
 
 ## Work recorded in this assessment
 
 - Windows TSF priority: the A/B source SHA is frozen at the exact fresh-run start commit `509a23d`; portable-engine benchmark evidence is recorded, but no TSF code, registration, or app test exists yet.
-- C ABI: the declaration-only header covers all 37 exported functions; compile-only C header and linked C host runtime smoke checks passed in Ubuntu CI run `49754398632`.
+- C ABI: the declaration-only header covers all 37 exported functions; compile-only header validation and the linked C-host runtime smoke passed in Ubuntu CI run `49757474185`, including secure pass-through/status and applying UTF-8 replacement deltas to form `việt`.
 - Engine: the macro lookup costs nothing when no table is loaded (`expansion()` returns before copying keys).
 - Files: the configuration, method and text-expansion files are read with a 1 MiB bound, checked before parsing.
 - Parser: a deterministic corpus of hostile and generated inputs, including 4,096 levels of nesting, is refused
