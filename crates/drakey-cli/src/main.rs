@@ -335,10 +335,12 @@ fn cmd_type(args: &[String]) -> ExitCode {
                 Action::Replace { before, text } => ("replace", *before, text.clone()),
             };
             println!(
-                "{{\"key\":\"{}\",\"action\":\"{kind}\",\"before\":{before},\"text\":\"{}\",\"word\":\"{}\"}}",
+                "{{\"key\":\"{}\",\"action\":\"{kind}\",\"before\":{before},\"text\":\"{}\",\"word\":\"{}\",\"raw_keys\":\"{}\",\"pending\":{}}}",
                 json::escape(&ch.to_string()),
                 json::escape(&text),
-                json::escape(&engine.text())
+                json::escape(&engine.text()),
+                json::escape(&engine.raw_keys()),
+                engine.is_composing(),
             );
         }
         return ExitCode::SUCCESS;

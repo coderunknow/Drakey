@@ -376,8 +376,24 @@ impl Engine {
     }
 
     /// Delete one typed key from the pending word, re-rendering the rest.
+    ///
+    /// A pending VIQR escape is cleared without eating a typed key: backspace
+    /// after `a\` removes the escape, not the `a`. When the engine is disabled
+    /// the key passes through and any open word is closed.
     pub fn backspace(&mut self) -> Action {
-        self.pending_escape = false;
+        if !self.options.enabled {
+            self.close();
+            return Action::PassThrough;
+        }
+        if self.pending_escape {
+            // The buffered escape is not a typed key: dropping it must not
+            // delete the character before the escape.
+            self.pending_escape = false;
+            return Action::Replace {
+                before: 0,
+                text: String::new(),
+            };
+        }
         if self.raw.pop().is_none() {
             return Action::PassThrough;
         }
@@ -395,12 +411,23 @@ impl Engine {
     }
 
     /// Abandon composition and restore the literal keystrokes.
+    ///
+    /// A pending VIQR escape is restored as a backslash so the restored
+    /// keystrokes can be typed again. When the engine is disabled the key
+    /// passes through and any open word is closed.
     pub fn escape(&mut self) -> Action {
-        self.pending_escape = false;
-        if self.raw.is_empty() {
+        if !self.options.enabled {
+            self.close();
             return Action::PassThrough;
         }
-        let literal: String = self.raw.iter().map(|key| key.typed).collect();
+        if self.raw.is_empty() && !self.pending_escape {
+            return Action::PassThrough;
+        }
+        let mut literal: String = self.raw.iter().map(|key| key.typed).collect();
+        if self.pending_escape {
+            literal.push('\\');
+            self.pending_escape = false;
+        }
         let before = self.shown.chars().count();
         self.raw.clear();
         self.shown.clear();
@@ -683,6 +710,63 @@ mod tests {
         assert!(e.is_composing());
         let mut e = engine(Method::Viqr);
         assert_eq!(type_keys(&mut e, "a\\s"), "as");
+    }
+
+    #[test]
+    fn viqr_backspace_clears_a_pending_escape_without_eating_a_key() {
+        let mut e = engine(Method::Viqr);
+        assert_eq!(type_keys(&mut e, "d"), "d");
+        let _ = e.key('\\');
+        // Backspace drops the buffered escape; the `d` stays.
+        assert_eq!(
+            e.backspace(),
+            Action::Replace {
+                before: 0,
+                text: String::new()
+            }
+        );
+        assert_eq!(e.raw_keys(), "d");
+        assert_eq!(e.text(), "d");
+        assert!(e.is_composing());
+        // A second backspace now removes the `d`.
+        assert_eq!(e.backspace().is_pass_through(), false);
+        assert_eq!(e.text(), "");
+        assert!(!e.is_composing());
+    }
+
+    #[test]
+    fn viqr_escape_restores_a_pending_escape() {
+        let mut e = engine(Method::Viqr);
+        let _ = e.key('\\');
+        assert_eq!(
+            e.escape(),
+            Action::Replace {
+                before: 0,
+                text: "\\".to_string()
+            }
+        );
+        assert!(!e.is_composing());
+        assert_eq!(e.text(), "");
+    }
+
+    #[test]
+    fn disabled_backspace_passes_through_and_closes() {
+        let mut e = engine(Method::Telex);
+        e.key('v');
+        e.set_enabled(false);
+        assert_eq!(e.backspace(), Action::PassThrough);
+        assert!(!e.is_composing());
+        assert_eq!(e.text(), "");
+    }
+
+    #[test]
+    fn disabled_escape_passes_through_and_closes() {
+        let mut e = engine(Method::Telex);
+        e.key('v');
+        e.set_enabled(false);
+        assert_eq!(e.escape(), Action::PassThrough);
+        assert!(!e.is_composing());
+        assert_eq!(e.text(), "");
     }
 
     #[test]

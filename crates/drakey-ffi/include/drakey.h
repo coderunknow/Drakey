@@ -54,6 +54,7 @@ int32_t drakey_engine_key(DrakeyEngine *engine, uint32_t unicode_scalar);
 int32_t drakey_engine_backspace(DrakeyEngine *engine);
 int32_t drakey_engine_escape(DrakeyEngine *engine);
 void drakey_engine_reset(DrakeyEngine *engine);
+void drakey_engine_set_enabled(DrakeyEngine *engine, uint8_t enabled);
 int32_t drakey_engine_set_tone_style(DrakeyEngine *engine, uint32_t tone_style);
 int32_t drakey_engine_set_unicode_form(DrakeyEngine *engine, uint32_t form);
 uint32_t drakey_engine_before(const DrakeyEngine *engine);
