@@ -237,7 +237,14 @@ jobs:
           cp "$settings_binary" "$stage/$settings_artifact"
           if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
           echo "checksum interpreter: $py ($($py --version))"
-          "$py" tools/artifact_checksums.py write "$stage" "$cli_artifact" "$settings_artifact"
+          if checksum_output="$("$py" tools/artifact_checksums.py write "$stage" "$cli_artifact" "$settings_artifact" 2>&1)"; then
+            echo "$checksum_output"
+          else
+            rc=$?
+            printf '%s\n' "$checksum_output"
+            echo "::error title=artifact checksum write failed::$checksum_output"
+            exit "$rc"
+          fi
           {
             printf 'commit=%s\n' "$GITHUB_SHA"
             printf 'target=%s\n' "$(rustc -vV | sed -n 's/^host: //p')"
