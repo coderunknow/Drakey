@@ -77,6 +77,9 @@ jobs:
             fi
           }
           run_check fmt cargo fmt --all -- --check
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            run_check ffi-c-header cc -std=c11 -Wall -Wextra -Werror -fsyntax-only crates/drakey-ffi/tests/c_header_smoke.c
+          fi
           run_check clippy cargo clippy --workspace --all-targets -- -D warnings
           run_check test cargo test --workspace --all-targets
           run_check doc cargo doc --workspace --no-deps

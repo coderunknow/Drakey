@@ -224,10 +224,10 @@ preedit or pass-through. Losing a word is bad; deleting a user's paragraph is un
 
 ### 7.1 C ABI v1 (`drakey-ffi`)
 
-Purpose: let Swift/ObjC (macOS) and C++ (fcitx5 facade) call the engine without exposing Rust types.
+Purpose: let platform adapters call the engine and host-policy session without exposing Rust types. The public, declaration-only header is `crates/drakey-ffi/include/drakey.h`; `tests/c_header_smoke.c` compiles every exported symbol against it in CI.
 
 ```c
-/* C ABI v1 — implemented in crates/drakey-ffi (include/drakey.h). */
+/* C ABI v1 — crates/drakey-ffi/include/drakey.h. */
 typedef struct DrakeyEngine DrakeyEngine;   /* opaque, thread-affine */
 
 uint32_t drakey_abi_version(void);                      /* == 1 */
@@ -248,18 +248,11 @@ const char *drakey_engine_text(const DrakeyEngine *engine);  /* UTF-8, NUL-termi
 
 Rules as implemented:
 
-- **No unwinding across FFI.** Every entry point wraps its body in `catch_unwind`; a panic resets the
-  engine and returns pass-through (fail-open, never fail-closed on the key path).
-- **No ownership transfer.** Returned text belongs to the engine and stays valid until the next call on
-  that handle; adapters copy it immediately. This removes the buffer-sizing negotiation from v1.
-- **Threading:** an engine is thread-affine (create, use and free on one thread). One engine per focused
-  text field.
-- **Null tolerance:** every entry point accepts null and does nothing; this makes adapter bugs
-  non-fatal.
-- **Versioning:** `drakey_abi_version()` is checked at load time; additive fields inside v1 are
-  length-prefixed. The richer `DrakeySession`/`DrakeyHost` API with per-app capabilities and JSON
-  effects is the planned v1.1, added with the first real adapter (T-109/T-110), not before — it would be
-  an untested abstraction today.
+- **No unwinding across FFI.** Entry points contain panics and return pass-through/error status; the key path is fail-open.
+- **No ownership transfer.** Returned text is UTF-8 and owned by the handle; adapters copy it before the next mutating call.
+- **Threading:** engine and session handles are thread-affine (create, use and free on one thread). The adapter owns one session per focused field/context.
+- **Null tolerance:** entry points tolerate null handles and fail open; string arguments must be null or valid NUL-terminated UTF-8.
+- **Versioning:** `drakey_abi_version()` is checked at load time and currently returns 1. Engine and session effects, security flags and capabilities are implemented in v1. They are documented in the public header; C compilation of the header is part of the Ubuntu CI checks. No Windows TSF adapter consumes this ABI yet.
 
 ### 7.2 Windows boundary
 
