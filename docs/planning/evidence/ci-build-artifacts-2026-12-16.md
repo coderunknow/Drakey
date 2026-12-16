@@ -31,16 +31,16 @@ This is a CI-only change. Performance acceptance is **N/A**: there is no expecte
 
 - The first implementation run, [49765202990](https://github.com/coderunknow/Drakey/actions/runs/49765202990), built and uploaded all four platform artifacts but failed the post-download verifier on Ubuntu and macOS; Windows x64 and Windows ARM passed. The sandbox could not retrieve the detailed action log because GitHub redirected it to a host unavailable in this environment, so the precise first-run failure is not independently confirmed. The verifier was hardened to restore Unix executable bits after artifact download before smoke execution.
 - Follow-up CI run [49766081072](https://github.com/coderunknow/Drakey/actions/runs/49766081072), source head `60df4e1a3c86140a4438dd3753a48e5730de80f6`, passed on Ubuntu, Windows x64, macOS, and Windows ARM: native release builds, pre-upload CLI/settings smoke tests, artifact upload, artifact download, manifest checks, and post-download CLI/settings behavior checks all passed.
-- Latest evidence-head CI run [49767544863](https://github.com/coderunknow/Drakey/actions/runs/49767544863) passed the platform tests, cross-target check, all four release build/upload jobs, and all four native download/execute checks. Other workflows on that head also passed: format, deny, settings, fuzz, and paired benchmarks. The benchmark remains checksum-identical and is evidence only, not a runtime-improvement claim.
+- Latest evidence-head CI run [49768074376](https://github.com/coderunknow/Drakey/actions/runs/49768074376) at `4191283a0503c4cfa454e39a026b566457e8a58c` passed the platform tests, cross-target check, all four release build/upload jobs, and all four native download/execute checks. Other workflows on that head also passed: format, deny, settings, fuzz, and paired benchmarks. The benchmark remains checksum-identical and is evidence only, not a runtime-improvement claim.
 - YAML parsing (Prettier), extracted bash syntax checks, and `git diff --check` passed locally. Rust toolchain is not installed in this sandbox; compilation and runtime validation were performed by CI.
 
 | Acceptance criterion | Status | Evidence |
 |---|---|---|
-| Build both binaries natively on Ubuntu, Windows x64, macOS, and Windows ARM | **PASS** | CI run `49767544863`, four `build native binaries` jobs |
+| Build both binaries natively on Ubuntu, Windows x64, macOS, and Windows ARM | **PASS** | CI run `49768074376`, four `build native binaries` jobs |
 | Pre-upload CLI/settings functional smoke tests | **PASS** | Same four build jobs; both binaries are run before staging |
 | Exact commit/target/compiler/version manifest and required files | **PASS** | Four staged artifact manifests; upload uses `if-no-files-found: error` |
-| Artifacts gated on test and target success; bounded retention | **PASS** | `needs: [test, targets]`, 14-day retention; run `49767544863` |
-| Download and run each platform artifact | **PASS** | Four `verify downloaded binaries` jobs in run `49767544863` |
+| Artifacts gated on test and target success; bounded retention | **PASS** | `needs: [test, targets]`, 14-day retention; run `49768074376` |
+| Download and run each platform artifact | **PASS** | Four `verify downloaded binaries` jobs in run `49768074376` |
 | Workflow syntax, shell syntax, and whitespace checks | **PASS** | Prettier YAML parse, extracted `bash -n`, `git diff --check` |
 | Engine performance change | **N/A** | CI-only change; no runtime modification or performance gain claimed |
 | Signed, installer-ready, GA release | **BLOCKED / out of scope** | No signing, installers, adapters, human app matrix, or release evidence; see GA readiness assessment |
