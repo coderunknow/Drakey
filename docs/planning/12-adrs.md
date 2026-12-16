@@ -215,21 +215,20 @@ manual installation only.
 
 ## ADR-0011 — Settings UI is one Rust codebase (`egui`), not a webview
 
-**Status:** Proposed
+**Status:** Superseded by ADR-0015
 
 **Context.** Settings are used rarely but must not compromise the product. Tauri adds a browser engine
 and per-OS webview differences; GTK/Qt add heavy native dependencies; `egui` is MIT/Apache, `unsafe`-free
 and cross-platform. **[F]**
 
-**Decision.** `drakey-settings` uses `egui/eframe`, with OS-native tray integration via a small
-platform-specific module. Candidate windows are **not** egui (they must integrate with the OS).
+**Decision (superseded by ADR-0015).** A shared egui/eframe settings window was selected initially. That implementation was removed after the dependency audit identified clipboard and bundled-font license blockers without maintainer approval. The current `drakey-settings` is a dependency-free CLI editor; native settings UI is deferred until an approved dependency and accessibility strategy exist.
 
 **Consequences.**
-- + One UI codebase, no webview, no C dependencies, permissive licence.
-- − Non-native look; accessibility is weaker than native toolkits.
-- − egui releases break APIs; pin versions.
+- + No GUI, clipboard, or bundled-font registry dependencies in the settings frontend.
+- − No graphical/tray settings experience; this remains a product usability gap.
+- − This CLI is an interim interface, not equivalent to the planned native settings shell.
 
-**Revisit if:** accessibility or polish becomes a product blocker (then per-OS native shells).
+**Revisit:** after the TSF path and a maintainer-approved UI/dependency strategy are available.
 
 ---
 
@@ -249,3 +248,46 @@ compatible reader (unknown keys ignored), newer-schema files read as defaults + 
 - − Config is plain text (fine: no secrets).
 
 **Revisit:** never; this is a one-way door we want.
+
+## ADR-0013 — Narrow BSL-1.0 exceptions for settings dependencies
+
+**Status:** Withdrawn by ADR-0015 — no exception is active
+
+**Context (historical).** The separate `drakey-settings` workspace enabled eframe's clipboard feature so users could
+paste paths and test text. Its then-resolved graph included `clipboard-win` 5.5.0 and `error-code` 3.4.0,
+both reported by `cargo-deny` as BSL-1.0. The license is not in the global allowlist, so the settings
+supply-chain job correctly failed instead of silently accepting either dependency.
+
+**Decision (withdrawn).** The clipboard-enabled GUI and both BSL-1.0 dependencies were removed. No BSL-1.0 exception is active in `deny.toml`; the historical proposal below must not be treated as approval or current policy.
+
+**Historical consequences.** These dependencies are no longer used. Their licenses remain outside the global allowlist. See ADR-0015 for the active decision.
+
+## ADR-0014 — Scoped font-license exception for settings preview
+
+**Status:** Withdrawn by ADR-0015 — no exception is active
+
+**Context (historical).** The settings workspace's Ubuntu `cargo-deny` audit rejected the `epaint_default_fonts` 0.38.1
+package's declared composite license expression because `OFL-1.1` and `Ubuntu-font-1.0` were not in the
+allowlist. The package was pulled by eframe's default-font bundle.
+
+**Decision (withdrawn).** The eframe frontend and its bundled-font dependency were removed. No OFL-1.1 or Ubuntu-font-1.0 exception is active in `deny.toml`; this historical proposal is not approval.
+
+**Historical consequences.** The settings dependency graph no longer contains this package. The CLI has no bundled font. See ADR-0015 for the active decision.
+
+---
+
+## ADR-0015 — Replace settings GUI and unapproved license exceptions with a CLI
+
+**Status:** Accepted for the current pre-alpha scope
+
+**Context.** The eframe settings application introduced clipboard and bundled-font dependencies with license identifiers that were not included in the accepted license policy. Exact-version exceptions were only proposals, not maintainer approval. The current milestone has no native IME adapter; a GUI is not needed to exercise the portable config editor and preview.
+
+**Decision.** Remove the eframe GUI, clipboard feature, and bundled default fonts. Keep a small CLI settings editor built only from the local config, core, session, and settings crates. Remove the package-specific license exceptions; keep BSL-1.0, OFL-1.1, and Ubuntu-font-1.0 outside the global allowlist. Continue to require cargo-deny in CI.
+
+**Consequences.**
+- + No unapproved license exception, external GUI runtime, clipboard backend, or bundled font is required by settings.
+- + CI exercises config `set`, `show`, `check`, and `preview` on Ubuntu, Windows, and macOS.
+- − No graphical settings window, tray, or screen-reader/accessibility audit; these are deferred, not considered complete.
+- − The CLI is an interim configuration tool and does not replace native TSF language-bar/profile UX.
+
+**Revisit if:** a maintainer approves a fully audited native GUI dependency/asset plan and the Windows adapter has reached a user-testable state.

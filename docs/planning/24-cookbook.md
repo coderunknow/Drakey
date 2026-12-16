@@ -87,15 +87,14 @@ row first.
 
 ## 6. When CI fails and you cannot read the logs
 
-The workflow writes each failing check into a PR comment (`publish failure details`). Read it with:
+For same-repository pull requests, the workflow uploads bounded failure details and writes a PR summary comment (`report failed checks`). The comment includes the test-matrix report and cross-target compiler errors when those jobs fail. Read it with:
 
 ```bash
 gh api "repos/OWNER/REPO/issues/PR/comments?per_page=100" \
   -q '[.[] | select(.user.login=="github-actions[bot]")] | .[-1].body'
 ```
 
-The comment contains the exact `fmt` diff, compiler errors, or the CLI mismatch. It is deleted before
-merge; it exists only as a transport for machines that cannot download action logs.
+For fork pull requests, the comment job is intentionally skipped because the workflow does not grant write access to fork code; download the `ci-report-<os>` or `ci-report-targets` artifact from the failed Actions run instead. The bounded report is a convenience for clients that cannot download full runner logs. Failures outside the test and cross-target checks may have only a job result and run link.
 
 ---
 

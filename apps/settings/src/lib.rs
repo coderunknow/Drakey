@@ -1,19 +1,46 @@
-//! The settings that the Drakey settings window edits, and the rules for
+//! The settings that the Drakey settings CLI edits, and the rules for
 //! saving them to the configuration file.
 //!
-//! The window owns four settings: the method, the tone placement, the inline
+//! The CLI owns four settings: the method, the tone placement, the inline
 //! policy and the Unicode form. Every other line of the file (the application
 //! rules, the profiles, the method files and the comments) is kept as it was.
 //! A file is written only when its new text still loads with the chosen
 //! settings, so a save can never leave a file that Drakey refuses.
 
+use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use drakey_config::Config;
 use drakey_core::{Action, Engine, Method, Options, ToneStyle, UnicodeForm};
 use drakey_session::InlineEdit;
 
-/// The settings the window edits.
+/// Largest settings document accepted by the settings application.
+pub const MAX_SETTINGS_FILE_BYTES: u64 = 1024 * 1024;
+
+/// Maximum UTF-8 input size rendered by a settings preview.
+pub const MAX_TRIAL_BYTES: usize = 64 * 1024;
+
+/// Read a settings file without allowing an unexpectedly large file to exhaust memory.
+///
+/// # Errors
+///
+/// Returns an I/O error if the file cannot be read, is not UTF-8, or exceeds the limit.
+pub fn read_settings_file(path: &Path) -> std::io::Result<String> {
+    let file = std::fs::File::open(path)?;
+    let mut text = String::new();
+    file.take(MAX_SETTINGS_FILE_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_SETTINGS_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("settings file exceeds {MAX_SETTINGS_FILE_BYTES} bytes"),
+        ));
+    }
+    Ok(text)
+}
+
+/// The settings the command-line editor changes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Settings {
     /// The input method.
@@ -56,7 +83,7 @@ impl Settings {
 /// # Errors
 ///
 /// Returns the reason when nothing should be written: the file names a method
-/// by id (the window would overwrite that id), the file does not load, or the
+/// by id (the editor would overwrite that id), the file does not load, or the
 /// new text does not load with the chosen settings.
 pub fn apply(original: &str, settings: &Settings) -> Result<String, String> {
     if !original.trim().is_empty() {
@@ -114,7 +141,16 @@ pub fn apply(original: &str, settings: &Settings) -> Result<String, String> {
     Ok(text)
 }
 
-/// Types `keys` with the settings, one word per line, as the playground does.
+/// Render the settings preview only when its UTF-8 input is within the work bound.
+#[must_use]
+pub fn preview_text(settings: &Settings, keys: &str) -> Option<String> {
+    if keys.len() > MAX_TRIAL_BYTES {
+        return None;
+    }
+    Some(type_text(settings, keys))
+}
+
+/// Types keys as the playground does, one word per line.
 #[must_use]
 pub fn type_text(settings: &Settings, keys: &str) -> String {
     let mut engine = Engine::new(settings.options());
@@ -143,18 +179,72 @@ fn type_line(engine: &mut Engine, keys: &str) -> String {
     buffer
 }
 
-/// Writes `text` to `path` through a temporary file in the same directory, so
-/// that a failed write leaves the previous file in place.
+/// Writes `text` to `path` through a uniquely created temporary file in the same
+/// directory, so a failed write leaves the previous file in place. On Unix the
+/// temporary (and therefore the replacement) is user-readable/writable only.
 ///
 /// # Errors
 ///
 /// Returns the error of the write or of the rename.
 pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = Path::new(&temporary);
-    std::fs::write(temporary, text)?;
-    std::fs::rename(temporary, path)
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let (temporary, mut file) = create_temporary_file(path, &NEXT_TEMP)?;
+    let write_result = (|| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    })();
+    if let Err(error) = write_result {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Allocates a same-directory temporary without ever opening the destination
+/// itself, even when the user chose a name matching a temporary candidate.
+fn create_temporary_file(
+    path: &Path,
+    sequence_counter: &AtomicU64,
+) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    for _ in 0..32 {
+        let sequence = sequence_counter.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(".drakey-{}-{sequence}.tmp", std::process::id()));
+        // Compare ASCII case-insensitively: Windows and some macOS volumes
+        // treat differently cased names as the same path. Opening such a
+        // candidate could expose a partial settings document as the destination.
+        if candidate
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .zip(path.file_name().and_then(std::ffi::OsStr::to_str))
+            .is_some_and(|(candidate, destination)| candidate.eq_ignore_ascii_case(destination))
+        {
+            continue;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        match options.open(&candidate) {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "could not allocate a unique temporary settings file",
+    ))
 }
 
 fn method_name(method: Method) -> &'static str {
@@ -189,7 +279,7 @@ fn unicode_name(form: UnicodeForm) -> &'static str {
 }
 
 /// `text`, with the comment that `old` ends with, so a replaced setting keeps
-/// its note. The values the window writes never contain `#`.
+/// its note. The values the editor writes never contain `#`.
 fn with_comment(old: &str, text: &str) -> String {
     match old.find('#') {
         Some(at) => format!("{text} {}", old.get(at..).unwrap_or_default()),
@@ -216,6 +306,8 @@ fn first_table(lines: &[String]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{apply, type_text, write_atomically, Settings};
+    use std::io::Write;
+
     use drakey_config::Config;
     use drakey_core::{Method, ToneStyle, UnicodeForm};
     use drakey_session::InlineEdit;
@@ -296,6 +388,17 @@ mod tests {
     }
 
     #[test]
+    fn preview_pauses_for_oversized_paste_without_changing_the_input() {
+        let input = "a".repeat(super::MAX_TRIAL_BYTES + 1);
+        assert_eq!(super::preview_text(&Settings::default(), &input), None);
+        assert_eq!(input.len(), super::MAX_TRIAL_BYTES + 1);
+        assert_eq!(
+            super::preview_text(&Settings::default(), "vieejt"),
+            Some("việt".to_string())
+        );
+    }
+
+    #[test]
     fn decomposed_output_is_chosen_by_the_form() {
         let nfd = Settings {
             unicode: UnicodeForm::Nfd,
@@ -307,6 +410,117 @@ mod tests {
     }
 
     #[test]
+    fn settings_file_reader_enforces_the_size_limit() {
+        let dir = std::env::temp_dir().join(format!("drakey-settings-read-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join("drakey.toml");
+        let limit = super::MAX_SETTINGS_FILE_BYTES as usize;
+        std::fs::write(&path, "#".repeat(limit)).expect("write exactly-sized config");
+        let accepted = super::read_settings_file(&path);
+        std::fs::write(&path, "#".repeat(limit + 1)).expect("write oversized config");
+        let refused = super::read_settings_file(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(accepted, Ok(text) if text.len() == limit));
+        let error = refused.expect_err("oversized settings file is refused");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_precreated_legacy_temp_symlink_is_never_followed() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("drakey-settings-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join("drakey.toml");
+        let sentinel = dir.join("sentinel");
+        let legacy_temp = dir.join("drakey.toml.tmp");
+        std::fs::write(&sentinel, "keep me").expect("sentinel");
+        symlink(&sentinel, &legacy_temp).expect("legacy temporary symlink");
+        write_atomically(&path, "schema = 1\n").expect("save");
+        let sentinel_text = std::fs::read_to_string(&sentinel).expect("sentinel contents");
+        let saved = std::fs::read_to_string(&path).expect("saved config");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(sentinel_text, "keep me");
+        assert_eq!(saved, "schema = 1\n");
+    }
+
+    #[test]
+    fn a_case_insensitive_temporary_candidate_never_creates_the_destination_early() {
+        use std::sync::atomic::AtomicU64;
+
+        let dir =
+            std::env::temp_dir().join(format!("drakey-settings-collision-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let destination_name = format!(".DRAKEY-{}-0.TMP", std::process::id());
+        let path = dir.join(destination_name);
+        let sequence = AtomicU64::new(0);
+
+        let (temporary, mut file) = super::create_temporary_file(&path, &sequence)
+            .expect("allocator skips the destination collision");
+        file.write_all(b"complete settings")
+            .expect("write temporary");
+        assert_eq!(sequence.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert!(
+            !path.exists(),
+            "destination must not be exposed before rename"
+        );
+        assert_ne!(temporary, path);
+        drop(file);
+        std::fs::remove_file(&temporary).expect("remove temporary");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn long_configuration_names_still_save_with_a_short_temporary_name() {
+        let dir = std::env::temp_dir().join(format!("drakey-settings-long-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join(format!("{}.toml", "a".repeat(245)));
+        write_atomically(&path, "schema = 1\n").expect("save long filename");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("saved config"),
+            "schema = 1\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_writes_leave_one_complete_settings_file() {
+        let dir = std::env::temp_dir().join(format!("drakey-settings-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let path = dir.join("drakey.toml");
+        let writers = (0..8)
+            .map(|writer| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let text = format!("schema = 1\n# writer = {writer}\n");
+                    write_atomically(&path, &text).expect("concurrent save");
+                    text
+                })
+            })
+            .collect::<Vec<_>>();
+        let expected = writers
+            .into_iter()
+            .map(|writer| writer.join().expect("writer thread"))
+            .collect::<Vec<_>>();
+        let saved = std::fs::read_to_string(&path).expect("saved config");
+        let files = std::fs::read_dir(&dir)
+            .expect("directory contents")
+            .filter_map(Result::ok)
+            .count();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            expected.contains(&saved),
+            "saved file must be one complete write"
+        );
+        assert!(
+            Config::parse(&saved).is_ok(),
+            "saved TOML must parse: {saved:?}"
+        );
+        assert_eq!(files, 1, "concurrent temporary files were left behind");
+    }
+
+    #[test]
     fn writing_replaces_the_file_and_leaves_no_temporary() {
         let dir = std::env::temp_dir().join(format!("drakey-settings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
@@ -314,9 +528,22 @@ mod tests {
         write_atomically(&path, "schema = 1\n").expect("first write");
         write_atomically(&path, "schema = 1\nmethod = \"vni\"\n").expect("second write");
         let read = std::fs::read_to_string(&path).expect("read");
-        let temporary_left = dir.join("drakey.toml.tmp").exists();
+        let files = std::fs::read_dir(&dir)
+            .expect("directory contents")
+            .filter_map(Result::ok)
+            .count();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path)
+                .expect("metadata")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600, "settings must be private to the user");
+        }
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(read, "schema = 1\nmethod = \"vni\"\n");
-        assert!(!temporary_left);
+        assert_eq!(files, 1, "temporary file was left behind");
     }
 }

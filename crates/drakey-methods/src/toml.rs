@@ -1,6 +1,6 @@
 //! A dependency-free reader for the subset of TOML that method files use.
 //!
-//! The workspace has no external crates (see
+//! The portable root workspace has no registry crates (see
 //! `docs/planning/06-rust-stack-and-licenses.md` §4), so method files are
 //! read by a small parser that covers exactly what the schema needs:
 //!
@@ -120,8 +120,25 @@ impl std::error::Error for Error {}
 /// A parsed document: the root table.
 pub type Document = BTreeMap<String, Value>;
 
+/// Maximum size for a single human-authored method, configuration or policy document.
+pub const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
+
+/// Maximum number of tables, key/value assignments and array elements in one document.
+///
+/// The parser checks duplicate and conflicting table paths while reading. This
+/// cap bounds both its work and the allocations made for attacker-controlled
+/// collections, in addition to the byte and nesting limits.
+pub const MAX_DOCUMENT_ITEMS: usize = 2048;
+
 /// Parse a TOML document.
 pub fn parse(input: &str) -> Result<Document, Error> {
+    if input.len() > MAX_DOCUMENT_BYTES {
+        return Err(Error {
+            line: 1,
+            column: 1,
+            message: format!("document exceeds {MAX_DOCUMENT_BYTES} bytes"),
+        });
+    }
     Parser::new(input).document()
 }
 
@@ -151,6 +168,7 @@ struct Parser<'a> {
     line: usize,
     column: usize,
     depth: usize,
+    items: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -161,6 +179,7 @@ impl<'a> Parser<'a> {
             line: 1,
             column: 1,
             depth: 0,
+            items: 0,
         }
     }
 
@@ -183,6 +202,17 @@ impl<'a> Parser<'a> {
             column: self.column,
             message: message.into(),
         }
+    }
+
+    /// Accounts for one syntactic item before allocating or comparing it.
+    fn count_item(&mut self) -> Result<(), Error> {
+        self.items += 1;
+        if self.items > MAX_DOCUMENT_ITEMS {
+            return Err(self.error(format!(
+                "document exceeds the {MAX_DOCUMENT_ITEMS}-item limit"
+            )));
+        }
+        Ok(())
     }
 
     fn peek(&self) -> Option<char> {
@@ -291,6 +321,7 @@ impl<'a> Parser<'a> {
                     return Err(self.error("expected ']' to close the table header"));
                 }
                 self.finish_line()?;
+                self.count_item()?;
                 // A header inside an array of tables belongs to the last
                 // element of that array: `[[a]]` followed by `[[a.b]]` means
                 // `b` inside the first element of `a`.
@@ -337,6 +368,7 @@ impl<'a> Parser<'a> {
             if !self.eat('=') {
                 return Err(self.error("expected '=' after the key"));
             }
+            self.count_item()?;
             let value = self.value()?;
             self.finish_line()?;
             let mut full = current.clone();
@@ -528,6 +560,7 @@ impl<'a> Parser<'a> {
             if self.peek().is_none() {
                 return Err(self.error("unterminated array"));
             }
+            self.count_item()?;
             items.push(self.value()?);
             self.skip_blanks();
             if self.eat(',') {
@@ -548,6 +581,7 @@ impl<'a> Parser<'a> {
         }
         loop {
             self.skip_spaces();
+            self.count_item()?;
             let path = self.key_path()?;
             self.skip_spaces();
             if !self.eat('=') {
@@ -798,6 +832,47 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{parse, Value};
+
+    #[test]
+    fn enforces_the_document_size_limit_at_its_boundary() {
+        let exact = "#".repeat(super::MAX_DOCUMENT_BYTES);
+        assert!(
+            parse(&exact).is_ok(),
+            "a document exactly at the limit is valid"
+        );
+        let oversized = "#".repeat(super::MAX_DOCUMENT_BYTES + 1);
+        let error = parse(&oversized).expect_err("oversized document");
+        assert!(error.message.contains("exceeds"), "{error}");
+    }
+
+    #[test]
+    fn enforces_the_document_item_limit_at_its_boundary() {
+        let exact = (0..super::MAX_DOCUMENT_ITEMS)
+            .map(|index| format!("key{index} = 1\n"))
+            .collect::<String>();
+        assert!(
+            parse(&exact).is_ok(),
+            "a document exactly at the item limit is valid"
+        );
+        let oversized = format!("{exact}key{} = 1\n", super::MAX_DOCUMENT_ITEMS);
+        let error = parse(&oversized).expect_err("too many items");
+        assert!(error.message.contains("item limit"), "{error}");
+    }
+
+    #[test]
+    fn array_elements_share_the_document_item_budget() {
+        let at_limit = format!(
+            "values = [{}]\n",
+            vec!["0"; super::MAX_DOCUMENT_ITEMS - 1].join(",")
+        );
+        assert!(parse(&at_limit).is_ok(), "assignment plus values at limit");
+        let over_limit = format!(
+            "values = [{}]\n",
+            vec!["0"; super::MAX_DOCUMENT_ITEMS].join(",")
+        );
+        let error = parse(&over_limit).expect_err("too many array elements");
+        assert!(error.message.contains("item limit"), "{error}");
+    }
 
     #[test]
     fn reads_a_table_of_scalars() {

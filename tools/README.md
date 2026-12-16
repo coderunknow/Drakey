@@ -7,6 +7,7 @@ part of the build and nothing in `crates/` depends on them.
 |---|---|
 | `simulate.py` | A model of the composition engine: the letter model, the tone placement, the rules of the four methods and the keystroke loop. |
 | `check_transcripts.py` | Runs the model over the golden transcripts and reports every row that does not match. |
+| `artifact_checksums.py` | Writes or verifies a deterministic SHA-256 manifest for explicitly named CI binaries. |
 
 ## Why a second implementation
 

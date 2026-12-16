@@ -9,9 +9,6 @@ on:
 
 permissions:
   contents: read
-  checks: write
-  pull-requests: write
-  issues: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -25,23 +22,18 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # windows-11-arm is named by Phase 0 exit criterion 1. It stays non-blocking
-    # until it has passed on its own (14-roadmap, Phase 0 risks).
-    continue-on-error: ${{ matrix.experimental == true }}
+    # Windows ARM64 has passed repeatedly; keep it in the blocking matrix.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        include:
-          - os: windows-11-arm
-            experimental: true
+        os: [ubuntu-latest, windows-latest, macos-latest, windows-11-arm]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: toolchain
         shell: bash
         run: rustc --version && cargo --version
@@ -85,20 +77,27 @@ jobs:
             fi
           }
           run_check fmt cargo fmt --all -- --check
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            run_check ffi-c-header cc -std=c11 -Wall -Wextra -Werror -fsyntax-only crates/drakey-ffi/tests/c_header_smoke.c
+            run_check ffi-c-abi-runtime bash -c 'cargo build --quiet -p drakey-ffi && cc -std=c11 -Wall -Wextra -Werror crates/drakey-ffi/tests/c_abi_runtime_smoke.c -L target/debug -ldrakey_ffi -o "$RUNNER_TEMP/drakey-ffi-smoke" && LD_LIBRARY_PATH="$PWD/target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$RUNNER_TEMP/drakey-ffi-smoke"'
+          fi
           run_check clippy cargo clippy --workspace --all-targets -- -D warnings
           run_check test cargo test --workspace --all-targets
           run_check doc cargo doc --workspace --no-deps
           run_check model-transcripts bash -c 'if command -v python3 >/dev/null 2>&1; then python3 tools/check_transcripts.py; else python tools/check_transcripts.py; fi'
+          run_check artifact-checksum-tests bash -c 'if command -v python3 >/dev/null 2>&1; then python3 -m unittest tools/test_artifact_checksums.py -v; else python -m unittest tools/test_artifact_checksums.py -v; fi'
           run_check cli-check-telex cargo run --quiet -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
           run_check cli-check-stdin bash -c 'cat crates/drakey-core/tests/data/vni.tsv | cargo run --quiet -p drakey-cli -- check --method vni -'
           run_check cli-check-simple cargo run --quiet -p drakey-cli -- check --method simple-telex crates/drakey-core/tests/data/simple-telex.tsv
           run_check cli-check-vni cargo run --quiet -p drakey-cli -- check --method vni crates/drakey-core/tests/data/vni.tsv
           run_check cli-check-viqr cargo run --quiet -p drakey-cli -- check --method viqr crates/drakey-core/tests/data/viqr.tsv
           run_check cli-replay cargo run --quiet -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+          run_check cli-replay-editing-keys cargo run --quiet -p drakey-cli -- replay crates/drakey-cli/tests/editing-keys.jsonl
           run_check cli-method-check cargo run --quiet -p drakey-cli -- method check data/methods/telex.toml data/methods/simple-telex.toml data/methods/vni.toml data/methods/viqr.toml
           run_check cli-method-strict cargo run --quiet -p drakey-cli -- method check --strict data/methods/telex.toml data/methods/simple-telex.toml data/methods/vni.toml data/methods/viqr.toml
           run_check cli-methods-dir bash -c 'cargo run --quiet -p drakey-cli -- methods --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml | grep -q "demo.toml: ok: demo"'
-          run_check cli-diagnose bash -c 'cargo run --quiet -p drakey-cli -- diagnose --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml | grep -q "method files: 1 checked, 0 failing"'
+          run_check cli-diagnose bash -c 'out=$(cargo run --quiet -p drakey-cli -- diagnose --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml) && printf "%s\n" "$out" | grep -q "method files: 1 checked, 0 failing" && ! printf "%s\n" "$out" | grep -F "$PWD"'
+          run_check cli-diagnose-json bash .github/scripts/check-diagnose-json.sh
           run_check cli-method-type cargo run --quiet -p drakey-cli -- type --method-file data/methods/telex.toml vieejt
           run_check cli-app-policy cargo run --quiet -p drakey-cli -- apps data/apps/preedit.toml
           run_check cli-config-check cargo run --quiet -p drakey-cli -- config check data/config/drakey.toml
@@ -115,8 +114,11 @@ jobs:
           run_check cli-json cargo run --quiet -p drakey-cli -- type --json vieejt
           # ASCII only, so the check does not depend on the encoding of the runner.
           run_check cli-nfd cargo run --quiet -p drakey-cli -- type --nfd vieejt
+          run_check cli-validate-batch bash -c 'printf "việt\nnam\n" | cargo run --quiet -p drakey-cli -- validate --stdin | grep -q "line 2: nam: valid"'
+          run_check cli-validate-batch-json bash -c 'printf "việt\n" | cargo run --quiet -p drakey-cli -- validate --stdin --json | grep -q "\"valid\":true"'
           run_check cli-version cargo run --quiet -p drakey-cli -- --version
-          run_check cli-bench-json bash -c 'cargo run --quiet -p drakey-cli -- bench --iters 100 --json | grep -q p99_us'
+          run_check cli-bench-json bash -c 'out=$(cargo run --quiet -p drakey-cli -- bench --iters 100 --json --max-p99-us 5000) && [ "$(printf "%s\n" "$out" | wc -l)" -eq 1 ] && printf "%s\n" "$out" | grep -q p99_us'
+          run_check cli-config-method-sources bash .github/scripts/check-method-config.sh
           if [ "$RUNNER_OS" = "Linux" ]; then
             # The playground end to end: the real binary, a real socket, the page, a
             # typed word, and a cross-site POST refused. The server is stopped afterwards.
@@ -125,84 +127,13 @@ jobs:
             run_check msrv bash -c 'rustup toolchain install 1.75 --profile minimal --no-self-update && cargo +1.75 check --workspace --all-targets'
           fi
           exit "$fail"
-      - name: the configuration may name the method file
-        shell: bash
-        run: |
-          set -e
-          mkdir -p .tmp-cfg/methods
-          # A method file that turns the key `z` into the letter `q`: the
-          # output is plain ASCII, so the check does not depend on the
-          # encoding of the runner.
-          cat > .tmp-cfg/methods/ascii.toml <<'EOF'
-          schema = 1
-          id = "ascii-check"
-
-          [[rule]]
-          key = "z"
-          kind = "insert"
-          text = "q"
-          priority = 100
-          EOF
-          cat > .tmp-cfg/drakey.toml <<'EOF'
-          schema = 1
-          method_file = "methods/ascii.toml"
-          EOF
-          out=$(cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/drakey.toml z)
-          if [ "$out" != "q" ]; then
-            echo "the method file of the configuration was not used: $out" >&2
-            exit 1
-          fi
-          # A configuration that names a method file that is not there is an
-          # error, never a silent default.
-          cat > .tmp-cfg/missing.toml <<'EOF'
-          schema = 1
-          method_file = "methods/nope.toml"
-          EOF
-          if cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/missing.toml z; then
-            echo "a missing method file must be an error" >&2
-            exit 1
-          fi
-          # A method id names a file in the implicit methods directory beside the
-          # configuration (spec 08 §3): no method_file line is needed.
-          cat > .tmp-cfg/by-id.toml <<'EOF'
-          schema = 1
-          method = "ascii-check"
-          EOF
-          out=$(cargo run --quiet -p drakey-cli -- type --config .tmp-cfg/by-id.toml z)
-          if [ "$out" != "q" ]; then
-            echo "the method id was not found in the methods directory: $out" >&2
-            exit 1
-          fi
-          rm -rf .tmp-cfg
-      - name: publish failure details
+      - name: upload bounded check details for the PR summary
         if: failure() && github.event_name == 'pull_request'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          set +e
-          report="$RUNNER_TEMP/ci-report.md"
-          {
-            echo "### CI failure: ${{ matrix.os }}"
-            echo
-            echo "Commit: $GITHUB_SHA"
-            echo
-            if [ -s "$report" ]; then
-              cat "$report"
-            else
-              echo "(no report written; tail of the raw log follows)"
-              echo '```'
-              tail -80 "$RUNNER_TEMP/all.log" 2>/dev/null || echo "no log"
-              echo '```'
-            fi
-          } > "$RUNNER_TEMP/comment.md"
-          # GitHub rejects a comment body above ~64 KiB, so the report is
-          # capped; the full log stays in the runner.
-          head -c 60000 "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/comment.trimmed"
-          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.trimmed" > "$RUNNER_TEMP/comment.json"
-          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"
-
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-report-${{ matrix.os }}
+          path: ${{ runner.temp }}/ci-report.md
+          if-no-files-found: ignore
   targets:
     # Compile-only checks for the platforms without a runner in the matrix. A
     # passing check means the code compiles for the target, not that a binary
@@ -211,16 +142,215 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: i686-pc-windows-msvc,aarch64-pc-windows-msvc,x86_64-apple-darwin,aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: check every target
         shell: bash
         run: |
-          set -e
+          set +e
+          report="$RUNNER_TEMP/ci-report.md"
+          : > "$report"
+          fail=0
           for target in i686-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin; do
             echo "== $target"
-            cargo check --workspace --target "$target"
+            output=$(cargo check --workspace --target "$target" 2>&1)
+            result=$?
+            if [ "$result" -ne 0 ]; then
+              fail=1
+              {
+                echo "## $target (exit $result)"
+                echo '```'
+                printf '%s\n' "$output" | head -400
+                echo '```'
+              } >> "$report"
+              summary="$(printf '%s\n' "$output" | head -12 | awk '{ gsub(/%/, "%25"); printf "%s%%0A", $0 }')"
+              echo "::error title=$target check failed::$summary"
+            fi
           done
+          exit "$fail"
+      - name: upload bounded target-check details
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-report-targets
+          path: ${{ runner.temp }}/ci-report.md
+          if-no-files-found: ignore
+
+  build-artifacts:
+    name: build native binaries (${{ matrix.os }})
+    # Do not publish even temporary binaries unless every test and target check
+    # has passed. These are CI outputs, not signed release packages.
+    needs: [test, targets]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            apps/settings -> target
+      - name: build release binaries
+        run: |
+          cargo build --release -p drakey-cli
+          cargo build --release --manifest-path apps/settings/Cargo.toml
+      - name: smoke test and stage binaries
+        shell: bash
+        run: |
+          set -eEuo pipefail
+          trap 'rc=$?; echo "::error title=artifact staging failed::line ${LINENO}: ${BASH_COMMAND} (exit ${rc})"; exit "$rc"' ERR
+          if [[ "$RUNNER_OS" == Windows* ]]; then
+            cli_binary="target/release/drakey.exe"
+            settings_binary="apps/settings/target/release/drakey-settings.exe"
+            cli_artifact="drakey.exe"
+            settings_artifact="drakey-settings.exe"
+          else
+            cli_binary="target/release/drakey"
+            settings_binary="apps/settings/target/release/drakey-settings"
+            cli_artifact="drakey"
+            settings_artifact="drakey-settings"
+          fi
+          cli_version="$("$cli_binary" --version)"
+          test "$("$cli_binary" type --method telex vieejt)" = "việt"
+          settings_version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' apps/settings/Cargo.toml | head -n 1)"
+          test -n "$settings_version"
+          "$settings_binary" --help > "$RUNNER_TEMP/drakey-settings-help.txt"
+          grep -q 'preview TEXT' "$RUNNER_TEMP/drakey-settings-help.txt"
+          settings_file="$RUNNER_TEMP/drakey-settings-artifact.toml"
+          rm -f "$settings_file"
+          "$settings_binary" --file "$settings_file" set method vni
+          test "$("$settings_binary" --file "$settings_file" preview vie6t5)" = "việt"
+          echo "artifact platform: RUNNER_OS=$RUNNER_OS; CLI=$cli_artifact; settings=$settings_artifact"
+          stage=drakey-binaries-artifact
+          mkdir -p "$stage"
+          cp "$cli_binary" "$stage/$cli_artifact"
+          cp "$settings_binary" "$stage/$settings_artifact"
+          python_stage="$stage"
+          if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
+          echo "checksum interpreter: $py ($($py --version)); stage=$python_stage"
+          if checksum_output="$("$py" tools/artifact_checksums.py write "$python_stage" "$cli_artifact" "$settings_artifact" 2>&1)"; then
+            echo "$checksum_output"
+          else
+            rc=$?
+            printf '%s\n' "$checksum_output"
+            echo "::error title=artifact checksum write failed::$checksum_output"
+            exit "$rc"
+          fi
+          {
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'target=%s\n' "$(rustc -vV | sed -n 's/^host: //p')"
+            printf 'rustc=%s\n' "$(rustc --version)"
+            printf 'cargo=%s\n' "$(cargo --version)"
+            printf 'cli_version=%s\n' "$cli_version"
+            printf 'settings_version=%s\n' "$settings_version"
+          } > "$stage/manifest.txt"
+          cat "$stage/manifest.txt"
+      - name: upload native binaries artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drakey-binaries-${{ matrix.os }}-${{ github.sha }}
+          path: drakey-binaries-artifact/
+          if-no-files-found: error
+          retention-days: 14
+
+  verify-artifacts:
+    name: verify downloaded binaries (${{ matrix.os }})
+    needs: build-artifacts
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: download this runner's artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: drakey-binaries-${{ matrix.os }}-${{ github.sha }}
+          path: artifact
+      - name: verify manifest and run packaged binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(sed -n 's/^commit=//p' artifact/manifest.txt)" = "$GITHUB_SHA"
+          target="$(sed -n 's/^target=//p' artifact/manifest.txt)"
+          test -n "$target"
+          grep -Eq '^rustc=rustc .+' artifact/manifest.txt
+          grep -Eq '^cargo=cargo .+' artifact/manifest.txt
+          cli_version="$(sed -n 's/^cli_version=//p' artifact/manifest.txt)"
+          settings_version="$(sed -n 's/^settings_version=//p' artifact/manifest.txt)"
+          test -n "$cli_version"
+          test -n "$settings_version"
+          if [[ "$RUNNER_OS" == Windows* ]]; then
+            cli_binary=artifact/drakey.exe
+            settings_binary=artifact/drakey-settings.exe
+          else
+            cli_binary=artifact/drakey
+            settings_binary=artifact/drakey-settings
+          fi
+          test -s "$cli_binary"
+          test -s "$settings_binary"
+          if command -v python3 >/dev/null 2>&1; then py=python3; else py=python; fi
+          "$py" tools/artifact_checksums.py verify artifact "${cli_binary#artifact/}" "${settings_binary#artifact/}"
+          if [[ "$RUNNER_OS" != Windows* ]]; then
+            # Actions artifacts are ZIPs and do not retain Unix executable bits.
+            chmod +x "$cli_binary" "$settings_binary"
+          fi
+          test "$("$cli_binary" --version)" = "$cli_version"
+          test "$("$cli_binary" type --method telex vieejt)" = "việt"
+          "$settings_binary" --help | grep -q 'preview TEXT'
+          settings_file="$RUNNER_TEMP/drakey-settings-downloaded-artifact.toml"
+          rm -f "$settings_file"
+          "$settings_binary" --file "$settings_file" set method vni
+          test "$("$settings_binary" --file "$settings_file" preview vie6t5)" = "việt"
+
+  report:
+    name: report failed checks
+    if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [test, targets]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: download bounded check details
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: ci-report-*
+          path: ${{ runner.temp }}/ci-reports
+      - name: link the failed run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TEST_RESULT: ${{ needs.test.result }}
+          TARGET_RESULT: ${{ needs.targets.result }}
+        run: |
+          report="$RUNNER_TEMP/comment.md"
+          {
+            printf 'CI checks failed.\n\n- Test matrix: %s\n- Cross-target checks: %s\n\n[Open the workflow run](%s) for full logs.\n' "$TEST_RESULT" "$TARGET_RESULT" "$RUN_URL"
+            for file in "$RUNNER_TEMP"/ci-reports/ci-report-*/*.md; do
+              [ -f "$file" ] || continue
+              printf '\n'
+              cat "$file"
+            done
+          } > "$report"
+          head -c 55000 "$report" > "$RUNNER_TEMP/comment.trimmed"
+          jq -Rs '{body: .}' "$RUNNER_TEMP/comment.trimmed" > "$RUNNER_TEMP/comment.json"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --input "$RUNNER_TEMP/comment.json"

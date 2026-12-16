@@ -18,12 +18,14 @@ USAGE:
   drakey type [--method M] [--method-file F] [--config F] [--profile P] [--tone-style S]
               [--macros F] [--nfd] [--json] <keys>
   drakey type [--method M] [--config F] [--profile P] [--tone-style S] [--nfd] --stdin
+               (standard input capped at 64 MiB)
   drakey shell [--method M] [--tone-style S] [--nfd]   (type a line, read the text; :quit ends)
   drakey serve [--bind ADDR] [--allow-host NAME]...   (browser playground; 127.0.0.1:7878)
   drakey check <transcript.tsv|->...   (\"-\" reads standard input)
   drakey replay <transcript.jsonl> [--method M] [--tone-style S]
   drakey bench [--method M] [--iters N] [--max-p99-us US] [--json]
   drakey validate <word>
+  drakey validate --stdin [--json]   (validate one word per input line; input capped at 1 MiB)
   drakey method check [--strict] <method.toml>...
   drakey config check <config.toml>...
   drakey config show <config.toml> [--profile P]
@@ -31,7 +33,7 @@ USAGE:
   drakey apps <policy.toml>
   drakey methods [--config F]   (with a config: also the method files of its method_dir
                                  and of its methods directory)
-  drakey diagnose [--config F]  (text-free report for a bug report: no typed text, no full paths)
+  drakey diagnose [--config F] [--json]  (text-free report; no typed text or full paths)
   drakey --version | --help
 
 METHODS: telex, simple-telex, vni, viqr
@@ -39,7 +41,7 @@ STYLES:  old, new
 FORMS:   nfc (default), nfd
 
 TSV format:    keys<TAB>expected        (one word per line, `#` comment)
-JSONL format:  {\"seq\":1,\"key\":{\"ch\":\"v\"},\"expect\":{...}}
+JSONL format:  key {\"ch\":\"v\"} or {\"code\":\"backspace\"}/{\"code\":\"escape\"}
                see docs/planning/15-test-benchmark.md §3.";
 
 fn main() -> ExitCode {
@@ -78,75 +80,57 @@ fn main() -> ExitCode {
     }
 }
 
-fn set_method(options: &mut Options, value: &str) {
-    match Method::parse(value) {
-        Some(method) => options.method = method,
-        None => eprintln!("warning: unknown method {value:?}, keeping default"),
-    }
-}
-
-fn set_style(options: &mut Options, value: &str) {
-    match value {
-        "new" => options.tone_style = ToneStyle::New,
-        "old" => options.tone_style = ToneStyle::Old,
-        _ => eprintln!("warning: unknown tone style {value:?}, keeping default"),
-    }
-}
-
-fn set_unicode(options: &mut Options, value: &str) {
-    match UnicodeForm::parse(value) {
-        Some(form) => options.unicode = form,
-        None => eprintln!("warning: unknown Unicode form {value:?}, keeping default"),
-    }
-}
-
-fn parse_options(args: &[String]) -> (Options, Vec<String>) {
+fn parse_options(args: &[String]) -> Result<(Options, Vec<String>), String> {
     parse_options_with(args, Options::default())
+}
+
+fn option_value<'a>(
+    args: &'a [String],
+    index: usize,
+    arg: &'a str,
+    name: &str,
+) -> Result<&'a str, String> {
+    if let Some(value) = arg
+        .strip_prefix(name)
+        .and_then(|rest| rest.strip_prefix('='))
+    {
+        return Ok(value);
+    }
+    if arg == name {
+        return args
+            .get(index + 1)
+            .map(String::as_str)
+            .ok_or_else(|| format!("{name} needs a value"));
+    }
+    Err(format!("{name} needs a value"))
 }
 
 /// Parses the options, starting from `base`.
 ///
 /// A configuration file provides the base, so a flag on the command line
 /// always wins over the file.
-fn parse_options_with(args: &[String], base: Options) -> (Options, Vec<String>) {
+fn parse_options_with(args: &[String], base: Options) -> Result<(Options, Vec<String>), String> {
     let mut options = base;
     let mut positional = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
-        if let Some(value) = arg.strip_prefix("--method=") {
-            set_method(&mut options, value);
-            index += 1;
-        } else if arg == "--method" {
-            match args.get(index + 1) {
-                Some(value) => {
-                    set_method(&mut options, value);
-                    index += 2;
-                }
-                None => index += 1,
-            }
-        } else if let Some(value) = arg.strip_prefix("--tone-style=") {
-            set_style(&mut options, value);
-            index += 1;
-        } else if arg == "--tone-style" {
-            match args.get(index + 1) {
-                Some(value) => {
-                    set_style(&mut options, value);
-                    index += 2;
-                }
-                None => index += 1,
-            }
-        } else if let Some(value) = arg.strip_prefix("--unicode=") {
-            set_unicode(&mut options, value);
-            index += 1;
-        } else if arg == "--unicode" {
-            match args.get(index + 1) {
-                Some(value) => {
-                    set_unicode(&mut options, value);
-                    index += 2;
-                }
-                None => index += 1,
-            }
+        if arg == "--method" || arg.starts_with("--method=") {
+            let name = option_value(args, index, arg, "--method")?;
+            options.method = Method::parse(name).ok_or_else(|| {
+                format!("unknown method {name:?}; expected telex, simple-telex, vni or viqr")
+            })?;
+            index += if arg == "--method" { 2 } else { 1 };
+        } else if arg == "--tone-style" || arg.starts_with("--tone-style=") {
+            let name = option_value(args, index, arg, "--tone-style")?;
+            options.tone_style = ToneStyle::parse(name)
+                .ok_or_else(|| format!("unknown tone style {name:?}; expected old or new"))?;
+            index += if arg == "--tone-style" { 2 } else { 1 };
+        } else if arg == "--unicode" || arg.starts_with("--unicode=") {
+            let name = option_value(args, index, arg, "--unicode")?;
+            options.unicode = UnicodeForm::parse(name)
+                .ok_or_else(|| format!("unknown Unicode form {name:?}; expected nfc or nfd"))?;
+            index += if arg == "--unicode" { 2 } else { 1 };
         } else if arg == "--nfd" {
             options.unicode = UnicodeForm::Nfd;
             index += 1;
@@ -155,7 +139,7 @@ fn parse_options_with(args: &[String], base: Options) -> (Options, Vec<String>) 
             index += 1;
         }
     }
-    (options, positional)
+    Ok((options, positional))
 }
 
 fn apply_action(buffer: &mut String, action: &Action) {
@@ -301,7 +285,13 @@ fn cmd_type(args: &[String]) -> ExitCode {
             }
         }
     }
-    let (options, positional) = parse_options_with(&filtered, base);
+    let (options, positional) = match parse_options_with(&filtered, base) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let keys = positional.join(" ");
     let mut engine = match load_method(method_file.as_deref(), options) {
         Ok(engine) => engine,
@@ -324,11 +314,13 @@ fn cmd_type(args: &[String]) -> ExitCode {
             eprintln!("error: --stdin takes its keys from input, not from arguments");
             return ExitCode::FAILURE;
         }
-        let mut input = String::new();
-        if let Err(err) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut input) {
-            eprintln!("error: cannot read standard input: {err}");
-            return ExitCode::FAILURE;
-        }
+        let input = match read_stdin_bounded(std::io::stdin(), MAX_TRANSCRIPT_BYTES) {
+            Ok(input) => input,
+            Err(error) => {
+                eprintln!("error: cannot read standard input: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
         for line in type_lines(&mut engine, &input) {
             println!("{line}");
         }
@@ -391,7 +383,13 @@ fn run_shell(
 }
 
 fn cmd_shell(args: &[String]) -> ExitCode {
-    let (options, positional) = parse_options(args);
+    let (options, positional) = match parse_options(args) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     if !positional.is_empty() {
         eprintln!("usage: drakey shell [--method M] [--tone-style S] [--nfd]");
         return ExitCode::FAILURE;
@@ -449,7 +447,13 @@ fn cmd_serve(args: &[String]) -> ExitCode {
 }
 
 fn cmd_check(args: &[String]) -> ExitCode {
-    let (options, positional) = parse_options(args);
+    let (options, positional) = match parse_options(args) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     if positional.is_empty() {
         eprintln!("usage: drakey check <transcript.tsv|->...");
         return ExitCode::FAILURE;
@@ -459,10 +463,9 @@ fn cmd_check(args: &[String]) -> ExitCode {
     for path in &positional {
         // A transcript from another tool can be piped in with `-`.
         let read = if path == "-" {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).map(|_| text)
+            read_stdin_bounded(std::io::stdin(), MAX_TRANSCRIPT_BYTES)
         } else {
-            std::fs::read_to_string(path)
+            read_bounded_with_limit(std::path::Path::new(path), MAX_TRANSCRIPT_BYTES)
         };
         let data = match read {
             Ok(data) => data,
@@ -520,35 +523,93 @@ fn describe(action: &Action) -> Vec<Effect> {
     }
 }
 
-fn expected_effects(value: &json::Json) -> Vec<Effect> {
-    let mut effects = Vec::new();
-    let Some(items) = value.get("effects").and_then(json::Json::as_array) else {
-        return effects;
+fn expected_effects(value: &json::Json) -> Result<Option<Vec<Effect>>, String> {
+    let Some(value) = value.get("effects") else {
+        return Ok(None);
     };
+    let items = value
+        .as_array()
+        .ok_or_else(|| "expect.effects must be an array".to_string())?;
+    let mut effects = Vec::with_capacity(items.len());
     for item in items {
         let kind = item
             .get("t")
             .and_then(json::Json::as_str)
-            .unwrap_or("")
-            .to_string();
-        let deleted = item.get("del").and_then(json::Json::as_u64).unwrap_or(0) as usize;
-        let text = item
-            .get("text")
-            .and_then(json::Json::as_str)
-            .unwrap_or("")
-            .to_string();
-        effects.push((kind, deleted, text));
+            .ok_or_else(|| "each expected effect needs a string 't'".to_string())?;
+        if !matches!(kind, "pass" | "insert" | "replace") {
+            return Err(format!("unknown expected effect kind {kind:?}"));
+        }
+        let deleted = match item.get("del") {
+            Some(value) => value
+                .as_u64()
+                .and_then(|count| usize::try_from(count).ok())
+                .ok_or_else(|| "effect del must be a non-negative integer".to_string())?,
+            None if kind == "replace" => {
+                return Err("a replace effect needs an integer 'del'".to_string());
+            }
+            None => 0,
+        };
+        let text = match item.get("text") {
+            Some(value) => value
+                .as_str()
+                .ok_or_else(|| "effect text must be a string".to_string())?
+                .to_string(),
+            None => String::new(),
+        };
+        effects.push((kind.to_string(), deleted, text));
     }
-    effects
+    Ok(Some(effects))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReplayInput {
+    Character(char),
+    Backspace,
+    Escape,
+}
+
+/// A replay key is either one Unicode scalar or a supported editing key.
+fn replay_input(document: &json::Json) -> Result<ReplayInput, String> {
+    let key = document
+        .get("key")
+        .ok_or_else(|| "missing key object".to_string())?;
+    let character = key.get("ch");
+    let code = key.get("code");
+    match (character, code) {
+        (Some(value), None) => {
+            let text = value
+                .as_str()
+                .ok_or_else(|| "key.ch must be a string".to_string())?;
+            let mut characters = text.chars();
+            let Some(character) = characters.next().filter(|_| characters.next().is_none()) else {
+                return Err("key.ch must contain exactly one Unicode scalar".to_string());
+            };
+            Ok(ReplayInput::Character(character))
+        }
+        (None, Some(value)) => match value.as_str() {
+            Some("backspace") => Ok(ReplayInput::Backspace),
+            Some("escape") => Ok(ReplayInput::Escape),
+            Some(other) => Err(format!("unknown key.code {other:?}")),
+            None => Err("key.code must be a string".to_string()),
+        },
+        (Some(_), Some(_)) => Err("key must contain either ch or code, not both".to_string()),
+        (None, None) => Err("key needs a string ch or supported code".to_string()),
+    }
 }
 
 fn cmd_replay(args: &[String]) -> ExitCode {
-    let (options, positional) = parse_options(args);
+    let (options, positional) = match parse_options(args) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let Some(path) = positional.first() else {
         eprintln!("usage: drakey replay <transcript.jsonl>");
         return ExitCode::FAILURE;
     };
-    let data = match std::fs::read_to_string(path) {
+    let data = match read_bounded_with_limit(std::path::Path::new(path), MAX_TRANSCRIPT_BYTES) {
         Ok(data) => data,
         Err(err) => {
             eprintln!("error: cannot read {path}: {err}");
@@ -572,23 +633,62 @@ fn cmd_replay(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let ch = document
-            .get("key")
-            .and_then(|key| key.get("ch"))
-            .and_then(json::Json::as_str)
-            .and_then(|s| s.chars().next());
-        let Some(ch) = ch else {
-            eprintln!("{path}:{position}: missing key.ch");
+        let input = match replay_input(&document) {
+            Ok(input) => input,
+            Err(error) => {
+                eprintln!("{path}:{position}: {error}");
+                failures += 1;
+                continue;
+            }
+        };
+        let Some(expect) = document.get("expect") else {
+            eprintln!("{path}:{position}: missing expect object");
             failures += 1;
             continue;
         };
-        let action = engine.key(ch);
+        if !matches!(expect, json::Json::Object(_)) {
+            eprintln!("{path}:{position}: expect must be an object");
+            failures += 1;
+            continue;
+        }
+        let consumed_expected = match expect.get("consumed") {
+            Some(value) => match value.as_bool() {
+                Some(value) => Some(value),
+                None => {
+                    eprintln!("{path}:{position}: expect.consumed must be a boolean");
+                    failures += 1;
+                    continue;
+                }
+            },
+            None => None,
+        };
+        let expected_text = match expect.get("text") {
+            Some(value) => match value.as_str() {
+                Some(value) => Some(value),
+                None => {
+                    eprintln!("{path}:{position}: expect.text must be a string");
+                    failures += 1;
+                    continue;
+                }
+            },
+            None => None,
+        };
+        let expected_effects = match expected_effects(expect) {
+            Ok(effects) => effects,
+            Err(error) => {
+                eprintln!("{path}:{position}: invalid effects: {error}");
+                failures += 1;
+                continue;
+            }
+        };
+        let action = match input {
+            ReplayInput::Character(ch) => engine.key(ch),
+            ReplayInput::Backspace => engine.backspace(),
+            ReplayInput::Escape => engine.escape(),
+        };
         let actual = describe(&action);
         checked += 1;
-        let Some(expect) = document.get("expect") else {
-            continue;
-        };
-        if let Some(consumed) = expect.get("consumed").and_then(json::Json::as_bool) {
+        if let Some(consumed) = consumed_expected {
             let actual_consumed = actual
                 .first()
                 .map(|(kind, _, _)| kind != "pass")
@@ -599,7 +699,7 @@ fn cmd_replay(args: &[String]) -> ExitCode {
                 continue;
             }
         }
-        if let Some(expected_text) = expect.get("text").and_then(json::Json::as_str) {
+        if let Some(expected_text) = expected_text {
             let current = engine.text();
             if current != expected_text {
                 eprintln!("{path}:{position}: text {current:?}, expected {expected_text:?}");
@@ -607,10 +707,13 @@ fn cmd_replay(args: &[String]) -> ExitCode {
                 continue;
             }
         }
-        let expected = expected_effects(expect);
-        if !expected.is_empty() && expected != actual {
-            eprintln!("{path}:{position}: key {ch:?} effects {actual:?}, expected {expected:?}");
-            failures += 1;
+        if let Some(expected) = expected_effects {
+            if expected != actual {
+                eprintln!(
+                    "{path}:{position}: key {input:?} effects {actual:?}, expected {expected:?}"
+                );
+                failures += 1;
+            }
         }
     }
     if failures == 0 {
@@ -641,19 +744,62 @@ fn percentile(sorted: &[f64], fraction: f64) -> f64 {
 
 fn cmd_bench(args: &[String]) -> ExitCode {
     // `--max-p99-us` is a regression gate: fail if the p99 exceeds it.
+    const DEFAULT_ITERS: usize = 20_000;
+    const MAX_ITERS: usize = 100_000;
     let mut limit: Option<f64> = None;
+    let mut iters: Option<usize> = None;
     let mut as_json = false;
     let mut filtered: Vec<String> = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = args.get(index).map(String::as_str).unwrap_or_default();
         if arg == "--max-p99-us" {
-            limit = args
+            let Some(value) = args
                 .get(index + 1)
-                .and_then(|value| value.parse::<f64>().ok());
+                .and_then(|value| value.parse::<f64>().ok())
+            else {
+                eprintln!("error: --max-p99-us needs a finite non-negative number");
+                return ExitCode::FAILURE;
+            };
+            if !value.is_finite() || value < 0.0 {
+                eprintln!("error: --max-p99-us needs a finite non-negative number");
+                return ExitCode::FAILURE;
+            }
+            limit = Some(value);
             index += 2;
         } else if let Some(value) = arg.strip_prefix("--max-p99-us=") {
-            limit = value.parse::<f64>().ok();
+            let Ok(value) = value.parse::<f64>() else {
+                eprintln!("error: invalid --max-p99-us value {value:?}");
+                return ExitCode::FAILURE;
+            };
+            if !value.is_finite() || value < 0.0 {
+                eprintln!("error: --max-p99-us needs a finite non-negative number");
+                return ExitCode::FAILURE;
+            }
+            limit = Some(value);
+            index += 1;
+        } else if arg == "--iters" {
+            let Some(value) = args
+                .get(index + 1)
+                .and_then(|value| value.parse::<usize>().ok())
+            else {
+                eprintln!("error: --iters needs an integer from 1 to {MAX_ITERS}");
+                return ExitCode::FAILURE;
+            };
+            if !(1..=MAX_ITERS).contains(&value) || iters.replace(value).is_some() {
+                eprintln!("error: --iters must be specified once, from 1 to {MAX_ITERS}");
+                return ExitCode::FAILURE;
+            }
+            index += 2;
+        } else if let Some(value) = arg.strip_prefix("--iters=") {
+            let Ok(value) = value.parse::<usize>() else {
+                eprintln!("error: invalid --iters value {value:?}");
+                return ExitCode::FAILURE;
+            };
+            if !(1..=MAX_ITERS).contains(&value) || iters.replace(value).is_some() {
+                eprintln!("error: --iters must be specified once, from 1 to {MAX_ITERS}");
+                return ExitCode::FAILURE;
+            }
             index += 1;
         } else if arg == "--json" {
             as_json = true;
@@ -663,11 +809,28 @@ fn cmd_bench(args: &[String]) -> ExitCode {
             index += 1;
         }
     }
-    let (options, positional) = parse_options(&filtered);
-    let iters: usize = positional
-        .first()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(20_000);
+    let (options, positional) = match parse_options(&filtered) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let iters = match (iters, positional.as_slice()) {
+        (Some(value), []) => value,
+        (None, []) => DEFAULT_ITERS,
+        (None, [legacy]) => match legacy.parse::<usize>() {
+            Ok(value) if (1..=MAX_ITERS).contains(&value) => value,
+            _ => {
+                eprintln!("error: iterations must be from 1 to {MAX_ITERS}");
+                return ExitCode::FAILURE;
+            }
+        },
+        _ => {
+            eprintln!("error: unexpected benchmark arguments");
+            return ExitCode::FAILURE;
+        }
+    };
     let corpus = "vieejt nam hoaf khoer thuyr nguowif dduwowngf truwowngf";
     let mut samples: Vec<f64> = Vec::with_capacity(iters.saturating_mul(corpus.len()));
     let start = Instant::now();
@@ -717,7 +880,11 @@ fn cmd_bench(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
         Some(limit) => {
-            println!("p99 within budget ({limit:.3} us)");
+            if as_json {
+                eprintln!("p99 within budget ({limit:.3} us)");
+            } else {
+                println!("p99 within budget ({limit:.3} us)");
+            }
             ExitCode::SUCCESS
         }
         None => ExitCode::SUCCESS,
@@ -741,18 +908,19 @@ fn load_method(path: Option<&std::path::Path>, options: Options) -> Result<Engin
 /// Returns the lines to print on standard output and the reason the file
 /// fails, if it does. A warning is reported but only fails the file under
 /// `strict`.
-fn check_method_text(text: &str, strict: bool) -> (Vec<String>, Option<String>) {
+fn check_method_text(text: &str, strict: bool) -> (Vec<String>, Option<String>, Option<String>) {
     match drakey_methods::load(text) {
         Ok(method) => {
             let rules = method.spec.rules.len();
+            let id = method.id.clone();
             let mut lines = vec![format!("ok: {} ({rules} rules)", method.id)];
             lines.extend(method.warnings.iter().map(|w| format!("warning: {w}")));
             let count = method.warnings.len();
             let failure =
                 (strict && count > 0).then(|| format!("{count} warning(s) under --strict"));
-            (lines, failure)
+            (lines, failure, Some(id))
         }
-        Err(error) => (Vec::new(), Some(error.to_string())),
+        Err(error) => (Vec::new(), Some(error.to_string()), None),
     }
 }
 
@@ -778,73 +946,218 @@ fn self_test() -> (usize, usize) {
     (passed, SELF_TEST.len())
 }
 
-/// `drakey diagnose [--config F]`: a report that is safe to paste into an
-/// issue. It holds versions, the platform, the self-test and the state of the
-/// configuration. It never prints typed text, and it prints the file name of
-/// the configuration, not its directory, because a directory can name a user.
+/// The fields shared by the text and JSON diagnostic reports.
+#[derive(Debug, Default)]
+struct DiagnoseReport {
+    version: String,
+    platform: String,
+    self_test_passed: usize,
+    self_test_total: usize,
+    config_file: Option<String>,
+    config_status: Option<&'static str>,
+    config_warnings: usize,
+    method_files_checked: Option<usize>,
+    method_source_failures: usize,
+    unreadable_method_dirs: usize,
+    problems: usize,
+}
+
+/// Render a stable, path-redacted JSON report. Warning contents are omitted:
+/// they can contain values from user configuration, while their count is enough
+/// to make the report useful for issue triage.
+fn diagnose_json(report: &DiagnoseReport) -> String {
+    let config = match (report.config_file.as_deref(), report.config_status) {
+        (Some(file), Some(status)) => format!(
+            r#"{{"file":"{}","status":"{status}","warnings":{}}}"#,
+            json::escape(file),
+            report.config_warnings
+        ),
+        _ => "null".to_string(),
+    };
+    let method_sources = report
+        .method_files_checked
+        .map(|checked| {
+            format!(
+                r#"{{"files_checked":{checked},"failures":{},"unreadable_directories":{}}}"#,
+                report.method_source_failures, report.unreadable_method_dirs
+            )
+        })
+        .unwrap_or_else(|| "null".to_string());
+    format!(
+        r#"{{"schema":1,"drakey":"{}","platform":"{}","self_test":{{"passed":{},"total":{}}},"config":{},"method_sources":{},"problems":{}}}"#,
+        json::escape(&report.version),
+        json::escape(&report.platform),
+        report.self_test_passed,
+        report.self_test_total,
+        config,
+        method_sources,
+        report.problems
+    )
+}
+
+/// `drakey diagnose [--config F] [--json]`: a text-free report that is safe to
+/// paste into an issue. Only the configuration's basename is reported.
 fn cmd_diagnose(args: &[String]) -> ExitCode {
-    let config_path = match args {
-        [] => None,
-        [flag, path] if flag == "--config" => Some(path.clone()),
-        _ => {
-            eprintln!("usage: drakey diagnose [--config F]");
+    const USAGE: &str = "usage: drakey diagnose [--config F] [--json]";
+    let mut config_path: Option<String> = None;
+    let mut as_json = false;
+    let mut index = 0usize;
+    while let Some(arg) = args.get(index).map(String::as_str) {
+        if arg == "--json" {
+            if as_json {
+                eprintln!("error: --json may be specified only once\n{USAGE}");
+                return ExitCode::FAILURE;
+            }
+            as_json = true;
+            index += 1;
+        } else if arg == "--config" {
+            if config_path.is_some() {
+                eprintln!("error: --config may be specified only once\n{USAGE}");
+                return ExitCode::FAILURE;
+            }
+            let Some(path) = args.get(index + 1).filter(|path| !path.is_empty()) else {
+                eprintln!("error: --config needs a path\n{USAGE}");
+                return ExitCode::FAILURE;
+            };
+            config_path = Some(path.clone());
+            index += 2;
+        } else if let Some(path) = arg.strip_prefix("--config=") {
+            if config_path.is_some() || path.is_empty() {
+                eprintln!("error: invalid or repeated --config\n{USAGE}");
+                return ExitCode::FAILURE;
+            }
+            config_path = Some(path.to_string());
+            index += 1;
+        } else {
+            eprintln!("{USAGE}");
             return ExitCode::FAILURE;
         }
-    };
-    let mut problems = 0usize;
-    println!("drakey: {}", drakey_core::version());
-    println!(
-        "platform: {}-{}",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    );
-    let (passed, total) = self_test();
-    println!("self-test: {passed}/{total} sample words typed as expected");
-    if passed != total {
-        problems += 1;
     }
-    let Some(path) = config_path else {
-        return if problems == 0 {
-            ExitCode::SUCCESS
-        } else {
-            ExitCode::FAILURE
-        };
+
+    let mut report = DiagnoseReport {
+        version: drakey_core::version().to_string(),
+        platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+        ..DiagnoseReport::default()
     };
-    let name = std::path::Path::new(&path)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    match load_config(&path) {
-        Ok(config) => {
-            println!("config {name}: ok");
-            let mut files = Vec::new();
-            for dir in config_method_dirs(&path, &config) {
-                match method_files(&dir) {
-                    Ok(found) => files.extend(found),
-                    Err(_) => {
-                        let shown = dir.display();
-                        println!("method files: the method directory {shown} cannot be read");
-                        problems += 1;
+    let (self_test_passed, self_test_total) = self_test();
+    report.self_test_passed = self_test_passed;
+    report.self_test_total = self_test_total;
+    if report.self_test_passed != report.self_test_total {
+        report.problems += 1;
+    }
+
+    let mut plain_warnings = Vec::new();
+    if let Some(path) = config_path {
+        report.config_file = Some(
+            std::path::Path::new(&path)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        );
+        report.config_status = Some("invalid");
+        let config = read_bounded(std::path::Path::new(&path))
+            .and_then(|text| drakey_config::Config::load(&text).map_err(|error| error.to_string()));
+        match config {
+            Ok(loaded) => {
+                report.config_status = Some("ok");
+                report.config_warnings = loaded.warnings.len();
+                plain_warnings = loaded.warnings;
+                let config = loaded.config;
+                let mut files = Vec::new();
+                for dir in config_method_dirs(&path, &config) {
+                    match method_files(&dir) {
+                        Ok(found) => files.extend(found),
+                        Err(_) => {
+                            report.unreadable_method_dirs += 1;
+                            report.problems += 1;
+                        }
                     }
                 }
-            }
-            let mut failed = 0usize;
-            for file in &files {
-                let checked = std::fs::read_to_string(file)
-                    .map(|text| check_method_text(&text, false).1.is_none());
-                if !matches!(checked, Ok(true)) {
+                files.sort();
+                files.dedup();
+                let mut failed = 0usize;
+                let mut checked_count = files.len();
+                for file in &files {
+                    let checked =
+                        read_bounded(file).map(|text| check_method_text(&text, false).1.is_none());
+                    if !matches!(checked, Ok(true)) {
+                        failed += 1;
+                    }
+                }
+                let mut selected = Vec::new();
+                if let Some(named) = config.method_file.as_deref() {
+                    selected.push(resolve_against(&path, named));
+                }
+                let profile_ids: Vec<&str> = config
+                    .profiles
+                    .iter()
+                    .filter_map(|profile| profile.method_id.as_deref())
+                    .collect();
+                for profile in &config.profiles {
+                    if let Some(named) = profile.method_file.as_deref() {
+                        selected.push(resolve_against(&path, named));
+                    }
+                }
+                selected.sort();
+                selected.dedup();
+                for file in selected {
+                    if files.binary_search(&file).is_ok() {
+                        continue;
+                    }
+                    checked_count += 1;
+                    let checked =
+                        read_bounded(&file).map(|text| check_method_text(&text, false).1.is_none());
+                    if !matches!(checked, Ok(true)) {
+                        failed += 1;
+                    }
+                }
+                if config.method_file.is_some() && config.method_id.is_some() {
                     failed += 1;
                 }
+                if let Some(id) = config.method_id.as_deref() {
+                    if method_file_for_id(&path, &config, id).is_err() {
+                        failed += 1;
+                    }
+                }
+                for id in profile_ids {
+                    if method_file_for_id(&path, &config, id).is_err() {
+                        failed += 1;
+                    }
+                }
+                report.method_files_checked = Some(checked_count);
+                report.method_source_failures = failed;
+                report.problems += failed;
             }
-            println!("method files: {} checked, {failed} failing", files.len());
-            problems += failed;
-        }
-        Err(_) => {
-            println!("config {name}: invalid");
-            problems += 1;
+            Err(_) => report.problems += 1,
         }
     }
-    if problems == 0 {
+
+    if as_json {
+        println!("{}", diagnose_json(&report));
+    } else {
+        println!("drakey: {}", report.version);
+        println!("platform: {}", report.platform);
+        println!(
+            "self-test: {}/{} sample words typed as expected",
+            report.self_test_passed, report.self_test_total
+        );
+        for warning in &plain_warnings {
+            println!("config warning: {warning}");
+        }
+        if let (Some(file), Some(status)) = (report.config_file.as_deref(), report.config_status) {
+            println!("config {file}: {status}");
+        }
+        for _ in 0..report.unreadable_method_dirs {
+            println!("method files: a configured directory cannot be read");
+        }
+        if let Some(checked) = report.method_files_checked {
+            println!(
+                "method files: {checked} checked, {} failing",
+                report.method_source_failures
+            );
+        }
+    }
+    if report.problems == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -899,8 +1212,12 @@ fn cmd_methods(args: &[String]) -> ExitCode {
             }
         }
     }
+    files.sort();
+    files.dedup();
+    let mut ids: std::collections::BTreeMap<String, std::path::PathBuf> =
+        std::collections::BTreeMap::new();
     for file in &files {
-        let text = match std::fs::read_to_string(file) {
+        let text = match read_bounded(file) {
             Ok(text) => text,
             Err(err) => {
                 eprintln!("{}: cannot read the file: {err}", file.display());
@@ -908,13 +1225,25 @@ fn cmd_methods(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let (lines, failure) = check_method_text(&text, false);
+        let (lines, failure, id) = check_method_text(&text, false);
         for line in lines {
             println!("{}: {line}", file.display());
         }
         if let Some(reason) = failure {
             eprintln!("{}: {reason}", file.display());
             failures += 1;
+        }
+        if let Some(id) = id {
+            if let Some(previous) = ids.get(&id) {
+                eprintln!(
+                    "{}: duplicate method id {id:?}; also defined by {}",
+                    file.display(),
+                    previous.display()
+                );
+                failures += 1;
+            } else {
+                ids.insert(id, file.clone());
+            }
         }
     }
     if failures == 0 {
@@ -951,19 +1280,61 @@ fn method_file_for_id(
     config: &drakey_config::Config,
     id: &str,
 ) -> Result<std::path::PathBuf, String> {
+    let mut found = None;
     for dir in config_method_dirs(config_path, config) {
         for file in method_files(&dir)? {
-            let Ok(text) = std::fs::read_to_string(&file) else {
+            let Ok(text) = read_bounded(&file) else {
                 continue;
             };
             if let Ok(method) = drakey_methods::load(&text) {
                 if method.id == id {
-                    return Ok(file);
+                    if found.is_some() {
+                        return Err(format!(
+                            "multiple method files define the method {id:?}; select one with 'method_file'"
+                        ));
+                    }
+                    found = Some(file);
                 }
             }
         }
     }
-    Err(format!("no method file defines the method {id:?}"))
+    found.ok_or_else(|| format!("no method file defines the method {id:?}"))
+}
+
+/// Validates every method source selected by a configuration or one of its profiles.
+fn validate_config_methods(
+    config_path: &str,
+    config: &drakey_config::Config,
+) -> Result<(), String> {
+    if config.method_file.is_some() && config.method_id.is_some() {
+        return Err("use a method id or a method_file, not both".to_string());
+    }
+    let mut explicit_files = Vec::new();
+    let mut method_ids = std::collections::BTreeSet::new();
+    if let Some(named) = config.method_file.as_deref() {
+        explicit_files.push(resolve_against(config_path, named));
+    }
+    if let Some(id) = config.method_id.as_deref() {
+        method_ids.insert(id.to_owned());
+    }
+    for profile in &config.profiles {
+        if let Some(named) = profile.method_file.as_deref() {
+            explicit_files.push(resolve_against(config_path, named));
+        }
+        if let Some(id) = profile.method_id.as_deref() {
+            method_ids.insert(id.to_owned());
+        }
+    }
+    explicit_files.sort();
+    explicit_files.dedup();
+    for file in explicit_files {
+        let text = read_bounded(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        drakey_methods::load(&text).map_err(|error| format!("{}: {error}", file.display()))?;
+    }
+    for id in method_ids {
+        method_file_for_id(config_path, config, &id)?;
+    }
+    Ok(())
 }
 
 /// The method files of a directory, in name order.
@@ -973,10 +1344,26 @@ fn method_file_for_id(
 fn method_files(dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
     let shown = dir.display();
     let entries = std::fs::read_dir(dir).map_err(|err| format!("cannot read {shown}: {err}"))?;
-    let paths: Vec<std::path::PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .collect();
+    let mut paths = Vec::new();
+    let mut entry_count = 0usize;
+    for entry in entries {
+        entry_count += 1;
+        if entry_count > MAX_METHOD_DIR_ENTRIES {
+            return Err(format!(
+                "{shown}: directory exceeds the {MAX_METHOD_DIR_ENTRIES}-entry limit"
+            ));
+        }
+        let entry = entry.map_err(|err| format!("cannot read an entry in {shown}: {err}"))?;
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("toml") {
+            if paths.len() == MAX_METHOD_FILES {
+                return Err(format!(
+                    "{shown}: directory exceeds the {MAX_METHOD_FILES}-method-file limit"
+                ));
+            }
+            paths.push(path);
+        }
+    }
     Ok(method_paths(paths))
 }
 
@@ -1008,7 +1395,7 @@ fn cmd_method(args: &[String]) -> ExitCode {
     }
     let mut failures = 0usize;
     for path in paths {
-        let text = match std::fs::read_to_string(path) {
+        let text = match read_bounded(std::path::Path::new(path)) {
             Ok(text) => text,
             Err(err) => {
                 eprintln!("{path}: cannot read the file: {err}");
@@ -1016,7 +1403,7 @@ fn cmd_method(args: &[String]) -> ExitCode {
                 continue;
             }
         };
-        let (lines, failure) = check_method_text(&text, strict);
+        let (lines, failure, _) = check_method_text(&text, strict);
         for line in lines {
             println!("{path}: {line}");
         }
@@ -1073,21 +1460,39 @@ fn resolve_against(config_path: &str, named: &str) -> std::path::PathBuf {
 /// A real file is a few kilobytes; the bound stops a wrong path (a log, a disk
 /// image) from filling memory before the file is refused.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
+/// Larger allowance for transcript corpora and streamed text operations.
+const MAX_TRANSCRIPT_BYTES: u64 = 64 * 1024 * 1024;
+/// Bound entries before collecting or parsing a user-configured methods directory.
+const MAX_METHOD_DIR_ENTRIES: usize = 4096;
+const MAX_METHOD_FILES: usize = 256;
 
 /// Reads a configuration, method or text-expansion file, refusing one larger
 /// than [`MAX_FILE_BYTES`].
 fn read_bounded(path: &std::path::Path) -> Result<String, String> {
-    use std::io::Read;
+    read_bounded_with_limit(path, MAX_FILE_BYTES)
+}
+
+fn read_bounded_with_limit(path: &std::path::Path, limit: u64) -> Result<String, String> {
     let shown = path.display();
     let file = std::fs::File::open(path).map_err(|err| format!("cannot read {shown}: {err}"))?;
+    read_reader_bounded(file, limit).map_err(|err| format!("cannot read {shown}: {err}"))
+}
+
+fn read_stdin_bounded(input: impl std::io::Read, limit: u64) -> Result<String, String> {
+    read_reader_bounded(input, limit)
+}
+
+fn read_reader_bounded(input: impl std::io::Read, limit: u64) -> Result<String, String> {
+    use std::io::Read;
     let mut text = String::new();
-    // One byte past the bound is read, so a file of exactly the bound passes
-    // and a larger one is seen to be larger.
-    file.take(MAX_FILE_BYTES + 1)
+    // One byte past the bound distinguishes an exactly-full input from a
+    // truncated oversized input without ever buffering the rest.
+    input
+        .take(limit.saturating_add(1))
         .read_to_string(&mut text)
-        .map_err(|err| format!("cannot read {shown}: {err}"))?;
-    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_FILE_BYTES {
-        return Err(format!("{shown}: larger than {MAX_FILE_BYTES} bytes"));
+        .map_err(|err| err.to_string())?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > limit {
+        return Err(format!("input exceeds {limit} bytes"));
     }
     Ok(text)
 }
@@ -1154,13 +1559,17 @@ fn cmd_config_check(args: &[String]) -> ExitCode {
     let mut failures = 0usize;
     for path in args {
         match load_config(path) {
-            Ok(config) => {
-                println!(
+            Ok(config) => match validate_config_methods(path, &config) {
+                Ok(()) => println!(
                     "{path}: ok: schema {}, {} application rules",
                     config.schema,
                     config.rules.len()
-                );
-            }
+                ),
+                Err(message) => {
+                    eprintln!("error: {path}: {message}");
+                    failures += 1;
+                }
+            },
             Err(message) => {
                 eprintln!("{message}");
                 failures += 1;
@@ -1254,7 +1663,7 @@ fn cmd_apps(args: &[String]) -> ExitCode {
         eprintln!("usage: drakey apps <policy.toml>");
         return ExitCode::FAILURE;
     };
-    let text = match std::fs::read_to_string(path) {
+    let text = match read_bounded(std::path::Path::new(path)) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("error: cannot read {path}: {err}");
@@ -1282,14 +1691,92 @@ fn cmd_apps(args: &[String]) -> ExitCode {
     }
 }
 
+const MAX_VALIDATE_INPUT_BYTES: usize = 1024 * 1024;
+const MAX_VALIDATE_WORD_CHARS: usize = 256;
+
+fn validate_batch(input: &str, as_json: bool) -> (String, bool) {
+    let mut output = String::new();
+    let mut all_valid = true;
+    for (index, raw) in input.lines().enumerate() {
+        if raw.is_empty() {
+            continue;
+        }
+        let valid = raw.chars().count() <= MAX_VALIDATE_WORD_CHARS
+            && drakey_core::Word::parse(raw).is_valid_syllable();
+        all_valid &= valid;
+        if as_json {
+            output.push_str(&format!(
+                "{{\"line\":{},\"word\":\"{}\",\"valid\":{valid}}}\n",
+                index + 1,
+                json::escape(raw)
+            ));
+        } else {
+            let result = if raw.chars().count() > MAX_VALIDATE_WORD_CHARS {
+                "invalid (over 256 characters)"
+            } else if valid {
+                "valid"
+            } else {
+                "invalid"
+            };
+            output.push_str(&format!("line {}: {raw}: {result}\n", index + 1));
+        }
+    }
+    (output, all_valid)
+}
+
 fn cmd_validate(args: &[String]) -> ExitCode {
-    let Some(word) = args.first() else {
-        eprintln!("usage: drakey validate <word>");
+    let mut stdin_mode = false;
+    let mut as_json = false;
+    let mut word = None;
+    for arg in args {
+        match arg.as_str() {
+            "--stdin" if !stdin_mode => stdin_mode = true,
+            "--json" if !as_json => as_json = true,
+            value if value.starts_with('-') => {
+                eprintln!("usage: drakey validate <word> | drakey validate --stdin [--json]");
+                return ExitCode::FAILURE;
+            }
+            value if word.is_none() => word = Some(value),
+            _ => {
+                eprintln!("usage: drakey validate <word> | drakey validate --stdin [--json]");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    if stdin_mode == word.is_some() || (as_json && !stdin_mode) {
+        eprintln!("usage: drakey validate <word> | drakey validate --stdin [--json]");
         return ExitCode::FAILURE;
+    }
+    let (output, all_valid) = if stdin_mode {
+        use std::io::Read;
+        let mut input = String::new();
+        let read = std::io::stdin()
+            .take((MAX_VALIDATE_INPUT_BYTES + 1) as u64)
+            .read_to_string(&mut input);
+        if let Err(error) = read {
+            eprintln!("error: cannot read standard input: {error}");
+            return ExitCode::FAILURE;
+        }
+        if input.len() > MAX_VALIDATE_INPUT_BYTES {
+            eprintln!("error: standard input exceeds {MAX_VALIDATE_INPUT_BYTES} bytes");
+            return ExitCode::FAILURE;
+        }
+        validate_batch(&input, as_json)
+    } else {
+        let value = word.unwrap_or_default();
+        let valid = value.chars().count() <= MAX_VALIDATE_WORD_CHARS
+            && drakey_core::Word::parse(value).is_valid_syllable();
+        if as_json {
+            eprintln!("--json is available with --stdin only");
+            return ExitCode::FAILURE;
+        }
+        (
+            format!("{value}: {}\n", if valid { "valid" } else { "invalid" }),
+            valid,
+        )
     };
-    let valid = drakey_core::Word::parse(word).is_valid_syllable();
-    println!("{word}: {}", if valid { "valid" } else { "invalid" });
-    if valid {
+    print!("{output}");
+    if all_valid {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -1299,10 +1786,83 @@ fn cmd_validate(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        bench_json, check_method_text, describe, method_file_for_id, method_paths, percentile,
-        resolve_against, self_test, type_into, type_lines,
+        bench_json, check_method_text, describe, diagnose_json, expected_effects,
+        method_file_for_id, method_paths, percentile, replay_input, resolve_against, self_test,
+        type_into, type_lines, validate_batch, validate_config_methods, DiagnoseReport,
+        ReplayInput,
     };
     use drakey_core::{Action, Engine, Options};
+
+    #[test]
+    fn replay_inputs_accept_characters_and_supported_editing_keys_only() {
+        let parse =
+            |source: &str| super::json::parse(source).and_then(|value| replay_input(&value));
+        assert_eq!(
+            parse(r#"{"key":{"ch":"é"}}"#),
+            Ok(ReplayInput::Character('é'))
+        );
+        assert_eq!(
+            parse(r#"{"key":{"code":"backspace"}}"#),
+            Ok(ReplayInput::Backspace)
+        );
+        assert_eq!(
+            parse(r#"{"key":{"code":"escape"}}"#),
+            Ok(ReplayInput::Escape)
+        );
+        assert!(parse(r#"{"key":{"ch":"a","code":"escape"}}"#).is_err());
+        assert!(parse(r#"{"key":{"code":"delete"}}"#).is_err());
+        assert!(parse(r#"{"key":{"ch":"ab"}}"#).is_err());
+    }
+
+    #[test]
+    fn diagnostic_json_is_valid_and_does_not_include_full_paths_or_warning_text() {
+        let report = DiagnoseReport {
+            version: "0.1.0".to_string(),
+            platform: "linux-x86_64".to_string(),
+            self_test_passed: 8,
+            self_test_total: 8,
+            config_file: Some("drakey.toml".to_string()),
+            config_status: Some("ok"),
+            config_warnings: 1,
+            method_files_checked: Some(2),
+            method_source_failures: 0,
+            unreadable_method_dirs: 0,
+            problems: 0,
+        };
+        let output = diagnose_json(&report);
+        assert!(super::json::parse(&output).is_ok(), "{output}");
+        assert!(!output.contains("/home/"), "{output}");
+        assert!(!output.contains("private config warning"), "{output}");
+        assert!(output.contains(r#""warnings":1"#), "{output}");
+    }
+
+    #[test]
+    fn batch_validation_reports_every_line_and_fails_if_any_word_is_invalid() {
+        let (text, all_valid) = validate_batch("việt\nnam\nhello\n", false);
+        assert!(!all_valid);
+        assert_eq!(
+            text,
+            "line 1: việt: valid\nline 2: nam: valid\nline 3: hello: invalid\n"
+        );
+        let (json, all_valid) = validate_batch("việt\n", true);
+        assert!(all_valid);
+        assert_eq!(json, "{\"line\":1,\"word\":\"việt\",\"valid\":true}\n");
+
+        let (json, all_valid) = validate_batch("việt\n\nnam\n", true);
+        assert!(all_valid);
+        assert_eq!(
+            json,
+            "{\"line\":1,\"word\":\"việt\",\"valid\":true}\n{\"line\":3,\"word\":\"nam\",\"valid\":true}\n"
+        );
+    }
+
+    #[test]
+    fn batch_validation_bounds_each_word_before_parsing() {
+        let long = "a".repeat(super::MAX_VALIDATE_WORD_CHARS + 1);
+        let (text, all_valid) = validate_batch(&format!("{long}\n"), false);
+        assert!(!all_valid);
+        assert!(text.ends_with("invalid (over 256 characters)\n"));
+    }
 
     #[test]
     fn stdin_lines_are_independent_words() {
@@ -1362,6 +1922,35 @@ mod tests {
     }
 
     #[test]
+    fn replay_expected_effects_are_strict_and_can_assert_an_empty_list() {
+        let empty = super::json::parse("{\"effects\":[]}").expect("valid JSON");
+        assert_eq!(
+            expected_effects(&empty).expect("valid effects"),
+            Some(vec![])
+        );
+
+        let replace =
+            super::json::parse("{\"effects\":[{\"t\":\"replace\",\"del\":2,\"text\":\"é\"}]}")
+                .expect("valid JSON");
+        assert_eq!(
+            expected_effects(&replace).expect("valid effects"),
+            Some(vec![("replace".into(), 2, "é".into())])
+        );
+
+        for input in [
+            "{\"effects\":null}",
+            "{\"effects\":[{}]}",
+            "{\"effects\":[{\"t\":\"mystery\"}]}",
+            "{\"effects\":[{\"t\":\"replace\"}]}",
+            "{\"effects\":[{\"t\":\"pass\",\"del\":-1}]}",
+            "{\"effects\":[{\"t\":\"insert\",\"text\":false}]}",
+        ] {
+            let value = super::json::parse(input).expect("valid JSON syntax");
+            assert!(expected_effects(&value).is_err(), "accepted {input}");
+        }
+    }
+
+    #[test]
     fn bench_json_is_one_stable_line() {
         let line = bench_json("telex", 100, 1.5, [1.0, 2.0, 3.0, 4.0], 42);
         assert!(line.starts_with("{\"method\":\"telex\""));
@@ -1376,11 +1965,23 @@ mod tests {
             .iter()
             .map(|s| (*s).to_string())
             .collect();
-        let (options, positional) = super::parse_options(&args);
+        let (options, positional) = super::parse_options(&args).expect("valid options");
         assert_eq!(options.unicode, drakey_core::UnicodeForm::Nfd);
         assert_eq!(positional, vec!["vieejt".to_string()]);
         let mut engine = Engine::new(options);
         assert_eq!(type_into(&mut engine, "vieejt"), "vie\u{0323}\u{0302}t");
+    }
+
+    #[test]
+    fn invalid_option_values_and_missing_values_are_errors() {
+        for args in [
+            vec!["--method"],
+            vec!["--method=nope"],
+            vec!["--unicode", "utf16"],
+        ] {
+            let args = args.into_iter().map(str::to_string).collect::<Vec<_>>();
+            assert!(super::parse_options(&args).is_err(), "{args:?}");
+        }
     }
 
     #[test]
@@ -1393,7 +1994,7 @@ mod tests {
             method: drakey_core::Method::Telex,
             ..drakey_core::Options::default()
         };
-        let (options, positional) = super::parse_options_with(&args, base);
+        let (options, positional) = super::parse_options_with(&args, base).expect("valid options");
         // The flag wins over the base.
         assert_eq!(options.method, drakey_core::Method::Vni);
         assert_eq!(positional, vec!["vieejt".to_string()]);
@@ -1423,21 +2024,22 @@ mod tests {
 
     #[test]
     fn a_warning_is_reported_but_not_fatal_without_strict() {
-        let (lines, failure) = check_method_text(METHOD_WITH_A_WARNING, false);
+        let (lines, failure, id) = check_method_text(METHOD_WITH_A_WARNING, false);
         assert!(failure.is_none());
+        assert_eq!(id.as_deref(), Some("demo"));
         assert!(lines.iter().any(|line| line.starts_with("warning: ")));
     }
 
     #[test]
     fn a_warning_is_fatal_under_strict() {
-        let (lines, failure) = check_method_text(METHOD_WITH_A_WARNING, true);
+        let (lines, failure, _) = check_method_text(METHOD_WITH_A_WARNING, true);
         assert!(failure.is_some());
         assert!(lines.iter().any(|line| line.starts_with("warning: ")));
     }
 
     #[test]
     fn a_clean_method_passes_under_strict() {
-        let (lines, failure) = check_method_text(CLEAN_METHOD, true);
+        let (lines, failure, _) = check_method_text(CLEAN_METHOD, true);
         assert!(failure.is_none());
         assert!(!lines.iter().any(|line| line.starts_with("warning: ")));
     }
@@ -1499,7 +2101,7 @@ mod tests {
         let accepted = super::read_bounded(&exact);
         let _ = std::fs::remove_dir_all(&root);
         let message = refused.expect_err("larger than the bound");
-        assert!(message.contains("larger than"), "{message}");
+        assert!(message.contains("exceeds"), "{message}");
         assert!(accepted.is_ok(), "a file of exactly the bound is read");
     }
 
@@ -1529,11 +2131,114 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_method_ids_are_rejected_instead_of_choosing_a_file() {
+        let root = std::env::temp_dir().join(format!("drakey-duplicate-id-{}", std::process::id()));
+        let methods = root.join("methods");
+        std::fs::create_dir_all(&methods).expect("directory");
+        let method =
+            "schema = 1\nid = \"same\"\n\n[[rule]]\nkey = \"z\"\nkind = \"insert\"\ntext = \"q\"\n";
+        std::fs::write(methods.join("one.toml"), method).expect("first method");
+        std::fs::write(methods.join("two.toml"), method).expect("second method");
+        let config = drakey_config::Config::parse(
+            "schema = 1\nmethod = \"same\"\nmethod_dir = \"methods\"\n",
+        )
+        .expect("config");
+        let config_path = root.join("drakey.toml");
+        let result = method_file_for_id(config_path.to_str().expect("utf-8"), &config, "same");
+        let _ = std::fs::remove_dir_all(&root);
+        let error = result.expect_err("ambiguous method IDs must be refused");
+        assert!(error.contains("multiple method files"), "{error}");
+    }
+
+    #[test]
+    fn config_method_validation_checks_ids_once_and_rejects_ambiguity() {
+        let root = std::env::temp_dir().join(format!(
+            "drakey-config-method-validation-{}",
+            std::process::id()
+        ));
+        let methods = root.join("methods");
+        std::fs::create_dir_all(&methods).expect("directory");
+        let method =
+            "schema = 1\nid = \"same\"\n\n[[rule]]\nkey = \"z\"\nkind = \"insert\"\ntext = \"q\"\n";
+        std::fs::write(methods.join("one.toml"), method).expect("method");
+        let config = drakey_config::Config::parse(
+            "schema = 1\nmethod = \"same\"\nmethod_dir = \"methods\"\n\n[[profile]]\nname = \"again\"\nmethod = \"same\"\n",
+        )
+        .expect("config");
+        let config_path = root.join("drakey.toml");
+        let path = config_path.to_str().expect("utf-8");
+        let valid = validate_config_methods(path, &config);
+        std::fs::write(methods.join("two.toml"), method).expect("duplicate method");
+        let ambiguous = validate_config_methods(path, &config);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(valid.is_ok(), "{valid:?}");
+        let error = ambiguous.expect_err("duplicate IDs must be rejected");
+        assert!(error.contains("multiple method files"), "{error}");
+    }
+
+    #[test]
+    fn config_method_validation_checks_profile_method_files() {
+        let root = std::env::temp_dir().join(format!(
+            "drakey-config-profile-method-file-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("directory");
+        let config = drakey_config::Config::parse(
+            "schema = 1\n\n[[profile]]\nname = \"custom\"\nmethod_file = \"missing.toml\"\n",
+        )
+        .expect("config");
+        let config_path = root.join("drakey.toml");
+        let result = validate_config_methods(config_path.to_str().expect("utf-8"), &config);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(result
+            .expect_err("missing profile file")
+            .contains("missing.toml"));
+    }
+
+    #[test]
     fn a_method_id_with_no_file_is_an_error() {
         let config =
             drakey_config::Config::parse("schema = 1\nmethod = \"nobody\"\n").expect("config");
         let error = method_file_for_id("/nonexistent-drakey/drakey.toml", &config, "nobody");
         assert!(error.expect_err("no file").contains("nobody"));
+    }
+
+    #[test]
+    fn bounded_reader_accepts_the_limit_and_refuses_one_extra_byte() {
+        let exact = super::read_reader_bounded(std::io::Cursor::new(b"abcd"), 4);
+        let oversized = super::read_reader_bounded(std::io::Cursor::new(b"abcde"), 4);
+        assert!(matches!(&exact, Ok(value) if value == "abcd"));
+        assert!(oversized.unwrap_err().contains("exceeds 4 bytes"));
+    }
+
+    #[test]
+    fn method_directory_rejects_too_many_toml_files() {
+        let root = std::env::temp_dir().join(format!("drakey-many-methods-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("directory");
+        for index in 0..super::MAX_METHOD_FILES {
+            std::fs::write(root.join(format!("method-{index}.toml")), "").expect("create method");
+        }
+        let at_limit = super::method_files(&root);
+        std::fs::write(root.join("method-one-too-many.toml"), "").expect("create extra method");
+        let over_limit = super::method_files(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(at_limit.is_ok(), "256 method files are accepted");
+        assert!(over_limit.unwrap_err().contains("method-file limit"));
+    }
+
+    #[test]
+    fn method_directory_enforces_the_total_entry_limit() {
+        let root = std::env::temp_dir().join(format!("drakey-many-entries-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("directory");
+        for index in 0..super::MAX_METHOD_DIR_ENTRIES {
+            std::fs::write(root.join(format!("entry-{index}.txt")), "").expect("create entry");
+        }
+        let at_limit = super::method_files(&root);
+        std::fs::write(root.join("one-too-many.txt"), "").expect("create extra entry");
+        let over_limit = super::method_files(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(at_limit.is_ok(), "4096 entries are accepted");
+        assert!(over_limit.unwrap_err().contains("entry limit"));
     }
 
     #[test]

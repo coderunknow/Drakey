@@ -1,10 +1,5 @@
 # Third-party notices
 
-Drakey currently bundles **no third-party code, data or crates**. Every crate in the workspace
-depends only on other workspace crates (see `crates/*/Cargo.toml`), and the golden transcripts in
-`crates/drakey-core/tests/data/` are written from the published spelling rules, not copied from any
-other engine.
+The root workspace and the separate `apps/settings` workspace currently use only local Drakey crates; neither resolves registry dependencies. The settings frontend is a dependency-free command-line program. The former eframe GUI, clipboard integration, bundled font package, and their proposed license exceptions were removed rather than shipped without approval.
 
-The licence allowlist and the source rules are enforced by `deny.toml` in the `deny` workflow. A new
-third-party dependency, or any copied data, must be added here in the same pull request with its
-licence and copyright notice.
+No third-party code or datasets have been copied into the project; the golden transcripts are written from documented spelling rules. This file is not a release notice inventory: any future bundled assets or external dependencies must be audited and listed here before a binary is distributed.

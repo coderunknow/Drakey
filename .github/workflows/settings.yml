@@ -1,9 +1,7 @@
 name: settings
 
-# The settings window (apps/settings) is a workspace of its own: its GUI
-# toolkit needs a newer compiler than the root workspace's MSRV, so the root CI
-# does not build it. This job formats, lints, tests and builds it. Its
-# dependencies are not yet checked by cargo-deny (see the status document).
+# The settings CLI is a separate workspace so it can be checked on native
+# platforms without expanding the engine workspace's production dependency graph.
 
 on:
   push:
@@ -15,28 +13,34 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: never
+  RUSTFLAGS: "-D warnings"
+
 concurrency:
   group: settings-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   settings:
-    name: settings window (ubuntu)
-    runs-on: ubuntu-latest
+    name: settings CLI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         working-directory: apps/settings
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
-      - name: system libraries for the windowing backend
-        run: >
-          sudo apt-get update &&
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libgl1-mesa-dev
-      # Each check writes its output to a file, so a failure is annotated with the
-      # diff or the error text (see .github/scripts/annotate-failure.sh).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/settings -> target
       - name: format
         run: |
           cargo fmt --all -- --check > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh format out.txt; exit 1; }
@@ -49,3 +53,38 @@ jobs:
       - name: build
         run: |
           cargo build --release > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh build out.txt; exit 1; }
+      - name: enforce local-only dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          tree="$(cargo tree --edges normal --prefix none --format '{p}')"
+          printf '%s\n' "$tree"
+          if printf '%s\n' "$tree" | grep -Ev '^drakey-'; then
+            echo 'settings resolved a non-Drakey package; dependency policy requires a fresh review' >&2
+            exit 1
+          fi
+      - name: CLI integration smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          config="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/drakey-settings-smoke.toml"
+          rm -f "$config"
+          cargo run --quiet -- --file "$config" set method vni
+          cargo run --quiet -- --file "$config" set tone_style new
+          cargo run --quiet -- --file "$config" check
+          shown="$(cargo run --quiet -- --file "$config" show)"
+          printf '%s\n' "$shown" | grep -q '^method: vni$'
+          printf '%s\n' "$shown" | grep -q '^tone_style: new$'
+          typed="$(cargo run --quiet -- --file "$config" preview vie6t5)"
+          test "$typed" = "việt"
+      - name: install cargo-deny
+        if: matrix.os == 'ubuntu-latest'
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny
+      - name: audit settings dependency graph
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo generate-lockfile > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh resolve out.txt; exit 1; }
+          cargo deny --config ../../deny.toml check > out.txt 2>&1 || { bash ../../.github/scripts/annotate-failure.sh cargo-deny out.txt; exit 1; }
+          cat out.txt

@@ -62,7 +62,8 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
     let mut reader = BufReader::new(stream.take(MAX_HEAD_BYTES));
     let mut line = String::new();
     read_line(&mut reader, &mut line)?;
-    let fields: Vec<&str> = line.trim_end().split(' ').collect();
+    let request_line = line.strip_suffix("\r\n").ok_or(400u16)?;
+    let fields: Vec<&str> = request_line.split(' ').collect();
     let (method, target) = match fields.as_slice() {
         [method, target, version] if *version == "HTTP/1.1" => {
             (method.to_string(), target.to_string())
@@ -71,6 +72,7 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
     };
     let mut host = None;
     let mut origin = None;
+    let mut origin_seen = false;
     let mut drakey_header = false;
     let mut length: usize = 0;
     let mut length_seen = false;
@@ -80,20 +82,30 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
             // The head ended before its blank line, or ran past its limit.
             return Err(400);
         }
-        let text = line.trim_end_matches(['\r', '\n']);
+        let text = line.strip_suffix("\r\n").ok_or(400u16)?;
         if text.is_empty() {
             break;
         }
         let (name, value) = text.split_once(':').ok_or(400u16)?;
+        if !valid_header_name(name) {
+            return Err(400);
+        }
         let value = value.trim();
-        match name.trim().to_ascii_lowercase().as_str() {
+        match name.to_ascii_lowercase().as_str() {
             "host" if host.is_none() => host = Some(value.to_string()),
             "host" => return Err(400),
-            "origin" => origin = Some(value.to_string()),
+            "origin" if !origin_seen => {
+                origin = Some(value.to_string());
+                origin_seen = true;
+            }
+            "origin" => return Err(400),
             REQUEST_HEADER => drakey_header = true,
             // Two lengths, even when equal, are ambiguous about the body.
             "content-length" if length_seen => return Err(400),
             "content-length" => {
+                if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return Err(400);
+                }
                 length = value.parse().map_err(|_| 400u16)?;
                 length_seen = true;
             }
@@ -121,7 +133,24 @@ fn read_request(stream: impl Read) -> Result<Request, u16> {
 }
 
 fn read_line(reader: &mut impl BufRead, line: &mut String) -> Result<usize, u16> {
-    reader.read_line(line).map_err(|_| 400)
+    let bytes = reader.read_line(line).map_err(|_| 400u16)?;
+    if bytes != 0 {
+        let Some(content) = line.strip_suffix("\r\n") else {
+            return Err(400);
+        };
+        if content.contains(['\r', '\n']) {
+            return Err(400);
+        }
+    }
+    Ok(bytes)
+}
+
+/// Whether a header field name uses only the HTTP token characters.
+fn valid_header_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
 }
 
 /// The answer to one request, given the host names this server accepts.
@@ -185,23 +214,61 @@ fn options_from_query(query: &str) -> Result<Options, &'static str> {
     Ok(options)
 }
 
-/// Whether the Host header names one of the allowed hosts. The port is ignored.
+/// Whether the Host header names one of the allowed hosts. A port is optional,
+/// but if present it must be a valid decimal port. IPv6 literals must be
+/// bracketed and parse as IPv6; malformed authorities are never normalized
+/// into an allowed host.
 fn host_allowed(authority: &str, allowed: &[String]) -> bool {
-    let name = host_name(authority);
+    if let Some(bracketed) = authority.strip_prefix('[') {
+        let Some((address, suffix)) = bracketed.split_once(']') else {
+            return false;
+        };
+        let port = if suffix.is_empty() {
+            None
+        } else {
+            let Some(port) = suffix.strip_prefix(':') else {
+                return false;
+            };
+            Some(port)
+        };
+        if !valid_port(port) {
+            return false;
+        }
+        let Ok(address) = address.parse::<std::net::Ipv6Addr>() else {
+            return false;
+        };
+        return allowed.iter().any(|candidate| {
+            candidate
+                .parse::<std::net::Ipv6Addr>()
+                .is_ok_and(|candidate| candidate == address)
+        });
+    }
+
+    // An unbracketed colon is either one host/port separator or a malformed
+    // IPv6 authority. Multiple colons are not accepted here.
+    let (name, port) = match authority.split_once(':') {
+        Some((name, port)) if !port.contains(':') => (name, Some(port)),
+        Some(_) => return false,
+        None => (authority, None),
+    };
+    if name.is_empty() || !valid_port(port) {
+        return false;
+    }
     allowed
         .iter()
-        .any(|allowed| allowed.eq_ignore_ascii_case(name))
+        .any(|candidate| candidate.eq_ignore_ascii_case(name))
 }
 
-/// The host name of a Host value, without its port and without the brackets
-/// of an IPv6 address.
-fn host_name(authority: &str) -> &str {
-    if let Some((bracketed, _)) = authority.split_once(']') {
-        return bracketed.trim_start_matches('[');
+/// Reject empty, non-decimal and out-of-range ports.
+fn valid_port(port: Option<&str>) -> bool {
+    match port {
+        None => true,
+        Some(port) => {
+            !port.is_empty()
+                && port.bytes().all(|byte| byte.is_ascii_digit())
+                && port.parse::<u16>().is_ok()
+        }
     }
-    authority
-        .rsplit_once(':')
-        .map_or(authority, |(name, _)| name)
 }
 
 fn reply(status: u16, content_type: &'static str, body: &str) -> Response {
@@ -312,6 +379,38 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_origin_headers_are_refused() {
+        let text = post(
+            TYPE_PATH,
+            "Origin: http://evil.example\r\nOrigin: http://localhost:7878\r\n",
+            "a",
+        );
+        assert_eq!(read_request(text.as_bytes()).err(), Some(400));
+    }
+
+    #[test]
+    fn malformed_header_names_and_content_lengths_are_refused() {
+        for text in [
+            "GET / HTTP/1.1\r\n Host: localhost\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost : localhost\r\n\r\n",
+            "POST /api/type HTTP/1.1\r\nHost: localhost\r\nContent-Length: +1\r\n\r\na",
+        ] {
+            assert_eq!(read_request(text.as_bytes()).err(), Some(400), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn request_lines_require_crlf_and_exact_spacing() {
+        let lf_only = "GET / HTTP/1.1\nHost: localhost\n\n";
+        let trailing_space = "GET / HTTP/1.1 \r\nHost: localhost\r\n\r\n";
+        let missing_terminator = "GET / HTTP/1.1\r";
+        let embedded_cr = "GET / HTTP/1.1\r\r\nHost: localhost\r\n\r\n";
+        for text in [lf_only, trailing_space, missing_terminator, embedded_cr] {
+            assert_eq!(read_request(text.as_bytes()).err(), Some(400), "{text:?}");
+        }
+    }
+
+    #[test]
     fn the_page_is_served_under_a_strict_policy() {
         let get = "GET / HTTP/1.1\r\nHost: localhost:7878\r\n\r\n";
         let response = respond(&request(get), &allowed());
@@ -351,8 +450,30 @@ mod tests {
         assert_eq!(respond(&request(rebound), &allowed()).status, 403);
         let ipv6 = "GET / HTTP/1.1\r\nHost: [::1]:7878\r\n\r\n";
         assert_eq!(respond(&request(ipv6), &allowed()).status, 200);
+        let expanded_ipv6 = "GET / HTTP/1.1\r\nHost: [0:0:0:0:0:0:0:1]:7878\r\n\r\n";
+        assert_eq!(respond(&request(expanded_ipv6), &allowed()).status, 200);
         let no_host = "GET / HTTP/1.1\r\n\r\n";
         assert_eq!(respond(&request(no_host), &allowed()).status, 400);
+    }
+
+    #[test]
+    fn malformed_host_authorities_do_not_match_an_allowed_host() {
+        for authority in [
+            "[::1]suffix",
+            "[::1]:not-a-port",
+            "[::1]:65536",
+            "localhost:",
+            "localhost:+80",
+            "localhost:not-a-port",
+            "::1",
+        ] {
+            let text = format!("GET / HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+            assert_eq!(
+                respond(&request(&text), &allowed()).status,
+                403,
+                "authority {authority:?} must be rejected"
+            );
+        }
     }
 
     #[test]

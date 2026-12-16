@@ -26,7 +26,7 @@ Priority P0 (MVP blocker), P1 (1.0), P2 (post-1.0), P3 (research/optional)
 | F-12 | Repeat-to-cancel | **P0** | S | `ass`→`as`, `aww`→`aw`, `ddd`→`dd` |
 | F-13 | Restore last word hotkey | **P1** | S | Refuses without verifiable text. **Session and C ABI done** (`restore_last_word`); the hotkey and the platform adapters are pending |
 | F-14 | English collision recovery / auto-restore | **P1** | L | ≤ 0.1 % false positives on English corpus |
-| F-15 | Custom method files (load/validate) | **P1** | M | Invalid files rejected with reasons |
+| F-15 | Custom method files (load/validate) | **P1** | M | Invalid files rejected with reasons; top-level and profile method IDs resolve uniquely across configured directories |
 | F-16 | UTF-8/NFC + NFD output; VIQR/NCR escapes | **P1** | M | Round-trip property tests |
 | F-17 | Typing statistics (local, text-free) | **P3** | S | Opt-in, counters only |
 
@@ -35,7 +35,7 @@ Priority P0 (MVP blocker), P1 (1.0), P2 (post-1.0), P3 (research/optional)
 | ID | Feature | Priority | Size | Notes / acceptance |
 |---|---|---|---|---|
 | F-20 | Per-app enable/disable (rules by executable/bundle id) | **P0** | M | UniKey 4.6 RC1 parity; no app-name hacks in core |
-| F-21 | Per-app method/profile override | P1 | M | e.g. Simple Telex for IDEs |
+| F-21 | Per-app method/profile override | P1 | M | Profiles can choose custom method IDs; per-app overrides remain built-in-only pending adapter dispatch |
 | F-22 | Secure/password field suppression | **P0** | S | No composition, no learning, no candidates |
 | F-23 | Focus/click/arrow boundary handling | **P0** | M | Never strand composing text |
 | F-24 | Toggle Vietnamese/English (hotkey + language bar) | **P0** | M | State visible in tray/language bar |
@@ -96,7 +96,7 @@ Priority P0 (MVP blocker), P1 (1.0), P2 (post-1.0), P3 (research/optional)
 
 | ID | Feature | Priority | Size | Notes / acceptance |
 |---|---|---|---|---|
-| F-80 | Settings app shell (tray + window) | **P0** | L | Windows first; macOS/Linux later |
+| F-80 | Native settings shell (keyboard-accessible, audited dependencies; tray optional) | **P0** | L | Deferred until an approved UI/dependency strategy and Windows adapter exist |
 | F-81 | Method/tone-style/spell-check settings | **P0** | M | Apply without restart |
 | F-82 | Per-app rules editor | P1 | M | Add by picking running app |
 | F-83 | Import/export settings | P1 | S | File only; no sync |

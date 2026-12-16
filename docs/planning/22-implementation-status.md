@@ -1,6 +1,6 @@
 # 22 — Implementation status
 
-**Status:** Living document · **Updated:** 2026-12-14 · **Branch:** `arena/c685f0bc-drakey`
+**Status:** Living document · **Updated:** 2026-12-15 · **Branch:** `arena/0976fe44-drakey`
 
 This is the honest delta between the plan (docs 00–21) and the code that exists today. It is updated at
 every phase exit; if it disagrees with the code, the code wins and this file is a bug.
@@ -15,16 +15,17 @@ every phase exit; if it disagrees with the code, the code wins and this file is 
 | `crates/drakey-methods` | Method files: a dependency-free TOML reader (`toml`) and the method schema loader (`load`) | Implemented, tested |
 | `crates/drakey-session` | The adapter-facing session: capabilities, secure fields, inline/preedit, the surrounding-text guard | Implemented, tested |
 | `crates/drakey-config` | The configuration file (schema 1): engine settings and per-application rules | Implemented, tested |
-| `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay / bench [--json] / validate / method check / config check|show / apps / methods` + JSON reader | Implemented, exercised by CI |
-| `apps/settings` (own workspace) | Settings window (egui 0.38, glow backend): method, tone placement, inline editing, output form; a try-it box; saves only through a check that the file loads, and keeps every other line. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; compiled, linted and unit-tested by the `settings` CI job. Not run in a window here; not checked by cargo-deny yet |
+| `crates/drakey-cli` | `drakey shell` (interactive typing: one line of keys, one line of text) / `drakey type [--json] [--stdin] [--nfd] [--config F] / check / replay` (characters, Backspace and Escape) / bench [--json] / validate [--stdin] [--json] / method check / config check\|show / apps / methods / diagnose [--json]` + strict bounded JSON reader | Implemented; new JSON diagnostics and editing-key transcript checks await CI |
+| `apps/settings` (own workspace) | Dependency-free settings CLI: show/check/preview and set method, tone placement, inline editing, Unicode form; preserves unrelated config, validates before write, detects stale reads, writes atomically; reads capped at 1 MiB and preview work at 64 KiB. The browser playground is `drakey serve` in `crates/drakey-cli`. | Implemented; Ubuntu/Windows/macOS unit, lint, build and CLI smoke matrix. GUI was removed to avoid unapproved clipboard/font license exceptions; no native IME is integrated |
 | `crates/drakey-ffi` | C ABI v1 (`include/drakey.h`): the engine and the session, panic-safe, null-tolerant | Implemented, tested |
 | `data/methods/*.toml` | The four built-in methods in the data form the loader reads | Implemented, checked by CI |
 | `data/apps/preedit.toml` | The applications that must compose in a preedit window | Implemented, empty until an application is observed to break inline editing |
 | `data/config/drakey.toml` | The configuration file, schema 1 | Implemented, checked by CI |
-| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and an MSRV gate on Ubuntu/Windows/macOS | Implemented |
+| `docs/user-guide.md` | English and Vietnamese guide to the current CLI, settings preview, limits, privacy, and pre-alpha limitations | Draft for current preview; not a complete 1.0 user guide |
+| `docs/testing/human-test-plan.md` | Reproducible smoke steps for CLI methods, JSON diagnostics, editing replay and settings preview, with safe-evidence rules | Ready for human preview testing only; explicitly not native app-matrix evidence |
+| `.github/workflows/ci.yml` | fmt, clippy (`-D warnings`), test, doc, CLI checks and MSRV gate; Ubuntu, Windows x64, Windows ARM64 and macOS matrix; bounded diagnostics for test and cross-target failures; third-party actions pinned to verified commit SHAs | Root CI passed on all four runners and the cross-target check passed at `5325726`; settings format/lint/test/build passed on Ubuntu, Windows and macOS, and its dependency audit passed on Ubuntu. Benchmarks and fuzz soak passed. CodeRabbit was skipped for quota; human/native/release gates remain blocked |
 
-Dependency count: **zero** external crates. The core is `std`-only and `#![forbid(unsafe_code)]`; the FFI
-crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` comment.
+The root workspace and separate settings workspace currently have no registry dependencies. The settings frontend is a CLI; the former eframe GUI, clipboard integration, and bundled fonts were removed. ADR-0013/0014 are withdrawn; `deny.toml` has no license exceptions for these dependencies. CI checks the settings CLI across Ubuntu, Windows, and macOS, including set/show/check/preview. No release artifacts or complete generated third-party notice inventory exist yet. The FFI crate is the only current root crate allowed `unsafe`, and every block carries a `SAFETY` comment.
 
 ### Engine surface
 
@@ -82,12 +83,43 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
   with the word and its break key. It is refused without that text, in preedit or secure fields, and
   after any other key or event. A word restores once. A word that used the escape key is not kept,
   because the escape character is not in the text. C ABI: `drakey_session_restore_last_word`.
+- **Batch syllable validation:** `drakey validate --stdin` reads one word per line, skips empty lines,
+  validates all non-empty rows, reports their original line numbers, caps total input at 1 MiB and each
+  word at 256 Unicode scalar values, and exits unsuccessfully if any row is invalid. `--json` emits one
+  JSON record per non-empty input row.
+- **Privacy-safe diagnostics:** `drakey diagnose --config F` validates bounded method files referenced
+  by the main config and its profiles, resolves method ids, and checks discovered method directories.
+  Explicit paths already found during directory scans are counted once. `--json` emits a versioned report
+  schema with only a config basename, status/counts and platform; it omits warning text, configured paths,
+  and typed text. The new JSON mode and editing-key replay checks await the next CI run.
+- **Configuration and method-source checks:** duplicate profile names and duplicate application rules are
+  rejected case-insensitively. `config check` validates explicit method paths and resolves method IDs in the
+  base configuration and profiles. Duplicate valid method IDs fail closed instead of selecting by filename
+  order; a profile can choose a custom ID or explicit method path and replaces the base method source.
+- **Safer settings writes:** settings are saved through a unique `create_new` temporary file, synced before
+  replacement, and are mode `0600` on Unix. Collision retries support concurrent writers; short temporary
+  names support long config filenames. The allocator skips a temporary candidate that matches the chosen
+  destination name, so it cannot expose a partial document even when a user picks a generated temp name.
+  Candidate comparison is ASCII case-insensitive, covering case-insensitive Windows/macOS volumes as well
+  as an exact basename match. This prevents following a pre-created `.tmp` symlink and avoids exposing
+  newly written config contents to other local users.
+- **CLI/parser resource and correctness hardening:** configuration, method and policy documents are capped
+  at 1 MiB and 2,048 syntactic items (tables, assignments and array elements), bounding parser work and
+  allocations; TOML nesting is capped at 64. Transcript files and `type --stdin` are capped at 64 MiB;
+  batch validation stays capped at 1 MiB. Methods directories are limited to 256 TOML files and 4,096
+  entries, and directory iteration errors are reported instead of silently skipped. The browser playground
+  validates Host authorities strictly (including bracketed IPv6 and decimal `u16` ports), avoiding malformed
+  authorities being normalized into an allowed origin. HTTP parsing requires CRLF request lines with exact
+  spacing, and rejects duplicate Origin headers, non-token header names and non-decimal Content-Length values. Benchmark `--iters` is bounded; unknown method/style/
+  Unicode values are errors. The JSONL reader validates number syntax, surrogate pairs and duplicate object
+  keys with a 1 MiB document limit.
 
 ### Test inventory
 
 | Layer | Count | Notes |
 |---|---|---|
-| Unit tests (`src/`) | 257 | core 85, session 52, methods 47, configuration 30, FFI 21, CLI 22. Counted from the `#[test]` attributes in the committed files at this head. No per-module split is kept here, because it goes stale; CI does not print a per-crate total for a passing run, so these are the source-level counts. |
+| Unit tests (`src/`) | 304 | core 87, session 56, methods 51, configuration 35, FFI 21, CLI 54. Counted from the `#[test]` attributes in the source at this head; CI runs the suite on Linux, Windows and macOS. |
+| Settings app unit tests | 15 | Includes bounded settings-file reads, save-preservation, atomic writes under concurrent writers, private Unix file mode, symlink safety, long-filename and temporary/destination-collision regression coverage, and the 64 KiB live-preview work bound. |
 | Integration tests (`tests/`) | 62 | configuration 21 (incl. seeded reader robustness 2), session 8, core 29 (transcripts 7, inventory 6, property 5, orthography 4, spec equivalence 3, fuzz smoke 2, M24 no-text-in-logs scan 2), methods 4 (incl. seeded loader robustness 2) |
 | Transcript tests | 4 suites, 1,685 rows | one file per method in `crates/drakey-core/tests/data/` |
 | Property tests | 5 | determinism, bounded growth, backspace unwind, style invariance, English passthrough |
@@ -98,9 +130,9 @@ crate is the only crate allowed `unsafe`, and every block carries a `SAFETY` com
 | Inventory tests | 6 | the generated Vietnamese inventory: the exact count, the round-trip through NFC/NFD, the word model and the method layer |
 | Orthography tests | 4 | 40 real syllables validate, 8 impossible ones rejected, 20 words round-trip |
 | FFI tests | 21 | ABI version, typing over the ABI, the session over the ABI, the restore over the ABI, the session status, the application policy, the application rules, null-pointer safety |
-| CLI unit tests | 22 | JSON reader, effect normalisation, percentiles, the Unicode form, the text-expansion file |
-| Configuration tests | 30 unit + 21 integration | the shipped file, the settings, the rules, the rules applied to a session, the profiles, the refused files (11 unit, 11 integration), the text-expansion file (schema, entries, refused files) |
-| CLI integration (CI) | 20 invocations | `check` ×4 methods, `replay`, `bench` (with p99 gate), `bench --json`, `type --json`, `type --stdin` (one word per line, with the rejected `--stdin` plus keys), `type --nfd`, `--version`, `method check`, `type --method-file`, `apps`, `config check`, `config show`, `macros check`, `type --macros` |
+| CLI unit tests | 52 | JSON grammar and Unicode escapes, strict replay expectations, effect normalisation, bounded batch and file reads, method-directory limits and duplicate-ID refusal, config method-source resolution, strict playground HTTP parsing, percentiles, option errors, settings paths and text-expansion file checks |
+| Configuration tests | 35 unit + 21 integration | the shipped file, settings, rules, duplicate-name rejection, rules applied to a session, profiles, refused files, text-expansion schema/entries |
+| CLI integration (CI) | 33 named checks | Covers `check` ×4 methods, character and Backspace/Escape transcript replay, benchmark iteration/p99 and JSON, `type` JSON/stdin/NFD, batch validation text/JSON, privacy-safe text/JSON diagnostics, method/config/profile, macros, server E2E, and `--version`. `cli-config-method-sources` runs a 13-command E2E script for custom IDs, missing references, diagnostics, and duplicate-ID refusal; its output is captured in the bounded CI report artifact. |
 
 Behaviour evidence, with the exact inputs and limits, is in
 [`evidence/phase-1/engine.md`](evidence/phase-1/engine.md). All of it runs on three operating systems in CI. There is no platform-specific test yet, because there
@@ -117,7 +149,7 @@ is no platform adapter yet.
 | Fcitx 5 / IBus engines (T-113/T-114) | Not started | Same |
 | `drakey-session` (capabilities, secure fields) | Done: the crate exists, the policy is implemented and the C ABI exposes it | The per-app *method* selection and the profile system still need `drakey-config` |
 | Method files as TOML data (T-104, T-104b) | Done for the shipped methods: `drakey-methods` reads a file, checks it and builds a `MethodSpec`; `data/methods/*.toml` describes the four built-ins | The schema covers the rule kinds the engine has and the whole condition set of [08 §3.2](08-spec-methods.md) (`when`, with `all`/`any`/`not` to depth 4); a condition the engine cannot express is a load error |
-| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds the engine settings, the per-application rules (name, enabled, method override, preedit) and the named profiles; a method id in `method` names a file in `method_dir` or the implicit `<config_dir>/methods/` (T-109b) | No migration chain yet (only schema 1 exists); a profile names a built-in method or a method file, not an id |
+| `drakey-config` (profiles, per-app) | Done for schema 1: the file holds engine settings, per-application rules, and named profiles; top-level and profile method IDs resolve under `method_dir` or the implicit `<config_dir>/methods/` (T-109b) | No migration chain yet (only schema 1 exists); per-app method overrides remain built-in-only |
 | Dictionary / learning / suggestions | Not started | Post-1.0 (ADR-0008) |
 | Plugins (WASM) | Not started | Post-1.0 (ADR-0010) |
 | Installers, signing, updates | Not started | Phase 2+ |
@@ -209,9 +241,10 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   loader is right to accept it (test `circumflex_on_a_loads_because_a_takes_it`). Not a defect: `display()`
   on file names is used for messages only; the path itself stays a `PathBuf`. The `expect` in an FFI queue
   path was removed with the queue; the one-effect-per-call invariant holds (checked by the session's random
-  sequence test, not by the type). CodeRabbit's automatic review is skipped for this open-source repository
-  ("manual review required"); the request `@coderabbitai full review` (comment 7702910097) got no reply.
-  A manual trigger from the owner is needed.
+  sequence test, not by the type). CodeRabbit's automatic check is skipped for this open-source repository
+  ("manual review required"). The fresh `/coderabbitai review` request (PR comment 7737084229) did not
+  start a review: the connected review connector returned a code-review usage-limit message. No new
+  CodeRabbit review is available for this revision; a maintainer-triggered review remains outstanding.
 - **CodeRabbit review 6333124010 on `dea0dd4`: triaged in `da36922`–`1b10e66`.** Fixed: a token that would
   roll over is committed before the key in preedit mode, so the window is not dropped (`Engine::would_roll_over`);
   a NUL key ends the word and never reaches the engine; a rule that disables the engine closes the open token;
@@ -256,8 +289,11 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   `text` only above 8 characters, so 2–8 character texts are allowed by the spec and refused by the loader
   (`'text' must be one Vietnamese letter`). The engine's insert holds one base and one shape, so a longer
   text needs an engine change. Stricter than the spec, and not yet decided by the owner.
-- **No benchmark numbers in this document.** `drakey bench` exists; no result has been produced on
-  reference hardware yet, and unmeasured numbers are not published ([20 §5](20-criteria.md)).
+- **Benchmarks:** the CLI microbenchmark was run on GitHub-hosted Linux runners, not reference hardware.
+  The fresh paired A/B run uses the exact pre-product-change source SHA and records the runner, workload,
+  medians, spread, best values and negative signal in
+  [`evidence/phase-2/bench-fresh-2026-12-15.md`](evidence/phase-2/bench-fresh-2026-12-15.md). It does not
+  satisfy the target-device latency gate ([20 §5](20-criteria.md)).
 - **Telex `w` after a consonant with no vowel stays literal** (`rw` is `rw`, not `rư`). The spec
   ([08 §2](08-spec-methods.md)) makes `w` a `ư` only when it is standalone; whether `rw` should give
   `rư` is a decision for the spec, not a bug fix. The corpus avoids the case (`ruwngf` for `rừng`).
@@ -288,13 +324,14 @@ Rust 1.75, on `ubuntu-latest`, `windows-latest` and `macos-latest`. Green run re
   empty `Preedit` is untested.
 - **Phase 0 items not done here.** The workspace has six crates, not the nine in T-002: `charset`,
   `dict` and `suggest` belong to later phases, and empty placeholders would add no behaviour, so they were
-  not created. The CI matrix has Ubuntu, Windows x64 and macOS arm64; the Windows arm64 and macOS Intel
-  legs of T-003 are not added because their runner availability is not verified from here. The
-  decisions D1–D7 in [21](21-open-decisions.md) are not recorded: they need the owner. No maintainer or
-  code owner is named, so `CODEOWNERS` is not set up.
-- **Supply chain.** The `deny` workflow runs `cargo deny check` by category (licences, bans, sources,
-  advisories). It resolves the lockfile itself, because none is committed. The workspace crates are
-  `publish = false`; no crate is published.
+  not created. CI now tests Ubuntu, Windows x64, Windows ARM64 and macOS; all four root test runners passed
+  the fresh blocking matrix in run `49556172287`. Cross-target checks compile Windows x86/ARM64 and macOS
+  x64/ARM64, but do not replace execution on those systems. The decisions D1–D7 in [21](21-open-decisions.md) are not
+  recorded: they need the owner. No maintainer or code owner is named, so `CODEOWNERS` is not set up.
+- **Supply chain.** The `deny` workflow audits the portable root graph by category (licences, bans, sources,
+  advisories). The independent settings workspace has a separate workflow configured to generate its lockfile
+  and run the same `deny.toml` policy; that job has not yet completed successfully on this revision. The
+  project crates are `publish = false`; no crate is published.
 - **Corpus semantics are checked by hand, not by an oracle.** Each row's expected text is written from the
   standard spelling of the word; the engine and the Python model are checked against it.
 
@@ -336,8 +373,8 @@ still an expansion when it is the whole word. Letters only: a digit key (VNI) is
    inventory and the English corpus do not.
 4. `T-201` migration chain (ADR-0012): the schema is still version 1, so the chain would be empty. Add
    it when the first schema change is decided, as pure functions, with a test per step.
-5. Phase 0 exit criterion 1 names a `windows-11-arm` runner. The compile check exists (`targets` job); the
-   runner is a non-blocking matrix entry until it is proven ([14 Phase 0 risks](14-roadmap.md)).
+5. Phase 0 exit criterion 1 names a `windows-11-arm` runner. Repeated historical runs and the fresh
+   blocking matrix in `49556172287` passed; keep the runner blocking.
 6. Owner decisions still open: D1–D7 ([21](21-open-decisions.md)); ADR-0012 unknown keys (refused in code,
    ignored in the ADR); the `insert` text length (one letter in code, up to 8 in the spec); the C ABI
    one-effect-per-call and the policy warning channel; `rw` (the spec's `insert` rule); the human merge.

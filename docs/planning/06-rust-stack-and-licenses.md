@@ -22,7 +22,7 @@ a manual read before use.
 | `unicode-normalization` | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | Unicode-rs, 77M downloads/mo | NFC/NFD, canonical ordering | Unicode data licence obligation (see §5) |
 | `unicode-segmentation` | 1.x **[?]** | MIT OR Apache-2.0 **[?]** | Unicode-rs | Grapheme-cluster diffing | Must verify version/licence before use |
 | `smallvec` | 1.x **[?]** | MIT OR Apache-2.0 **[?]** | Stable | Zero-alloc token buffer | Must verify |
-| `egui` (+ `eframe`) | 0.38.0 | MIT OR Apache-2.0 | Very active, no `unsafe` | Settings UI (ADR-0011) | Breaking changes each release; native-looking is a non-goal |
+| `egui` (+ `eframe`) | Removed | — | Removed after dependency/license audit (ADR-0015) | Not part of current settings CLI | No GUI/tray/screen-reader UX; any replacement requires a fresh dependency/assets review |
 | `wasmi` | 2.0.5 | MIT OR Apache-2.0 | Active, audited twice (0.31, 0.36–0.38) | Plugin sandbox (post-1.0) | Interpreter performance; size ~2 MB |
 | `criterion` | 0.5.x **[?]** | Apache-2.0/MIT **[?]** | Stable | Benchmarks | Must verify; `divan` is an alternative |
 | `proptest` | 1.x **[?]** | MIT OR Apache-2.0 **[?]** | Stable | Property tests | Must verify |
@@ -76,11 +76,11 @@ a manual read before use.
    in a patch release — pin exact versions in `Cargo.lock`.
 7. **Security advisories:** `cargo-audit` on every PR and weekly; a RustSec advisory blocks release
    unless a documented exception exists.
-8. **Licence gate:** `cargo-deny` with the allowlist in §4; no exceptions without an ADR. State
-   (2026-12-14): `deny.toml` is committed and the `deny` workflow runs `cargo deny check` by category
-   (licences, bans, sources, advisories) on every push and pull request. The workspace has **no**
-   external crates, so the check confirms that and enforces the policy for the first dependency that
-   lands.
+8. **Licence gate:** `cargo-deny` with the allowlist in §4; no exceptions without an ADR. Current state:
+   root and settings workspaces use only local crates. The former settings GUI, clipboard backend, and
+   bundled-font dependencies were removed under ADR-0015. ADR-0013/0014 are withdrawn and `deny.toml`
+   contains no exceptions for BSL-1.0, OFL-1.1, or Ubuntu-font-1.0. CI continues to audit licenses,
+   bans, sources, and advisories on every push and pull request.
 9. **Size gate:** release binary size diff reported on PRs (informational until 1.0).
 
 ---
@@ -92,7 +92,10 @@ CC0-1.0 (data), Unlicense.
 
 **Allowed with review:** MPL-2.0 (file-level copyleft; must keep those files MPL), LGPL-2.1/3.0 **only
 for dynamically linked system frameworks** (fcitx5, IBus headers) and never statically linked into our
-binaries, Apache-2.0 with LLVM exception.
+binaries, and Apache-2.0 with LLVM exception. BSL-1.0, OFL-1.1, and Ubuntu-font-1.0 remain outside the
+allowlist; no exceptions for them are active. ADR-0013 and ADR-0014 are withdrawn after removing the
+associated GUI dependencies. Any future dependency or bundled asset must be reviewed and receive a
+third-party notice before distribution.
 
 **Forbidden:** GPL-2.0/3.0, AGPL, SSPL, BUSL, CC-BY-NC/ND, "free for non-commercial", unknown/custom
 licences without legal review.
@@ -173,7 +176,7 @@ our own tests.
 | macOS staticlib (arm64) | ≤ 1.5 MB | shell adds ~1 MB |
 | Linux fcitx5 `.so` | ≤ 1.5 MB | plus fcitx5 runtime deps |
 | IBus engine binary | ≤ 2.5 MB | includes zbus |
-| Settings app | ≤ 8 MB | egui/eframe + fonts |
+| Settings CLI | Informational | Local crates only; GUI and font bundles are out of scope for the current pre-alpha |
 | Full Windows installer | ≤ 6 MB | portable ZIP ≤ 4 MB |
 
 These are **[A]** budgets to be revised after the first measured build; they exist to catch accidental

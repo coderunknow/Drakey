@@ -1,4 +1,4 @@
-# Evidence: Phase 0 — CI green on three operating systems
+# Evidence: Phase 0 — CI green on four runners
 
 **Date:** 2026-12-13 (UTC) · **Commit:** `45572e9` · **Branch:** `arena/e386448e-drakey`
 
@@ -16,15 +16,20 @@
 | `6a1250e` | ci push 49317759133 | success on `ubuntu-latest`, `windows-latest`, `macos-latest`, `windows-11-arm`, and the cross-target check |
 | `eb64818` | ci push 49423527241 | success on `ubuntu-latest`, `windows-latest`, `macos-latest`, `windows-11-arm`, and the cross-target check; `deny` also success on push and pull_request; `fmt` ran only on pull_request; `fuzz` and `bench` ran only on push (their triggers) |
 
-- `windows-11-arm` (Phase 0 criterion 1) has now passed on two runs: `6a1250e` (49317759133) and
-  `eb64818` (49423527241). The rule in this file was "non-blocking until it has passed more than once".
-  That condition is met. The job is still `continue-on-error`; removing that is a change the owner
-  should make on purpose, not a side effect of this evidence.
+## Fresh audit run (2026-12-15 UTC)
+
+| Commit | Run | Result |
+|---|---|---|
+| `f2123e3` | [49556172287](https://github.com/coderunknow/Drakey/actions/runs/49556172287) | success on Ubuntu, Windows x64, Windows ARM64, macOS, and the cross-target check; Windows ARM64 was blocking |
+| `951175a` | [49731923615](https://github.com/coderunknow/Drakey/actions/runs/49731923615) | success on Ubuntu, Windows x64, Windows ARM64, macOS, and the cross-target check; validates the new audit-baseline benchmark job's companion commit |
+
+Both runs validate the promotion of `windows-11-arm` from experimental to blocking. The separate settings
+matrix/audit runs independently and is not implied by either root CI pass.
 - The cross-target check compiles `i686-pc-windows-msvc`, `aarch64-pc-windows-msvc`,
   `x86_64-apple-darwin` and `aarch64-apple-darwin`. A compile is not a run on those platforms.
 
-Runners: `ubuntu-latest`, `windows-latest`, `macos-latest` (GitHub-hosted, stable Rust with
-`rustfmt` + `clippy`).
+Root runners: `ubuntu-latest`, `windows-latest`, `windows-11-arm`, and `macos-latest` (GitHub-hosted,
+stable Rust with `rustfmt` + `clippy`). The settings workflow has a separate Ubuntu/Windows/macOS matrix.
 
 ## What ran (per runner)
 
@@ -63,8 +68,8 @@ Runners: `ubuntu-latest`, `windows-latest`, `macos-latest` (GitHub-hosted, stabl
 
 | # | Criterion ([14](../../14-roadmap.md) Phase 0) | State | Evidence |
 |---|---|---|---|
-| 1 | CI green on `ubuntu-latest`, `windows-latest`, `windows-11-arm`, `macos-latest` | Met on three blocking runners, and on `windows-11-arm` twice (`6a1250e`, `eb64818`); that runner is still `continue-on-error` | run 49317759133 |
-| 2 | `cargo-deny` enforces the licence allowlist; zero forbidden licences | Met: the `deny` workflow is green; the workspace has no third-party dependency | `deny` workflow runs |
+| 1 | CI green on `ubuntu-latest`, `windows-latest`, `windows-11-arm`, `macos-latest` | Met for the root workspace: run `49731923615` passed on all four; Windows ARM64 is blocking. The separate settings matrix is tracked independently. | run 49731923615 |
+| 2 | `cargo-deny` enforces the licence allowlist; zero forbidden licences | Root workspace: `cargo deny` passed in run `49731923558` and has no registry dependencies. The settings graph audit identified `clipboard-win` 5.5.0 (BSL-1.0) as the failure. A version-scoped exception and ADR-0013 are in the current worktree; fresh CI verification is still pending. | root deny run 49731923558; settings audit finding 49556172156 |
 | 3 | The golden harness fails when a known-bad expectation is inserted | Met | `a_known_bad_expectation_is_reported` (`crates/drakey-core/tests/transcripts.rs`) |
 | 4 | D1–D7 resolved and recorded in [21](../../21-open-decisions.md) | **Owner.** Not done by the agent | — |
 | 5 | A human has reviewed and merged the documentation PR | **Owner.** Not done by the agent | — |

@@ -47,7 +47,7 @@ adapter contains orthography, encoding, or composition policy.
 | OS | What runs | Lifetime | Consequences |
 |---|---|---|---|
 | Windows | `drakey_tsf.dll` (x86/x64/ARM64) loaded into **every** process that uses text | until host exits | Must be tiny, panic-free, no I/O/locks on key path; shared immutable dictionary via mmap |
-| Windows (optional app) | `drakey-settings.exe`, tray | user session | Owns config editing, diagnostics, updates, journal compaction |
+| Settings CLI (interim) | `drakey-settings` | user session | Validates and edits configuration offline; no GUI or tray |
 | macOS | `Drakey.app` (IMK server), one process per user | login session | Can hold dictionary in RAM; crash affects Drakey only |
 | Linux | fcitx5 addon inside `fcitx5` process; IBus engine as its own process | session | Same as macOS; fcitx5 crash affects all input until restart |
 | All | No background service on the key path; no network | — | Privacy + latency |
@@ -78,7 +78,7 @@ drakey/
 │  ├─ drakey-linux-fcitx5/        # cdylib (Rust) + cpp/ facade + CMake
 │  └─ drakey-linux-ibus/          # binary, zbus
 ├─ platform/macos/                # Xcode/Swift package for Drakey.app
-├─ apps/drakey-settings/          # egui + tray
+├─ apps/settings/                 # dependency-free CLI config editor
 ├─ data/                          # planned: method/charset files (methods are code-shaped today)
 ├─ tests/                         # planned: shared corpora, transcripts, oracle recordings.
 │                                 # Today: crates/drakey-core/tests/{data,common,*.rs}
@@ -90,9 +90,7 @@ drakey/
 determinism obvious), but this is not a hard requirement; `alloc` is allowed with a fixed-capacity
 fast path for the token buffer.
 
-**Implementation status (2026-12-13):** only `drakey-core`, `drakey-cli` and `drakey-ffi` exist; the
-other crates in the tree are targets, not placeholders. Details, test counts and deviations are in
-[22-implementation-status.md](22-implementation-status.md).
+**Implementation status:** the portable workspace now also includes configuration, method loading and session crates, plus the separate settings application. No platform adapter exists. The current crate inventory, test counts and deviations are maintained in [22-implementation-status.md](22-implementation-status.md).
 
 **Language budget:** Rust everywhere except (a) the fcitx5 facade (~300–600 lines C++), (b) the macOS
 app shell (Swift/ObjC, IMK is Objective-C), (c) packaging scripts. No C++/Swift business logic.
@@ -112,7 +110,7 @@ app shell (Swift/ObjC, IMK is Objective-C), (c) packaging scripts. No C++/Swift 
 | `drakey-session` | capability negotiation, effect planning, config snapshot, panic containment, metrics | contain orthography rules (delegate to core) |
 | `drakey-ffi` | stable C ABI, handle lifetimes, string marshalling, error codes | contain logic |
 | adapters | OS event plumbing, text insertion, candidate UI, registration | contain rules, config parsing, or encoding tables |
-| `drakey-settings` | UI, tray, diagnostics, file writes, updates | sit on the key path |
+| `drakey-settings` | CLI config edits, preview, diagnostics and bounded file writes | sit on the key path |
 
 **Enforced by CI [A]:**
 1. `cargo tree -p drakey-core` must contain only `unicode-normalization`-class dependencies (allowlist
@@ -226,10 +224,10 @@ preedit or pass-through. Losing a word is bad; deleting a user's paragraph is un
 
 ### 7.1 C ABI v1 (`drakey-ffi`)
 
-Purpose: let Swift/ObjC (macOS) and C++ (fcitx5 facade) call the engine without exposing Rust types.
+Purpose: let platform adapters call the engine and host-policy session without exposing Rust types. The public, declaration-only header is `crates/drakey-ffi/include/drakey.h`; `tests/c_header_smoke.c` compiles every exported symbol against it in CI.
 
 ```c
-/* C ABI v1 — implemented in crates/drakey-ffi (include/drakey.h). */
+/* C ABI v1 — crates/drakey-ffi/include/drakey.h. */
 typedef struct DrakeyEngine DrakeyEngine;   /* opaque, thread-affine */
 
 uint32_t drakey_abi_version(void);                      /* == 1 */
@@ -250,18 +248,11 @@ const char *drakey_engine_text(const DrakeyEngine *engine);  /* UTF-8, NUL-termi
 
 Rules as implemented:
 
-- **No unwinding across FFI.** Every entry point wraps its body in `catch_unwind`; a panic resets the
-  engine and returns pass-through (fail-open, never fail-closed on the key path).
-- **No ownership transfer.** Returned text belongs to the engine and stays valid until the next call on
-  that handle; adapters copy it immediately. This removes the buffer-sizing negotiation from v1.
-- **Threading:** an engine is thread-affine (create, use and free on one thread). One engine per focused
-  text field.
-- **Null tolerance:** every entry point accepts null and does nothing; this makes adapter bugs
-  non-fatal.
-- **Versioning:** `drakey_abi_version()` is checked at load time; additive fields inside v1 are
-  length-prefixed. The richer `DrakeySession`/`DrakeyHost` API with per-app capabilities and JSON
-  effects is the planned v1.1, added with the first real adapter (T-109/T-110), not before — it would be
-  an untested abstraction today.
+- **No unwinding across FFI.** Entry points contain panics and return pass-through/error status; the key path is fail-open.
+- **No ownership transfer.** Returned text is UTF-8 and owned by the handle; adapters copy it before the next mutating call.
+- **Threading:** engine and session handles are thread-affine (create, use and free on one thread). The adapter owns one session per focused field/context.
+- **Null tolerance:** entry points tolerate null handles and fail open; string arguments must be null or valid NUL-terminated UTF-8.
+- **Versioning:** `drakey_abi_version()` is checked at load time and currently returns 1. Engine and session effects, security flags and capabilities are implemented in v1. They are documented in the public header; C compilation of the header is part of the Ubuntu CI checks. No Windows TSF adapter consumes this ABI yet.
 
 ### 7.2 Windows boundary
 

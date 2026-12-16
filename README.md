@@ -12,11 +12,10 @@ nothing to install. What exists today is the portable engine plus its test and C
 | `crates/drakey-methods` | Reads a method from a TOML file: the four built-in methods ship as data in `data/methods/` |
 | `crates/drakey-session` | What an adapter drives: host capabilities, secure fields, inline or preedit, and a guard against deleting text the host rewrote |
 | `crates/drakey-config` | The configuration file (schema 1): the method, the tone style, the inline policy, the Unicode form, the per-application rules and the named profiles |
-| `crates/drakey-cli` | `drakey type / check / replay / bench / validate / method check [--strict] / config check|show / apps / methods [--config]` |
+| `crates/drakey-cli` | `drakey type / check / replay` (characters, Backspace, Escape) `/ bench / validate / method check [--strict] / config check|show / apps / methods [--config] / diagnose [--json]` |
 | `crates/drakey-ffi` | Versioned C ABI (`include/drakey.h`) with the engine and the session, for the future OS adapters |
 
-No external dependencies; the core is `unsafe`-free. Details and honest gaps:
-[`docs/planning/22-implementation-status.md`](docs/planning/22-implementation-status.md).
+The portable workspace and settings CLI use only local crates; the core is `unsafe`-free. The GUI, clipboard, and bundled-font dependency tree was removed in favor of a dependency-free config editor (`drakey-settings --help`). Start with the [user guide in English and Vietnamese](docs/user-guide.md) and [human test plan](docs/testing/human-test-plan.md). Details and honest gaps: [`docs/planning/22-implementation-status.md`](docs/planning/22-implementation-status.md).
 
 ## Try it
 
@@ -30,15 +29,25 @@ cargo run -p drakey-cli -- shell        # vieejt -> việt, aa -> â, :quit ends
 
 The shell does not type into other applications yet; the OS adapters that do that are not built.
 
+On a green GitHub Actions CI run, the `ci` workflow publishes short-lived native release-build
+artifacts for both `drakey` and `drakey-settings` on Ubuntu, Windows x64, Windows ARM64, and macOS.
+Each artifact includes a build manifest and `SHA256SUMS` for both executables, and is available from
+that workflow run's **Artifacts** section. CI verifies the checksums and smoke-tests each packaged binary
+after downloading it. On Linux/macOS, downloaded files may need `chmod +x` before running. These are
+unsigned CI outputs for inspection/testing, not installers or supported releases.
+
 To try the engine in a browser, run `cargo run -p drakey-cli -- serve` and open <http://127.0.0.1:7878/>. The page is served on the loopback address only, and typed text is not logged.
 
-To edit the settings in a window, run the settings application from its own directory. It is a separate Cargo workspace, because its GUI toolkit needs a newer compiler than the root's minimum:
+To inspect or edit configuration without a GUI/runtime dependency, run the settings CLI from its own workspace:
 
 ```bash
-cd apps/settings && cargo run --release   # reads drakey.toml here; Save creates it
+cd apps/settings
+cargo run -- --file ../../data/config/drakey.toml show
+cargo run -- --file ../../data/config/drakey.toml set method vni
+cargo run -- --file ../../data/config/drakey.toml preview 'vie6t nam'
 ```
 
-The window owns four settings (method, tone placement, inline editing, output form). Every other line of the file is kept as it was, and a save is refused if the result would not load.
+The editor supports method, tone placement, inline editing, and Unicode output form. It preserves comments and unrelated tables, validates the new file before writing, writes atomically, and refuses a detected concurrent edit. `cargo run -- help` lists commands and values.
 
 ```bash
 cargo test --workspace
@@ -46,8 +55,12 @@ cargo run -p drakey-cli -- type --method telex vieejt        # việt
 cargo run -p drakey-cli -- type --method vni d9u7o7ng2       # đường
 cargo run -p drakey-cli -- check crates/drakey-core/tests/data/telex.tsv
 cargo run -p drakey-cli -- replay crates/drakey-core/tests/data/telex.jsonl
+cargo run -p drakey-cli -- replay crates/drakey-cli/tests/editing-keys.jsonl  # includes Backspace/Escape
+cargo run -p drakey-cli -- diagnose --json --config data/config/drakey.toml # redacted machine-readable report
 cargo run -p drakey-cli -- bench --iters 20000
 cargo run -p drakey-cli -- validate nghiêng                 # valid
+printf 'việt\nnam\n' | cargo run -p drakey-cli -- validate --stdin  # batch syllable validation
+printf 'việt\n' | cargo run -p drakey-cli -- validate --stdin --json
 cargo run -p drakey-cli -- method check data/methods/telex.toml
 cargo run -p drakey-cli -- method check --strict data/methods/telex.toml
 cargo run -p drakey-cli -- methods --config crates/drakey-cli/tests/fixtures/methods-dir/config.toml
@@ -60,6 +73,11 @@ cargo run -p drakey-cli -- config show data/config/drakey.toml --profile vni
 cargo run -p drakey-cli -- type --nfd vieejt                  # decomposed output
 cargo run -p drakey-cli -- --version
 ```
+
+CLI input is bounded to avoid accidental large-file allocation: configuration, method and policy files
+are limited to 1 MiB; transcript files and `type --stdin` are limited to 64 MiB; batch syllable
+validation keeps its 1 MiB limit. A configured methods directory may contain at most 256 TOML method
+files and 4,096 total entries.
 
 ## Design in one paragraph
 

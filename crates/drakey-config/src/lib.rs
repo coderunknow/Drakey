@@ -73,13 +73,16 @@ impl std::error::Error for Error {}
 pub struct Profile {
     /// The name of the profile; it is matched case-insensitively.
     pub name: String,
-    /// The input method, if the profile changes it.
+    /// The input method, if the profile changes it. A custom method id uses
+    /// `Method::Telex` as the fallback while its method file is resolved.
     pub method: Option<Method>,
+    /// The id of a custom method, if the profile's `method` names one.
+    pub method_id: Option<String>,
     /// The method file, if the profile changes it.
     ///
-    /// A profile that names a method file replaces the method file of the
-    /// file; a profile that names a built-in method replaces the method file
-    /// too. Only one method is active at a time.
+    /// A profile that names a method file replaces the method source in the
+    /// base configuration; a profile that names a built-in or custom method
+    /// also clears the base method file. Only one source is active at a time.
     pub method_file: Option<String>,
     /// The tone style, if the profile changes it.
     pub tone_style: Option<ToneStyle>,
@@ -128,11 +131,12 @@ pub struct Config {
     /// Only the top level may set it: a profile names one method file, not a
     /// directory of them.
     pub method_dir: Option<String>,
-    /// The id of a method file, when the top-level `method` names no built-in method.
+    /// The id of a method file, when the top-level or selected profile's `method`
+    /// names no built-in method.
     ///
     /// The `type` command uses the file that defines the id, found in `method_dir`
     /// or in the `methods` directory beside the configuration file. `method` keeps
-    /// the built-in default in that case. Profiles cannot name an id.
+    /// the built-in fallback in that case.
     pub method_id: Option<String>,
     /// The rules that depend on the application in focus.
     pub rules: Vec<AppRule>,
@@ -293,7 +297,9 @@ impl Config {
 
     /// The settings of the file with a profile applied.
     ///
-    /// The profile changes the settings it names and leaves the others alone.
+    /// The profile changes the settings it names and leaves the others alone. A
+    /// custom method id replaces both the base method file and base method id; it
+    /// must resolve under the same method directory rules as the base method.
     /// Its rules are added to the rules of the file and win for the same
     /// application. An unknown profile is an error: a profile that is asked
     /// for by name and does not exist must not be ignored.
@@ -304,10 +310,10 @@ impl Config {
         let mut config = self.clone();
         if let Some(method) = profile.method {
             config.method = method;
-            // A built-in method replaces the method file, and the id of one,
-            // of the file: only one method is active at a time.
+            // A profile method replaces the base method source. For a custom
+            // id, the loader fallback is Telex until the file is resolved.
             config.method_file = None;
-            config.method_id = None;
+            config.method_id = profile.method_id.clone();
         }
         if let Some(path) = &profile.method_file {
             config.method_file = Some(path.clone());
@@ -434,11 +440,21 @@ fn profiles_of(value: &Value) -> Result<Vec<Profile>, Error> {
         message: "'profile' must be an array of tables".to_string(),
     })?;
     let mut profiles = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
     for item in items {
         let table = item.as_table().ok_or_else(|| Error {
             message: "every entry of 'profile' must be a table".to_string(),
         })?;
-        profiles.push(profile_of(table)?);
+        let profile = profile_of(table)?;
+        if !names.insert(profile.name.to_lowercase()) {
+            return Err(Error {
+                message: format!(
+                    "duplicate profile name {:?} (names are case-insensitive)",
+                    profile.name
+                ),
+            });
+        }
+        profiles.push(profile);
     }
     Ok(profiles)
 }
@@ -475,9 +491,12 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
             message: "the name of a 'profile' entry must not be empty".to_string(),
         });
     }
-    let method = match table.get("method") {
-        Some(value) => Some(method_of(value)?),
-        None => None,
+    let (method, method_id) = match table.get("method") {
+        Some(value) => {
+            let (method, id) = top_method_of(value)?;
+            (Some(method), id)
+        }
+        None => (None, None),
     };
     let method_file = match table.get("method_file") {
         Some(value) => Some(path_of("method_file", value)?),
@@ -511,6 +530,7 @@ fn profile_of(table: &BTreeMap<String, Value>) -> Result<Profile, Error> {
     Ok(Profile {
         name,
         method,
+        method_id,
         method_file,
         tone_style,
         inline_edit,
@@ -526,11 +546,21 @@ fn rules_of(value: &Value) -> Result<Vec<AppRule>, Error> {
         message: "'app' must be an array of tables".to_string(),
     })?;
     let mut rules = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
     for item in items {
         let table = item.as_table().ok_or_else(|| Error {
             message: "every entry of 'app' must be a table".to_string(),
         })?;
-        rules.push(rule_of(table)?);
+        let rule = rule_of(table)?;
+        if !names.insert(rule.name.to_lowercase()) {
+            return Err(Error {
+                message: format!(
+                    "duplicate application rule name {:?} (names are case-insensitive)",
+                    rule.name
+                ),
+            });
+        }
+        rules.push(rule);
     }
     Ok(rules)
 }
@@ -705,6 +735,23 @@ mod tests {
         assert_eq!(applied.max_token_chars, 12);
         // The settings the profile does not name stay as they are.
         assert_eq!(applied.tone_style, config.tone_style);
+    }
+
+    #[test]
+    fn a_profile_can_select_a_custom_method_id_and_replace_the_base_source() {
+        let config = Config::parse(
+            "schema = 1\nmethod_file = \"base.toml\"\n\
+             [[profile]]\nname = \"custom\"\nmethod = \"ascii-check\"\n",
+        )
+        .expect("the file is valid");
+        let profile = config.profile("custom").expect("the profile is found");
+        assert_eq!(profile.method_id.as_deref(), Some("ascii-check"));
+        let applied = config
+            .with_profile("custom")
+            .expect("the profile is applied");
+        assert_eq!(applied.method, Method::Telex);
+        assert_eq!(applied.method_id.as_deref(), Some("ascii-check"));
+        assert_eq!(applied.method_file, None);
     }
 
     #[test]
@@ -902,6 +949,27 @@ mod tests {
             "message was {:?}",
             error.message
         );
+    }
+
+    #[test]
+    fn duplicate_application_rules_are_rejected_case_insensitively() {
+        let text = "schema = 1\n[[app]]\nname = \"Editor\"\n[[app]]\nname = \"editor\"\n";
+        let error = Config::parse(text).expect_err("ambiguous app rules must fail");
+        assert!(error.message.contains("duplicate application rule"));
+    }
+
+    #[test]
+    fn duplicate_profile_names_are_rejected_case_insensitively() {
+        let text = "schema = 1\n[[profile]]\nname = \"Work\"\n[[profile]]\nname = \"work\"\n";
+        let error = Config::parse(text).expect_err("ambiguous profiles must fail");
+        assert!(error.message.contains("duplicate profile name"));
+    }
+
+    #[test]
+    fn duplicate_application_rules_inside_a_profile_are_rejected() {
+        let text = "schema = 1\n[[profile]]\nname = \"work\"\n[[profile.app]]\nname = \"Editor\"\n[[profile.app]]\nname = \"editor\"\n";
+        let error = Config::parse(text).expect_err("ambiguous profile rules must fail");
+        assert!(error.message.contains("duplicate application rule"));
     }
 
     #[test]
